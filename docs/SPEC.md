@@ -54,7 +54,7 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata only), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job. Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata only), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
@@ -359,6 +359,7 @@ Each transition is a new row in `file_events`, with `run_id`. Never a destructiv
 | queued      | downloading | worker picked it up                                |
 | downloading | verifying   | bytes complete                                     |
 | downloading | failed      | network/server error                               |
+| downloading | superseded  | `412` or a different validator during the download |
 | verifying   | validating  | global checksum matches                            |
 | verifying   | failed      | checksum does not match                            |
 | validating  | done        | format and pair invariants match                   |
@@ -373,7 +374,7 @@ Each transition is a new row in `file_events`, with `run_id`. Never a destructiv
 | pending     | adopted     | `adopt` registered a pre-existing file             |
 | adopted     | verifying   | content verification triggered                     |
 
-Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable and the property test reads from it.
+Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable and the property test reads from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it.
 
 ---
 
@@ -382,15 +383,21 @@ Only `done` counts toward completeness. The table is the code: the map of valid 
 Input: a `File` with an existing `path_part` and `file_groups`.
 
 1. `stat` on the `.part` → actual size on disk.
-2. Re-read from disk the groups marked `verified` and recompute their CVs. Safe point: the end of the longest contiguous prefix of groups whose recomputed CV matches AND ≤ size on disk.
+2. Re-read from disk the groups marked `verified` and recompute their CVs. Safe point: the end of the longest contiguous prefix of groups whose recomputed CV matches AND ≤ size on disk. Every group after the safe point goes back to `pending`, including one that another connection verified after a gap (§12), in one commit that is durable before step 3.
 3. Truncate the `.part` to the safe point.
-4. Request `Range: bytes=<safe_point>-`, with `If-Range` of the `etag` or `last_modified` when available.
-5. Response `200` → `RangeUnsupportedError`, do not write.
-6. Response `412` or divergent ETag → file swapped at the origin: transition to `superseded`, `blocking`, do not write.
-7. Response `206` → write from the safe point, computing the CV of each group, marking each group `verified` when it closes.
+4. Request `Range: bytes=<safe_point>-`, or one range aligned to groups per connection (§12), with `If-Range` of the `etag` or `last_modified` when available.
+5. Response `200` with the same validator → `RangeUnsupportedError`, do not write.
+6. Response `412`, or a `200` or `206` with a divergent validator → file swapped at the origin: `downloading → superseded`, `blocking`, do not write.
+7. Response `206` → write from the safe point, computing the CV of each group. A group is marked `verified` only after an `fsync` of the `.part` that covers its bytes, and only once the directory holding the `.part` was synced in this session; the `etag` is committed with the first group or before it.
 8. On the first group written in the session, check the magic bytes of the declared format. Divergence → `fatal`, `.part` preserved.
-9. On completion: MD5, SHA-256 and the format extractors (§7) must have seen the whole file. Uninterrupted download: they ran during the streaming of step 7, with no re-read. Resumed download: their state does not survive between sessions, so a read of the whole `.part` feeds them. The root derived from the CVs must equal the computed root. Matches `md5_expected`/`sha256_expected` → `validating`.
-10. In `validating`: structure assertions, pair assertions if there is a `pair_id`, and count assertions if there is `reads_expected`/`bases_expected`. All match → rename `.part` → final, `done`.
+9. On completion: MD5, SHA-256 and the format extractors (§7) must have seen the whole file. Uninterrupted download: they ran during the streaming of step 7, with no re-read. Resumed download: their state does not survive between sessions, so a read of the whole `.part` feeds them. The file enters `verifying` only when every group is `verified` in the database, never because the bytes have arrived, and passes through it even when the source declares no checksum. The root derived from the CVs must equal the computed root. Matches `md5_expected`/`sha256_expected` → `validating`, in a commit that is durable before step 10. A mismatch → `verifying → failed`, with every group back to `pending` in a durable commit: a checksum of the whole file does not say which group is wrong, so the next attempt starts from offset 0.
+10. In `validating`: structure assertions, pair assertions if there is a `pair_id`, and count assertions if there is `reads_expected`/`bases_expected`; the same read recomputes the root from the CVs, and a group that diverges is `invalid` (§7). All match → rename `.part` → final, `fsync` of the directory, then `done`.
+
+A restart resumes from the status in the database: `downloading` from step 1; `verifying` from step 9, with a read of the whole `.part`; `validating` from step 10, on the `.part`, or, when the final name is already in place, on the file under the final name, followed by the `fsync` of the directory and `done`. The final name alone never makes a file `done`: its existence is a `stat` (`RELIABILITY.md` M20, rule 10).
+
+A failed `fsync` of the `.part` ends the session: a group written since the last successful `fsync` is never marked `verified`, even if a later `fsync` succeeds.
+
+The order of these steps is the one `spec/resume.tla` checks; `RELIABILITY.md` M20 lists it with the premises the code must guarantee.
 
 The source publishes `base_count` and `read_count` per run, not per file, and `read_count` does not always count what one file holds (`RELIABILITY.md` M15). So `reads_expected` and `bases_expected` hold a value only when the source declares it for that file or the user passes `--expected`. The comparison against the run's `base_count` happens once every file of the run is in `validating`, over the sum of their bases.
 
@@ -398,7 +405,7 @@ On the uninterrupted path, the file is read exactly once: while it arrives from 
 
 Invariant: after any interruption and resumption, the final global checksum always matches. Guaranteed by a property test.
 
-`ENOSPC` at any point: write the safe offset **before** propagating the error.
+`ENOSPC` at any point: write the safe offset **before** propagating the error, committing every group whose bytes were synced.
 
 ---
 
@@ -483,7 +490,7 @@ Every event carries the current `run_id`.
 
 Shutdown: cancel context → stop accepting events → drain channel → final commit → fsync → write `ended_at` and `exit_code` in `tool_runs` → exit.
 
-Batch: 100 events or 50ms, whichever comes first, with a forced commit on cancellation. `fatal` transitions are committed immediately, without batching.
+Batch: 100 events or 50ms, whichever comes first, with a forced commit on cancellation. `fatal` transitions are committed immediately, without batching. A commit that sends a group back to `pending`, and the commit of `verifying → validating`, are durable before the writer acknowledges them; any other commit may be lost on a power loss without harm (`RELIABILITY.md` M20).
 
 ---
 
