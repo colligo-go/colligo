@@ -290,10 +290,36 @@ Power goes out, the job is killed by the scheduler, the disk vanishes. If the or
 
 **Two-layer defence.**
 
-1. **Formal model.** The resume protocol, the rename and the state machine are specified in TLA+ and verified by model checking before implementation: in no sequence of failures and restarts does a file reach `done` without checked content, and no group is left `verified` without an `fsync` of the content it covers.
+1. **Formal model.** `spec/resume.tla` specifies the resume protocol, the rename and the state machine in TLA+, and TLC checks it in CI (`TESTING.md` §6.2). In no sequence of power losses, killed processes, full disks, failed `fsync`s, damage to the `.part` between runs, server responses and swaps at the source does a file get its final name without its assertions, is a group left `verified` without an `fsync` of the content it covers, or does the diary claim what the disk does not hold. With bounded crashes and a cooperative server, the file always reaches `done`.
 2. **Crash at any point.** The suite enumerates each write, `fsync` and `rename` of a `get` and of a `fetch`, kills the process at each one, resumes, and checks the invariants of the model. `TESTING.md` §6.1.
 
-Mandatory order, derived from the model: write bytes → `fsync` of the `.part` → mark group `verified` → commit the database. Rename of the `.part` only after `fsync` and all the assertions; `fsync` of the directory after the rename.
+**Mandatory order, derived from the model.** The diary is the database in `fetch` and the state file next to the data in `get`. Each rule names, in parentheses, the defence of the model that a mutant in `spec/mutants/` turns off; TLC finds a counterexample for every one of them.
+
+1. Create the `.part`, then `fsync` its directory, once per session, before the first group is marked `verified`: a `.part` whose directory entry is lost takes its synced groups with it (`DirFsyncAfterCreate`).
+2. Write a group's bytes, `fsync` the `.part`, and only then commit the group `verified` with its CV (`FsyncBeforeVerified`). The captured `etag` goes in the same commit or an earlier one.
+3. A failed `fsync` ends the session: no group written since the last successful `fsync` is ever marked `verified`, because a failed `fsync` may drop the dirty pages and a later one that succeeds does not write them again (`AbortOnFsyncError`).
+4. `ENOSPC`, and any other error that ends the session, first commits every group whose bytes were synced (`SafeOffsetBeforeENOSPC`, M10).
+5. A restart reconciles against the disk before trusting the diary: it rereads the groups marked `verified`, keeps the longest contiguous prefix whose content matches its CV, and sends the rest back to `pending`, including a group that another connection verified after a gap (`ReconcileAgainstDisk`).
+6. A commit that sends a group back to `pending` (the reconciliation, a checksum that does not match, a group that diverges during validation) is durable before the truncation or the rewrite it allows (`DurableWithdrawal`).
+7. `downloading → verifying` only when every group is `verified` in the diary, not when the bytes have arrived (`VerifyingAfterAllVerified`), and through `verifying` even when the source declares no checksum, because the root from the CVs is still checked there (`VerifyEvenWithoutChecksum`).
+8. On a match of the root and the declared checksums, `verifying → validating` is committed durably before the rename, so that a final name never survives a power loss that the diary cannot explain (`DurableApprovalBeforeRename`). On a mismatch, every group goes back to `pending`: a checksum of the whole file does not say which group is wrong.
+9. Rename the `.part` only after every assertion passed (`AssertionsBeforeRename`), then `fsync` the directory, then commit `done` (`DirFsyncBeforeDone`).
+10. A restart that finds `validating` and the final name in place validates the file under the final name before it syncs the directory and commits `done`: that the name exists is a `stat`, and a `stat` never stands in for reading the bytes (DESIGN, "Comparing `stat` is not verifying"). The extra read happens only after a crash between the rename and the commit of `done` (`FinishRenamedFile`; without it the protocol stops, which the liveness check catches).
+11. Only a `206` under the captured validator is written. A `200` is never a continuation (`RejectRangeIgnored`); a `412`, or a different validator, is `superseded` and nothing is written (`SupersedeOnNewValidator`).
+12. Events are only appended (`AppendOnlyEvents`), each one a transition of SPEC §4, and a `done` file is never written again: new content at the same URL is `done → superseded` (`NeverOverwriteDone`).
+
+Every other commit may stay lazy. Losing a commit that adds a claim (a group `verified`, a status moving forward) on a power loss only withdraws a claim the disk still holds, and the next run redoes the work.
+
+**Premises the code must guarantee.** The model assumes them and cannot detect their violation. This list is the checklist of sessions 3.4 (`get`, the state file) and 3.6 (`fetch`, the database).
+
+- **Atomic diary commit.** A commit is all or nothing and survives a killed process. Any SQLite transaction does. The state file of `get` is written to a temporary file, synced, renamed over the old one, and its directory synced.
+- **Durable commits where the order asks for them.** SQLite in WAL mode with `synchronous=NORMAL` (`CONTRACT.md` §2) keeps a commit across a crash of the process but can roll the last ones back on a power loss. The commits of rules 6 and 8 must be durable when they return, without changing the opening of `CONTRACT.md` §2 (a checkpoint, for example, syncs the WAL first); 3.6 picks the mechanism and measures it.
+- **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, checked by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
+- **The final name holds only what the protocol renamed there.** The model has a single file, so it cannot see another file already at the final path: an earlier download, or a file the user put there. Rule 10 reads the file under the final name for this reason; what `get` and `fetch` do when the final path already exists before a download is for 3.4 and 3.6 to decide.
+- **`fsync` semantics.** A successful `fsync` of the `.part` makes durable everything written to it before the call, truncation included. A failed one leaves unknown which writes reached the disk. A disk whose write cache ignores a flush breaks this premise; the reconciliation of rule 5 limits the damage, it does not remove it.
+- **A checksum, or a validator that changes with the content.** When the source declares no checksum of the whole file, its `ETag` or `Last-Modified` must change whenever the content does. The model shows a server that serves new content under the old validator, for a source with no checksum, producing a final file mixed from two versions that no check sees; with a checksum, the mismatch is caught and every group goes back to `pending`.
+
+Inside these premises the diary never claims what the disk does not hold, so the reconciliation of rule 5 finds nothing to withdraw: the model checked with no damage between runs passes with it turned off. It exists for what lies outside them: a `.part` damaged or truncated between runs, a database restored from a backup, a disk that loses a flushed write.
 
 ---
 
