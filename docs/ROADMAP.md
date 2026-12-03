@@ -101,7 +101,7 @@ The acquisition core, now with persistence.
 
 Scope:
 
-- Before the code: TLA+ model of resume, rename and the state machine, verified by model checking (`RELIABILITY.md` M20).
+- Before the code: TLA+ model of resume, rename and the state machine, verified by model checking (`RELIABILITY.md` M20; done, `spec/`, checked in CI per `TESTING.md` §6.2).
 - `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files.
 - Verification overlapped with the download; adaptive concurrency per domain (SPEC §12).
 - Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL.

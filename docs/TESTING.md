@@ -193,7 +193,37 @@ High cost: runs in the full weekly job and on a random sample of points in every
 
 ## 6.2 Formal model
 
-`spec/resume.tla` specifies the resume protocol, rename and state machine. The TLC model checker runs in CI with small parameters (3 groups, 2 failures, 2 restarts) on every PR that touches `downloader/`, `store/` or `verifier/`. The invariants of the model are the same as those of §6.1: the model proves it for the protocol, the crash-testing checks that the code follows the protocol.
+`spec/resume.tla` specifies the resume protocol, the rename and the state machine in plain TLA+, without PlusCal and without comments. The invariants of the model are those of §6.1: the model proves them for the protocol, the crash test checks that the code follows the protocol.
+
+What the model holds: the source content group by group, with one swap of the file at the source; whether the source declares a checksum of the whole file, and whether its content passes validation, both left free in the initial state; the `.part` in two levels, page cache and durable; its name and the final name, durable only after an `fsync` of the directory; the diary (the database of `fetch`, the state file of `get`), committed atomically, in two levels as well, because SQLite with WAL and `synchronous=NORMAL` can roll back the last commits on a power loss; groups written in any order, as with several connections (SPEC §12); the responses `206`, `206` under a stale validator, `412` or a different validator, `200` and a network error; and, at any step, a power loss, a killed process, `ENOSPC`, a failed `fsync` or damage to the `.part` between runs.
+
+| Property                        | Kind      | What it says                                                                                          |
+| ------------------------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `FinalNameOnlyAfterAssertions`  | invariant | a final name exists only with every assertion passed and the diary in `validating` or later           |
+| `VerifiedGroupsMatchDisk`       | invariant | no group `verified` in the diary whose durable content does not match its CV                          |
+| `DiaryClaimsSustained`          | invariant | no status in the diary that the disk does not hold                                                    |
+| `FinalFileIsSourceContent`      | invariant | the final file is one version of the source, the declared one when there is a checksum                |
+| `TransitionsFollowTable`        | action    | every event appended is a transition of SPEC §4 from the current status                               |
+| `EventsOnlyAppended`            | action    | events are only appended; a power loss can only drop a suffix that was not durable                    |
+| `DoneFileNeverOverwritten`      | action    | once the final name is durable, the file never changes, whatever the source does (M2)                 |
+| `SafeOffsetWrittenBeforeENOSPC` | action    | `ENOSPC` commits every synced group before the session ends (M10)                                     |
+| `EventuallyDone`                | liveness  | under `CooperativeSpec` (no swap, valid content, only `206`, no damage, bounded crashes) the file reaches `done` |
+
+Parameters, in `spec/resume.cfg`: 3 groups, 2 failures (power loss, killed process, `ENOSPC`, failed `fsync`, damage between runs), 2 restarts and 2 attempts, which bound the responses other than `206`. TLC explores 3,929,524 distinct states to depth 51, in about 4 minutes on 8 cores; `spec/liveness.cfg` checks `EventuallyDone` over 20,638 states in seconds.
+
+Each defence of the protocol is a name inside `On("…")` in the model, and `spec/mutants/<Defence>.cfg` turns that one off and names the property that must fail. `spec/check.sh` runs the model, the liveness check and every mutant, and fails if the model breaks a property, if a mutant breaks none, or if a defence has no mutant. RELIABILITY M20 lists the 16 defences in the order the code must follow.
+
+To run it locally, with Java 11 or later:
+
+```
+curl -fsSL -o /tmp/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  /tmp/tla2tools.jar" | sha256sum -c -
+spec/check.sh /tmp/tla2tools.jar
+```
+
+To explore one configuration by hand: `java -cp /tmp/tla2tools.jar tlc2.TLC -workers auto -config resume.cfg resume.tla` inside `spec/`.
+
+The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `downloader/`, `store/`, `verifier/`, `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. The job always runs and reports a status, and skips TLC when nothing it covers changed.
 
 ## 6.3 Certificate and independent verifier
 
@@ -354,6 +384,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |
 | `go test -race -count=2 ./...`, which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
 | `Fuzz*` targets running only the corpus seed (inside `go test`)                                                                               | PR and `main` | runs today                   |
+| TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `downloader/`, `store/`, `verifier/`, `spec/` | runs today |
 | lint beyond `vet`                                                                                                                             | PR            | planned                      |
 | `sourcetest` of all public sources                                                                                                            | PR            | planned, Slice 2 onwards     |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
