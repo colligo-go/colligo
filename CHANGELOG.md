@@ -4,9 +4,16 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- `spec/resume.tla`: a TLA+ model of the resume protocol, the rename and the file state machine (RELIABILITY M20), written before the acquisition code. TLC checks it with 3 groups, 2 failures and 2 restarts against power losses, killed processes, `ENOSPC`, failed `fsync`s, damage to the `.part` between runs, every server response of the resume contract and a swap at the source: four invariants, four action properties, and a liveness property under a cooperative server. Each of the 16 defences of the protocol has a mutant in `spec/mutants/` that TLC must refute, and `spec/check.sh` runs the model, the liveness check and the mutants.
+- A `model` job in CI that runs `spec/check.sh` when a change touches `spec/` or the workflow, with `tla2tools.jar` v1.7.4 pinned by SHA-256.
+
 ### Changed
 
 - The bioconda recipe draft pins the `v0.2.0` release tarball by its `sha256` and the commit of the tag; `conda-build` passes against the real GitHub tarball.
+- SPEC §4 gains `downloading → superseded`, which the resume contract already required when the validator changes during a download.
+- SPEC §5, §8 and RELIABILITY M20 state the order of writes the model derived and the premises the code must guarantee: the directory of a new `.part` synced before its first group is `verified`; a failed `fsync` ends the session; a group after the safe point, even one verified after a gap, goes back to `pending` in a durable commit before the truncation; `verifying → validating` is durable before the rename; a checksum that does not match sends every group back to `pending`; a restart that finds the final name in place validates the file under it before the `fsync` of the directory and `done`.
 
 ## [0.2.0] - 2026-11-01
 
