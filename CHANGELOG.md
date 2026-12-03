@@ -13,7 +13,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - The bioconda recipe draft pins the `v0.2.0` release tarball by its `sha256` and the commit of the tag; `conda-build` passes against the real GitHub tarball.
 - SPEC §4 gains `downloading → superseded`, which the resume contract already required when the validator changes during a download.
-- SPEC §5, §8 and RELIABILITY M20 state the order of writes the model derived and the premises the code must guarantee: the directory of a new `.part` synced before its first group is `verified`; a failed `fsync` ends the session; a group after the safe point, even one verified after a gap, goes back to `pending` in a durable commit before the truncation; `verifying → validating` is durable before the rename; a checksum that does not match sends every group back to `pending`; a restart that finds the final name in place finishes with the `fsync` of the directory and `done`.
+- SPEC §5, §8 and RELIABILITY M20 state the order of writes the model derived and the premises the code must guarantee: the directory of a new `.part` synced before its first group is `verified`; a failed `fsync` ends the session; a group after the safe point, even one verified after a gap, goes back to `pending` in a durable commit before the truncation; `verifying → validating` is durable before the rename; a checksum that does not match sends every group back to `pending`; a restart that finds the final name in place validates the file under it before the `fsync` of the directory and `done`.
 
 ## [0.2.0] - 2026-11-01
 
