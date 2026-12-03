@@ -71,6 +71,51 @@ jobs:
       - name: Tests
         run: go test -race -count=2 ./...
 
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TLA2TOOLS_VERSION: v1.7.4
+      TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Changes the model covers
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          covered='^(downloader|store|verifier|spec)/|^\.github/workflows/ci\.yml$'
+          if ! changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" 2>/dev/null); then
+            echo "no base to compare with; checking the model"
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          elif grep -Eq "$covered" <<<"$changed"; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing under downloader/, store/, verifier/ or spec/ changed; the model is not checked"
+            echo "check=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.scope.outputs.check == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: tla2tools.jar
+        if: steps.scope.outputs.check == 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/$TLA2TOOLS_VERSION/tla2tools.jar"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+
+      - name: TLC on the resume model, its liveness and its mutants
+        if: steps.scope.outputs.check == 'true'
+        run: spec/check.sh "$RUNNER_TEMP/tla2tools.jar"
+
   multiqc:
     runs-on: ubuntu-24.04
     strategy:
