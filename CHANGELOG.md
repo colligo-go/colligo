@@ -7,7 +7,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - `spec/resume.tla`: a TLA+ model of the resume protocol, the rename and the file state machine (RELIABILITY M20), written before the acquisition code. TLC checks it with 3 groups, 2 failures and 2 restarts against power losses, killed processes, `ENOSPC`, failed `fsync`s, damage to the `.part` between runs, every server response of the resume contract and a swap at the source: four invariants, four action properties, and a liveness property under a cooperative server. Each of the 16 defences of the protocol has a mutant in `spec/mutants/` that TLC must refute, and `spec/check.sh` runs the model, the liveness check and the mutants.
-- A `model` job in CI that runs `spec/check.sh` when a change touches `downloader/`, `store/`, `verifier/` or `spec/`, with `tla2tools.jar` v1.7.4 pinned by SHA-256.
+- A `model` job in CI that runs `spec/check.sh` when a change touches `spec/` or the workflow, with `tla2tools.jar` v1.7.4 pinned by SHA-256.
 
 ### Changed
 
