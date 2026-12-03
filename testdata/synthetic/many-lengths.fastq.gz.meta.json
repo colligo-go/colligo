@@ -1,9 +1,9 @@
 {
   "generator": "internal/corpus",
   "description": "more distinct read lengths than the histogram keeps",
-  "size": 152782,
-  "sha256": "09d3b7f39c3f9a3342acc5bbfa06143911c751e21d7748aba09bff544ca18cfe",
-  "recorded_at": "2026-10-29T13:30:57Z",
+  "size": 152610,
+  "sha256": "9d7e1b8724d55a4506147e9845ed068b7f086369dc5fa82f004e6145f307b621",
+  "recorded_at": "2026-12-03T21:35:19Z",
   "expect": {
     "records": 4296,
     "bases": 9247140,

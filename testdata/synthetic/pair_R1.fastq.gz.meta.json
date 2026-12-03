@@ -2,8 +2,8 @@
   "generator": "internal/corpus",
   "description": "first mate of a consistent pair",
   "size": 10650,
-  "sha256": "594f3fbef677f03a7da52a7ee6b7644a4c823ac3efcc169800051a9c29e4fd4e",
-  "recorded_at": "2026-10-29T13:30:57Z",
+  "sha256": "80d93196356b314ce3844f8b8a99066cc88524a336de40ca0be7f71a4472cd95",
+  "recorded_at": "2026-12-03T21:35:18Z",
   "expect": {
     "records": 300,
     "bases": 22800,
