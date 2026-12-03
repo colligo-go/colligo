@@ -171,9 +171,7 @@ ResumeVerify ==
 
 ResumeValidate ==
   /\ AtStart({"validating"})
-  /\ session' = [session EXCEPT !.phase = IF nameCached = "final" /\ On("FinishRenamedFile")
-                                            THEN "publish"
-                                            ELSE "validate"]
+  /\ session' = [session EXCEPT !.phase = "validate"]
   /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
 
 Recheck ==
@@ -360,14 +358,17 @@ Verify ==
 
 Validate ==
   /\ session.phase = "validate"
-  /\ nameCached = "part"
-  /\ IF RootMatches(PartContent, diary) /\ source.contentValid
-       THEN /\ session' = [session EXCEPT !.phase = "rename"]
+  /\ \/ nameCached = "part"
+     \/ nameCached = "final" /\ On("FinishRenamedFile")
+  /\ IF RootMatches(cached, diary) /\ source.contentValid
+       THEN /\ session' = [session EXCEPT !.phase = IF nameCached = "final"
+                                                     THEN "publish"
+                                                     ELSE "rename"]
             /\ UNCHANGED diaries
        ELSE /\ CommitWithdrawal(
                  [Transition(diary, "invalid") EXCEPT
                     !.groups = [g \in Groups |->
-                                  IF PartContent[g] = diary.groups[g]
+                                  IF cached[g] = diary.groups[g]
                                     THEN diary.groups[g]
                                     ELSE Pending]])
             /\ session' = [session EXCEPT !.phase = "start"]

@@ -223,7 +223,7 @@ spec/check.sh /tmp/tla2tools.jar
 
 To explore one configuration by hand: `java -cp /tmp/tla2tools.jar tlc2.TLC -workers auto -config resume.cfg resume.tla` inside `spec/`.
 
-The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `downloader/`, `store/`, `verifier/`, `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. The job always runs and reports a status, and skips TLC when nothing it covers changed.
+The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. TLC reads only `spec/`: on a change to `downloader/`, `store/` or `verifier/` that leaves the model alone, it would repeat the result of `main`. What ties the code to the model is the crash test of §6.1 and, from session 3.6 on, a Go test that compares the store's map of transitions with `Transitions`. The job always runs and reports a status, and skips TLC when neither path changed.
 
 ## 6.3 Certificate and independent verifier
 
@@ -384,7 +384,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |
 | `go test -race -count=2 ./...`, which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
 | `Fuzz*` targets running only the corpus seed (inside `go test`)                                                                               | PR and `main` | runs today                   |
-| TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `downloader/`, `store/`, `verifier/`, `spec/` | runs today |
+| TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `spec/` | runs today |
 | lint beyond `vet`                                                                                                                             | PR            | planned                      |
 | `sourcetest` of all public sources                                                                                                            | PR            | planned, Slice 2 onwards     |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |

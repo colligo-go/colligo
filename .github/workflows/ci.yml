@@ -23,7 +23,7 @@ jobs:
         run: bash .github/check-names.sh --self-test
 
       - name: Branch name and commit messages
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           HEAD_REF: ${{ github.head_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -88,14 +88,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          covered='^(downloader|store|verifier|spec)/|^\.github/workflows/ci\.yml$'
+          covered='^spec/|^\.github/workflows/ci\.yml$'
           if ! changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" 2>/dev/null); then
             echo "no base to compare with; checking the model"
             echo "check=true" >> "$GITHUB_OUTPUT"
           elif grep -Eq "$covered" <<<"$changed"; then
             echo "check=true" >> "$GITHUB_OUTPUT"
           else
-            echo "nothing under downloader/, store/, verifier/ or spec/ changed; the model is not checked"
+            echo "nothing under spec/ changed; the model is not checked"
             echo "check=false" >> "$GITHUB_OUTPUT"
           fi
 
