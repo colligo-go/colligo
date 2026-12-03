@@ -23,7 +23,7 @@ jobs:
         run: bash .github/check-names.sh --self-test
 
       - name: Branch name and commit messages
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           HEAD_REF: ${{ github.head_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
