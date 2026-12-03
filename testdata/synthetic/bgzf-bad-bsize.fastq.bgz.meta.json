@@ -2,8 +2,8 @@
   "generator": "internal/corpus",
   "description": "BGZF whose first block claims five bytes more than it has",
   "size": 20762,
-  "sha256": "3611ab3a8e608f777b7f44f9cc549bf49448ced9ddee7e74878d3e10edbc5483",
-  "recorded_at": "2026-10-29T14:28:43Z",
+  "sha256": "4295a4ebc7a637ab66d84b7226e4e9574387bff25eb6797a01435b2093f419a9",
+  "recorded_at": "2026-12-03T21:35:19Z",
   "expect": {
     "failed": [
       "structure_invalid"
