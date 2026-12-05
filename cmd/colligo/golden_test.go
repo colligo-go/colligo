@@ -75,6 +75,15 @@ func goldenCases() []goldenCase {
 			put(t, dir, "sample_R2.fastq", fastq("S", 20))
 			return checkRun([]string{dir}, nil)
 		}},
+		{"mates-reordered", func(t *testing.T, dir string) goldenRun {
+			put(t, dir, "sample_R1.fastq", fastq("S", 20))
+			second := bytes.SplitAfter(fastq("S", 20), []byte("\n"))
+			for k := 0; k < 4; k++ {
+				second[4*7+k], second[4*12+k] = second[4*12+k], second[4*7+k]
+			}
+			put(t, dir, "sample_R2.fastq", bytes.Join(second, nil))
+			return checkRun([]string{dir}, nil)
+		}},
 		{"mate-collapsed", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "sample_R1.fastq", fastqOfLength("S", 20, 125))
 			put(t, dir, "sample_R2.fastq", fastqOfLength("S", 20, 1))

@@ -68,6 +68,14 @@
           "passed": true,
           "declared": "first=DRR021374.1 last=DRR021374.13767",
           "observed": "first=DRR021374.1 last=DRR021374.13767"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "cfc6c54a57e4",
+          "observed": "cfc6c54a57e4"
         }
       ]
     },
@@ -138,6 +146,14 @@
           "passed": true,
           "declared": "first=DRR021374.1 last=DRR021374.13767",
           "observed": "first=DRR021374.1 last=DRR021374.13767"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "cfc6c54a57e4",
+          "observed": "cfc6c54a57e4"
         }
       ]
     }

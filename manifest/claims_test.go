@@ -188,7 +188,7 @@ func TestIndependentVerifierListsWhatItDidNotRecompute(t *testing.T) {
 	}
 	fq := certify(t, dir, "r.fastq", fastq("S", 20, 1))
 	_, out = exitCode(t, exe, fq)
-	if strings.Contains(out, "UNCHECKED fact records") || strings.Contains(out, "UNCHECKED fact digests") {
+	if strings.Contains(out, "UNCHECKED fact records") || strings.Contains(out, "UNCHECKED fact digests") || strings.Contains(out, "UNCHECKED fact read_order") {
 		t.Errorf("recomputed facts listed as unchecked:\n%s", out)
 	}
 }

@@ -12,7 +12,7 @@
 
 [1mChecked[0m
   [32m✓[0m format and structure of 2 files
-  [32m✓[0m the mates among 2 files agree in read count and read names
+  [32m✓[0m the mates among 2 files agree in read count, read names and read order
   [32m✓[0m ENA lists 1 run as public
   [32m✓[0m the bases of 1 run match what ENA declares
   [32m✓[0m the read count of 1 run matches a reading seen in real runs

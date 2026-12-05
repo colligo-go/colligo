@@ -227,7 +227,7 @@ The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` 
 
 ## 6.3 Certificate and independent verifier
 
-For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file.
+For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file. The verifier recomputes `read_order` on its own (the BLAKE3 of every normalised ID followed by `\n`), so a certificate with a tampered order digest is rejected, and `read_order` is never reported as unchecked.
 
 ## 6.4 Adaptive concurrency
 
@@ -239,7 +239,7 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
 
-**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
+**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, mates reordered in the middle (`reordered_R1.fastq` and `reordered_R2.fastq` in the corpus, `pair_order`), false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
 
 The `mutants/` package generates, from valid synthetic files, versions corrupted on purpose. Each mutant class declares which failure mode of `RELIABILITY.md` it represents.
 
@@ -253,6 +253,7 @@ The `mutants/` package generates, from valid synthetic files, versions corrupted
 | `short-mate`      | R2 with shortened reads, valid structure                          | M15     |
 | `pair-desync`     | one read removed from R2 only                                     | M5      |
 | `pair-swap`       | R2 of another sample                                              | M5      |
+| `pair-reorder`    | two reads of R2 swapped in the middle; count and ends unchanged   | M5      |
 | `chrom-rename`    | `chr1` → `1` in the annotation                                    | M11     |
 | `release-swap`    | GTF of another release with the same name                         | M1      |
 | `superseded`      | source publishes a different checksum at the same URL             | M2      |

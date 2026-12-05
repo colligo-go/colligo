@@ -68,6 +68,14 @@
           "passed": true,
           "declared": "first=ERR5060520.1 last=ERR5060520.4007",
           "observed": "first=ERR5060520.1 last=ERR5060520.4007"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "69f739cf2233",
+          "observed": "69f739cf2233"
         }
       ]
     },
@@ -138,6 +146,14 @@
           "passed": true,
           "declared": "first=ERR5060520.1 last=ERR5060520.4007",
           "observed": "first=ERR5060520.1 last=ERR5060520.4007"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "69f739cf2233",
+          "observed": "69f739cf2233"
         }
       ]
     }

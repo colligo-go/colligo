@@ -16,7 +16,7 @@ Run DRR021374  PAIRED · ENA status public
 
 Checked
   ✓ format and structure of 4 files
-  ✓ the mates among 4 files agree in read count and read names
+  ✓ the mates among 4 files agree in read count, read names and read order
   ✓ ENA lists 2 runs as public
   ✗ bases against what ENA declares: 1 of 2 runs pass
   ✓ the read count of 1 run matches a reading seen in real runs

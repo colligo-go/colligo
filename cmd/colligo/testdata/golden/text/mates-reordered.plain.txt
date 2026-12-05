@@ -1,0 +1,26 @@
+✗ FAILED  2 of 2 files failed a check  exit 3
+
+✗ pair_order · blocking · M5
+  Problem  The mates have the same number of reads and the same first and last read, but the read names in between come in a different order (digest of the read names ee5867a6e8c6 against cbd806bd55b5).
+           in sample_R1.fastq, sample_R2.fastq
+  Likely   (hypothesis) One mate was reordered on its own, by a sort or a tool that rewrote each file separately, or reads were swapped in the middle of one file, so many reads sit next to the wrong mate.
+  Do       Do not align these files together. Download both again, or restore the pairing by read name before aligning.
+
+File             Reads  Bases  Bases/read  Result
+sample_R1.fastq     20    200        10.0  ✗ invalid
+sample_R2.fastq     20    200        10.0  ✗ invalid
+
+Checked
+  ✓ format and structure of 2 files
+  ✗ the mates agree in read count, read names and read order: 0 of 2 files pass
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+
+What to do
+  1. Do not align these files together. Download both again, or restore the pairing by read name before aligning.
+
+2 files: 2 invalid · 1.3 kB · <time>
+
+Explain
+  colligo explain pair_order

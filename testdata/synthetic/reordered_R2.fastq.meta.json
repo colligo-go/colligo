@@ -1,0 +1,14 @@
+{
+  "generator": "internal/corpus",
+  "description": "second mate with the same count and ends as the first, but reads 61 and 91 swapped",
+  "size": 23442,
+  "sha256": "441b1d4c22c5e1bc8e50828c259916243ad83201b6efc612b2a8d82bbceeaaa6",
+  "recorded_at": "2026-12-03T22:18:07Z",
+  "expect": {
+    "records": 150,
+    "bases": 10500,
+    "failed": [
+      "pair_order"
+    ]
+  }
+}

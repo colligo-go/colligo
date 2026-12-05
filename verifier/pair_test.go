@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func numbered(n int, suffix string) []string {
 func pairAssertions(rep *FileReport) []string {
 	var ids []string
 	for _, a := range rep.Assertions {
-		if a.ID == diagnoses.PairCount || a.ID == diagnoses.PairIDs {
+		if a.ID == diagnoses.PairCount || a.ID == diagnoses.PairIDs || a.ID == diagnoses.PairOrder {
 			ids = append(ids, a.ID)
 		}
 	}
@@ -141,7 +142,7 @@ func TestMateInGzipAndMateInPlainTextArePaired(t *testing.T) {
 		write(t, dir, "ok_R1.fastq.gz", gzipped(t, reads)),
 		write(t, dir, "ok_R2.fastq", reads))
 	for _, f := range clean.Files {
-		if f.Status != StatusVerified || len(pairAssertions(f)) != 2 {
+		if f.Status != StatusVerified || len(pairAssertions(f)) != 3 {
 			t.Fatalf("%s: %s, pair assertions %v", f.Name, f.Status, pairAssertions(f))
 		}
 	}
@@ -156,7 +157,7 @@ func TestMateInGzipAndMateInPlainTextArePaired(t *testing.T) {
 	}
 }
 
-func TestSwappedMiddleReadsAreNotCaughtByThePairInvariant(t *testing.T) {
+func TestSwappedMiddleReadsAreCaughtByTheReadOrder(t *testing.T) {
 	dir := t.TempDir()
 	in := numbered(100, "/1")
 	swapped := numbered(100, "/2")
@@ -165,11 +166,44 @@ func TestSwappedMiddleReadsAreNotCaughtByThePairInvariant(t *testing.T) {
 		write(t, dir, "w_R1.fastq", fastqWithHeaders(in...)),
 		write(t, dir, "w_R2.fastq", fastqWithHeaders(swapped...)))
 	for _, f := range rep.Files {
-		if f.Status != StatusVerified || len(failed(f)) != 0 {
-			t.Fatalf("%s: %s %v", f.Name, f.Status, failed(f))
+		if f.Status != StatusInvalid || !reflect.DeepEqual(failed(f), []string{diagnoses.PairOrder}) {
+			t.Fatalf("%s: %s %v, want only pair_order", f.Name, f.Status, failed(f))
 		}
-		if len(pairAssertions(f)) != 2 {
-			t.Fatalf("%s: the pair was not evaluated: %v", f.Name, pairAssertions(f))
+	}
+}
+
+func TestReadOrderIsComparedOnlyWhenTheCountAndTheEndsAgree(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string][2][]string{
+		"different count": {numbered(10, "/1"), numbered(9, "/2")},
+		"different ends":  {numbered(10, "/1"), append(numbered(9, "/2"), "@other/2")},
+	}
+	for name, mates := range cases {
+		t.Run(name, func(t *testing.T) {
+			stem := strings.ReplaceAll(name, " ", "-")
+			rep := run(t, Options{},
+				write(t, dir, stem+"_R1.fastq", fastqWithHeaders(mates[0]...)),
+				write(t, dir, stem+"_R2.fastq", fastqWithHeaders(mates[1]...)))
+			for _, f := range rep.Files {
+				if has(pairAssertions(f), diagnoses.PairOrder) {
+					t.Fatalf("%s: pair_order evaluated after %v failed", f.Name, failed(f))
+				}
+			}
+		})
+	}
+}
+
+func TestQuickCheckNeverComparesTheReadOrder(t *testing.T) {
+	dir := t.TempDir()
+	in := numbered(50, "/1")
+	swapped := numbered(50, "/2")
+	swapped[20], swapped[21] = swapped[21], swapped[20]
+	rep := run(t, Options{Quick: true},
+		write(t, dir, "q_R1.fastq", fastqWithHeaders(in...)),
+		write(t, dir, "q_R2.fastq", fastqWithHeaders(swapped...)))
+	for _, f := range rep.Files {
+		if has(pairAssertions(f), diagnoses.PairOrder) {
+			t.Fatalf("%s: a quick check compared the read order", f.Name)
 		}
 	}
 }

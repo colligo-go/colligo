@@ -111,6 +111,12 @@ var explanations = map[string]Explanation{
 		Do:      "Do not align these files together. Check which files belong to the same sample.",
 		Confirm: "Compare the first read name of each file: 'zcat R1.fastq.gz | head -1' and 'zcat R2.fastq.gz | head -1'. They are the same except for an ending such as /1 and /2.",
 	},
+	PairOrder: {
+		Means:   "The two mate files hold the same number of reads and start and end with the same read, but the read names in between do not come in the same order. Colligo compares a digest of every read name of each mate, taken in the same read as the rest of the check, with the /1 and /2 endings removed.",
+		Why:     "An aligner pairs the n-th read of R1 with the n-th read of R2. If one file was reordered, deduplicated or filtered on its own, or a block of reads was swapped, most reads are paired with the wrong mate while the counts and the first and last reads still look right.",
+		Do:      "Do not align these files together. Download both again from the source. If the reordering was done on purpose, restore the pairing by read name with a tool made for it before aligning.",
+		Confirm: "List the read names of each mate and compare them: diff <(zcat R1.fastq.gz | awk 'NR % 4 == 1 { sub(/\\/[12]$/, \"\", $1); print $1 }') <(zcat R2.fastq.gz | awk 'NR % 4 == 1 { sub(/\\/[12]$/, \"\", $1); print $1 }') | head. The first lines of the output are the first reads out of order.",
+	},
 	PairMissing: {
 		Means:   "The name says this file is one mate of a pair (_1, _R1 and so on), but its partner was not among the files checked.",
 		Why:     "The partner is in another folder or was left out of the command, or the data is single-end and the name only looks like a mate.",

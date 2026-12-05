@@ -21,7 +21,7 @@ a_R2.fastq     10    100        10.0  [31m✗ invalid[0m
 
 [1mChecked[0m
   [32m✓[0m format and structure of 4 files
-  [31m✗[0m the mates agree in read count and read names: 0 of 4 files pass
+  [31m✗[0m the mates agree in read count, read names and read order: 0 of 4 files pass
 
 [1mNot checked[0m
   [2m–[0m comparison with a source: not made; a samplesheet declares which files belong together, not their content

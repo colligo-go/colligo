@@ -86,6 +86,8 @@ Header forms seen:
 
 35 pairs from 26 runs, 384,941 reads per mate, **zero mismatches** after normalisation. No new header form appeared: the `fastq-dump --readids` form (`SRR1.1.1`) was not seen and stays covered by its fixture. So `pair_order` is `blocking`. The submitted R1 of ERR17365802 has 322 reads where the ENA's FASTQ has 281: the ENA left out the reads the instrument flagged `Y` (filtered), in both mates, and each set of mates still agrees.
 
+Then `colligo check` itself was run on each pair. `pair_order` passed on 32 of them, and on a 33rd when it was paired by a samplesheet: ERR13890016 submitted is named `….R1_001.fq.gz`, and a dot before `R1` is not a mate suffix, so the names do not pair. The two remaining pairs, the submitted files of ERR16088584 and ERR17365802, never reached the pair checks: they carry BGZF block headers and no BGZF end-of-file block, so they are `structure_invalid` although their MD5 equals the published one and `gzip -t` accepts them. Both findings belong to earlier rules (pair names, M4) and were left as they are; see `ROADMAP.md`.
+
 ## Real uses
 
 | Use | Result |
