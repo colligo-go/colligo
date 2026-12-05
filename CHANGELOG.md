@@ -11,11 +11,13 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - The `read_order` fact and the `pair_order` assertion (`blocking`, M5): the FASTQ extractor (`fastq-5`) takes the BLAKE3 of every read ID, without its mate suffix, in the same read and with no allocation per record, and two mates with the same count and the same first and last read but reads swapped or reordered in the middle now fail, in `check .`, in a samplesheet (where `sheet_mates_swapped` uses it too) and in the pairs `--source` confirms. It is compared only when the count and the ends agree, never with `--quick`. The normalisation was measured first on 35 real pairs of 26 ENA runs, ENA FASTQ and submitted files, four header forms, with zero mismatches (`docs/VALIDATION.md`, "Mate IDs"). `tools/verify_cert.py` recomputes the digest, and `colligo explain pair_order` describes it.
 - `colligo identify --files-from <file>`, with the rules of `check --files-from`: blank and `#` lines skipped, BOM and CRLF accepted, `-` for standard input, paths relative to the list, a path listed twice identified once, and a missing file `unreadable` with `list line N`.
 - `colligo check --samplesheet <file.csv> --source ena[:<accession>]`: the files and pairs come from the samplesheet, the declaration from the source, linked by name or MD5 as with paths. `verifier.CheckSamplesheetAgainstSource`.
+- `--debug` for `check`, `validate` and `identify` (also before the command): a `log/slog` text log on stderr, built on the typed fields of `logf` (`logf.Logger`, `logf.Int`, `logf.Duration`). It records each metadata request, its endpoint without query, the status, duration, attempt, `Retry-After`, the size, media type and BLAKE3 of the response body and the parse result or error, and never a body or a response header. With `--json` stdout holds only the document.
 
 ### Changed
 
 - `check --source` and `--samplesheet` together are no longer a usage error.
 - When a samplesheet is compared with a source and only the samplesheet checks failed, the verdict names the samplesheet, not the runs.
+- CONFIDENTIALITY §5.5: no log writes a response body or header, at any level; the earlier text said debug prints bodies.
 - The FASTQ extractor version is `fastq-5`; facts of `fastq-4` are recomputed.
 - The bioconda recipe draft pins the `v0.2.0` release tarball by its `sha256` and the commit of the tag; `conda-build` passes against the real GitHub tarball.
 - SPEC §4 gains `downloading → superseded`, which the resume contract already required when the validator changes during a download.

@@ -6,6 +6,7 @@ package logf
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/colligo-go/colligo/secret"
 )
@@ -20,6 +21,10 @@ func Endpoint(label string, v secret.Endpoint) Field { return Field{label: label
 func Secret(label string, v secret.Secret) Field     { return Field{label: label, value: v} }
 
 func Str(label, value string) Field { return Field{label: label, value: value} }
+
+func Int(label string, value int64) Field { return Field{label: label, value: value} }
+
+func Duration(label string, value time.Duration) Field { return Field{label: label, value: value} }
 
 func Err(err error) Field { return Field{label: "error", value: err} }
 

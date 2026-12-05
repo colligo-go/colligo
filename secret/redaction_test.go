@@ -27,6 +27,7 @@ var domainTypes = map[string]reflect.Type{
 	"secret.Endpoint":         reflect.TypeOf(secret.Endpoint{}),
 	"secret.Secret":           reflect.TypeOf(secret.Secret{}),
 	"logf.Field":              reflect.TypeOf(logf.Field{}),
+	"logf.Logger":             reflect.TypeOf(logf.Logger{}),
 	"model.Fact":              reflect.TypeOf(model.Fact{}),
 	"model.Assertion":         reflect.TypeOf(model.Assertion{}),
 	"model.Severity":          reflect.TypeOf(model.Severity("")),

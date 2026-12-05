@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 
+	"lukechampine.com/blake3"
+
+	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/source"
@@ -14,9 +18,13 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-func adapterFor(net transport.Transport) (source.Source, error) {
+func adapterFor(net transport.Transport, log *logf.Logger) (source.Source, error) {
 	if net == nil {
-		client, err := transport.New()
+		var opts []transport.Option
+		if log != nil {
+			opts = append(opts, transport.WithLogger(log))
+		}
+		client, err := transport.New(opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -25,18 +33,43 @@ func adapterFor(net transport.Transport) (source.Source, error) {
 	return ena.New(ena.WithTransport(net)), nil
 }
 
-func fetcher(net transport.Transport) verifier.Fetch {
+func fetcher(net transport.Transport, log *logf.Logger) verifier.Fetch {
 	return func(ctx context.Context, ref request.SourceRef) (verifier.Declaration, error) {
-		adapter, err := adapterFor(net)
+		adapter, err := adapterFor(net, log)
 		if err != nil {
 			return verifier.Declaration{}, err
 		}
+		log.Debug("source query", logf.Str("source", ref.ID), logf.Str("accession", ref.Accession))
 		fetched, err := adapter.Fetch(ctx, ref.Accession)
+		logFetched(log, fetched, err)
 		if err != nil {
 			return verifier.Declaration{}, err
 		}
 		return verifier.Declaration{Source: ref.ID, Accession: ref.Accession, Samples: fetched.Samples, Issues: fetched.Issues}, nil
 	}
+}
+
+func logFetched(log *logf.Logger, fetched source.Fetched, err error) {
+	for _, raw := range fetched.Raw {
+		digest := blake3.Sum256(raw.Body)
+		log.Debug("source response body",
+			logf.Endpoint("url", raw.URL),
+			logf.Int("status", int64(raw.StatusCode)),
+			logf.Str("content_type", raw.ContentType),
+			logf.Int("size", int64(len(raw.Body))),
+			logf.Str("blake3", hex.EncodeToString(digest[:])))
+	}
+	for _, issue := range fetched.Issues {
+		log.Debug("source row issue",
+			logf.Str("code", issue.Code),
+			logf.Str("severity", string(issue.Severity)),
+			logf.Str("subject", issue.Subject))
+	}
+	if err != nil {
+		log.Debug("source response unusable", logf.Err(err))
+		return
+	}
+	log.Debug("source response parsed", logf.Int("runs", int64(len(fetched.Samples))), logf.Int("issues", int64(len(fetched.Issues))))
 }
 
 func sourceFailed(failure *verifier.FetchError, stderr io.Writer) int {

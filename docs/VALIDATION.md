@@ -101,6 +101,7 @@ Then `colligo check` itself was run on each pair. `pair_order` passed on 32 of t
 | a folder with one `.sra` (a stub with the `NCBI.sra` signature, not a real archive) | `input_sra`, blocking, exit 3 |
 | Ctrl-C during `check --source --cross-check --certificate` on a 700 MB file | exit 4, no output file written |
 | `--samplesheet` with 3 correct pairs / with two R2 swapped | exit 0 / `pair_count` and `sheet_mates_swapped`, exit 3 |
+| `--debug check --json --source ena:DRR021374` against the real ENA | one request logged (endpoint without query, status 200, 820 ms, `text/plain`, 342 bytes, BLAKE3 of the body, 1 run parsed); stdout is the JSON document alone |
 
 ## GENCODE
 

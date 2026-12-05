@@ -113,7 +113,7 @@ Scope:
 - Resume with reconciliation against the disk using the Bao outboard.
 - `cmd/colligo` with `fetch`, `verify` and `status`.
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").
-- A `--debug` log through the typed fields of `logf`, so that a network or source failure can be investigated without leaking a path, a URL or a credential.
+- A `--debug` log through the typed fields of `logf`, so that a network or source failure can be investigated without leaking a path, a URL or a credential (done).
 - `check --source` together with `--samplesheet`, and `identify --files-from` (done).
 - Found by the measurement of the mate IDs, to be decided, not built yet: a submitted FASTQ with BGZF block headers and no BGZF end-of-file block is `structure_invalid` although its MD5 equals the published one and `gzip -t` accepts it (the submitted files of ERR16088584 and ERR17365802); and a dot before `R1`/`R2` (`sample.R1_001.fq.gz`) is not a mate suffix, so such files do not pair by name.
 

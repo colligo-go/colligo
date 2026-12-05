@@ -117,6 +117,10 @@ func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRan
 		if err := c.awaitSlot(ctx, domain, interval); err != nil {
 			return nil, err
 		}
+		c.logger.Debug("metadata request",
+			logf.Endpoint("url", endpoint),
+			logf.Int("attempt", int64(attempt+1)),
+			logf.Int("attempts", int64(c.maxAttempts)))
 		resp, fail := c.attempt(ctx, endpoint, target)
 		if fail == nil {
 			return resp, nil
@@ -158,16 +162,28 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 
+	started := c.clock.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
 		cancel()
 		if ctx.Err() != nil {
 			return nil, &failure{err: ctx.Err()}
 		}
+		c.logger.Debug("metadata request failed",
+			logf.Endpoint("url", endpoint),
+			logf.Duration("elapsed", c.clock.Now().Sub(started)),
+			logf.Err(withoutURL(err)))
 		return nil, &failure{err: withoutURL(err), retryable: true}
 	}
 
 	status := resp.StatusCode
+	c.logger.Debug("metadata response",
+		logf.Endpoint("url", endpoint),
+		logf.Int("status", int64(status)),
+		logf.Duration("elapsed", c.clock.Now().Sub(started)),
+		logf.Str("content_type", mediaType(resp.Header.Get("Content-Type"))),
+		logf.Int("content_length", resp.ContentLength),
+		logf.Duration("retry_after", c.parseRetryAfter(resp.Header.Get("Retry-After"))))
 	switch {
 	case status >= 200 && status < 300:
 		accepted, fail := c.accept(endpoint, resp, cancel)

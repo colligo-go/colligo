@@ -876,7 +876,7 @@ Besides `https` and `ftp`, the URL field accepts `drs://` (GA4GH Data Repository
 
 ## 16. CLI
 
-Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--files-from` (for `check`, `validate` and `identify`) and `--source` (ENA only, with paths or with `--samplesheet`). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
+Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--debug`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--files-from` (for `check`, `validate` and `identify`) and `--source` (ENA only, with paths or with `--samplesheet`). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
 
 `--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
 
@@ -894,6 +894,7 @@ Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` an
 | `check --samplesheet`   | 2     | checks an nf-core pipeline samplesheet against the content: files exist, R1 and R2 match, counts match, samples are not repeated (implemented, see below) |
 | `identify`              | 2     | identity by content: seqcol (FASTA), GENCODE GTF header, hash against official checksums (implemented, see below)                |
 | `identify --files-from` | 3     | reads the paths to identify from a list, as `check --files-from` (implemented, see "Input")                                      |
+| `--debug`               | 3     | logs each metadata request to stderr; never a response body (implemented, see "Debug log")                                       |
 | `explain`               | 2     | the long explanation of a diagnosis of the `diagnoses/` catalogue, offline (see "Text output")                                   |
 | `get`                   | 3     | accession → download with overlapped verification → `samplesheet.csv` + `colligo.lock`; no database                              |
 | `lock`                  | 4     | generates `colligo.lock` from loose files or from a study                                                                        |
@@ -1030,6 +1031,8 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 - Numbers right-aligned with thousands separators, sizes in human units (decimal: kB, MB, GB), prose wrapped to the terminal width. When the output is not a terminal its width is unknown and nothing is wrapped; tables never wrap.
 - The progress of a long read goes to stderr, only when stderr is a terminal and not with `--quiet`, and never into the report. A read shorter than 100 ms draws nothing.
 - Friendlier never means softer: a failure is stated as a failure, with its exit code, in the first line.
+
+**Debug log.** `--debug`, off by default, is taken by `check`, `validate` and `identify`, after the command or before it (`colligo --debug check …`). It writes to stderr through `logf.Logger`, a `log/slog` text handler, one line per event; stdout is unchanged, so with `--json` it holds only the document. The fields are the typed ones of `logf` (§9): a path, a URL or a credential can only be logged as `secret.Name`, `secret.Endpoint` or `secret.Secret`, and the analyzer `noleak` covers the logger and its callers. For each metadata request it records the request (`url` without query, user or fragment, `attempt` and `attempts`), the response (`status`, `elapsed`, `content_type`, `content_length`, `retry_after`), a network error, and a retry with its delay; then, once the adapter has the body, its `size`, `content_type` and BLAKE3, each row issue (`code`, `severity`, `subject`), and either the number of runs parsed or the parse error. It never records a response body or a response header, at any level (`CONFIDENTIALITY.md` §5.5). `identify` and `validate` make no request today, so they log nothing.
 
 **`colligo explain <id>`** prints the long explanation of a diagnosis: what it means, why it happens, what to do and how to confirm. It reads the `diagnoses/` catalogue, which has a long text for every entry (a test fails when one has none), and needs no network. An unknown id is a usage error (exit 1) that lists the similar ids. The report ends with the command for each failed assertion.
 

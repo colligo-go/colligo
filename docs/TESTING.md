@@ -154,6 +154,8 @@ This is the item of highest value per line written against a bug that nobody ima
 
 **Equivalent extractors.** When an external extractor exists, for every file of the synthetic and fuzz corpus, the facts of the Go extractor and of the external one with the same `extractor_version` are identical byte for byte. A divergence automatically reduces the file to the smallest prefix that still diverges, so that the report points at the culprit record.
 
+**Debug log.** `--debug` is tested end to end with the sentinel of CONFIDENTIALITY §6: the files sit in a folder named after it, the `--source` address carries it as user, password, query and fragment, and the answer carries it in a column and in a `Set-Cookie` header. The answer comes from a `RoundTripper` put in place of `http.DefaultTransport`, so the real `transport.Client` that the CLI builds is the one logging. Neither the `--debug` stderr, nor the `--json` stdout, nor the request holds the sentinel, stdout parses as one JSON document, and the log has every field SPEC §16 lists. `transport` checks the same for a retried request (query, body and cookie absent, `Retry-After` present), and `logf` for each typed field written through `slog`. The `noleak` analyzer has a fixture of the logging forms (`testdata/src/debuglog`): a `Reveal` inside a log call and a raw `string` field or parameter named like a URL or file are reported.
+
 **Redaction.** For every exported domain type, format with `%v`, `%s`, `%+v`, `%#v` and `json.Marshal`, and assert that the sentinel does not appear. By reflection over the package, so that a new type enters the test automatically.
 
 **Idempotence of `files.id`.** Fetch the same fixture twice → the same id, no duplicate row.
