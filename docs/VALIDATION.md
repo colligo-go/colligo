@@ -35,6 +35,57 @@ Colligo (branch of slice 2.10) was run with `check --source ena:<run>` on 28 sma
 
 `ERR5060520` and `ERR5514981` are labelled SINGLE by the ENA but hold a pair; both get the advisory `layout_mismatch` and exit 0. Every `read_count` was explained by one of the three readings, so no new fixture was needed.
 
+## Mate IDs
+
+Measured on 2026-12-03, before `pair_order` was written, to decide its severity. The paired runs of the table above were downloaded again from the ENA (`fastq_ftp`), and so were the submitted files (`submitted_ftp`) when the run has a paired FASTQ submission: ERR12459081 of the table, and eight more recent runs found for the purpose. Each file was checked against the published MD5. A separate program read both mates of each pair record by record, applied the normalisation of `read_ends` (the function `stripMateSuffix` of `format/fastq.go`) to every ID and compared them in order. Two runs of the table are missing: the ENA lists an R2 for ERR12476880 that its FTP server does not have (550), and the R2 of SRR8478468 stopped at 4,096 bytes on every attempt.
+
+Header forms seen:
+
+- **a** `@<run>.<spot> <spot>/<mate>`: SRA and DRA runs served by the ENA.
+- **b** `@<run>.<spot> <Illumina name>/<mate>`: the archive name followed by the original one.
+- **c** Casava 1.8, `@<instrument>:<run>:<flowcell>:<lane>:<tile>:<x>:<y> <mate>:<N|Y>:0:<index>`: submitted files.
+- **d** old Illumina, `@…:<x>:<y>/<mate>` with no comment: ERR15895420 submitted.
+
+| Run | Files | Reads per mate | Header form | Mismatches |
+|---|---|---|---|---|
+| DRR015103 | ENA FASTQ | 3,845 | a | 0 |
+| DRR021374 | ENA FASTQ | 13,767 | b | 0 |
+| DRR049115 | ENA FASTQ | 4,862 | a | 0 |
+| DRR052118 | ENA FASTQ | 446 | b | 0 |
+| ERR12459081 | ENA FASTQ | 68 | b | 0 |
+| ERR12459081 | submitted | 68 | c | 0 |
+| ERR12477684 | ENA FASTQ | 1,762 | b | 0 |
+| ERR13890016 | ENA FASTQ | 26,055 | b | 0 |
+| ERR13890016 | submitted | 26,055 | c | 0 |
+| ERR15680494 | ENA FASTQ | 1,959 | b | 0 |
+| ERR15680494 | submitted | 1,959 | c | 0 |
+| ERR15895420 | ENA FASTQ | 8,384 | b | 0 |
+| ERR15895420 | submitted | 8,384 | d | 0 |
+| ERR16088584 | ENA FASTQ | 2,055 | b | 0 |
+| ERR16088584 | submitted | 2,055 | c | 0 |
+| ERR16931310 | ENA FASTQ | 717 | b | 0 |
+| ERR16931310 | submitted | 717 | c | 0 |
+| ERR16987214 | ENA FASTQ | 373 | b | 0 |
+| ERR16987214 | submitted | 373 | c | 0 |
+| ERR17072618 | ENA FASTQ | 543 | b | 0 |
+| ERR17072618 | submitted | 543 | c | 0 |
+| ERR17365802 | ENA FASTQ | 281 | b | 0 |
+| ERR17365802 | submitted | 322 | c | 0 |
+| ERR5060520 | ENA FASTQ | 4,007 | b | 0 |
+| ERR5514981 | ENA FASTQ | 2,458 | b | 0 |
+| SRR10603344 | ENA FASTQ | 5,711 | a | 0 |
+| SRR10663037 | ENA FASTQ | 12,858 | a | 0 |
+| SRR11822016 | ENA FASTQ | 699 | a | 0 |
+| SRR12334939 | ENA FASTQ | 6,035 | a | 0 |
+| SRR12348193 | ENA FASTQ | 40 | a | 0 |
+| SRR19804457 | ENA FASTQ | 93,560 | a | 0 |
+| SRR21389762 | ENA FASTQ | 24,768 | b | 0 |
+| SRR27469745 | ENA FASTQ | 588 | b | 0 |
+| SRR27469746 | ENA FASTQ | 1,143 | b | 0 |
+| SRR31016516 | ENA FASTQ | 127,481 | b | 0 |
+
+35 pairs from 26 runs, 384,941 reads per mate, **zero mismatches** after normalisation. No new header form appeared: the `fastq-dump --readids` form (`SRR1.1.1`) was not seen and stays covered by its fixture. So `pair_order` is `blocking`. The submitted R1 of ERR17365802 has 322 reads where the ENA's FASTQ has 281: the ENA left out the reads the instrument flagged `Y` (filtered), in both mates, and each set of mates still agrees.
+
 ## Real uses
 
 | Use | Result |
