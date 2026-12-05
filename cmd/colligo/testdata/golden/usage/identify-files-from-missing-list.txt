@@ -1,0 +1,1 @@
+colligo identify: --files-from: the list <dir>/refs.txt does not exist

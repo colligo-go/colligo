@@ -206,18 +206,25 @@ func (s *settings) inputs(paths []string, stdin io.Reader) (request.Inputs, erro
 		sheet := secret.NewName(s.samplesheet)
 		in.Samplesheet = &sheet
 	}
-	switch s.filesFrom {
+	if err := addList(&in, s.filesFrom, stdin); err != nil {
+		return request.Inputs{}, err
+	}
+	return in, nil
+}
+
+func addList(in *request.Inputs, filesFrom string, stdin io.Reader) error {
+	switch filesFrom {
 	case "":
 	case "-":
 		in.ListStdin = stdin
 	default:
-		list, err := request.NameFromArgument(s.filesFrom)
+		list, err := request.NameFromArgument(filesFrom)
 		if err != nil {
-			return request.Inputs{}, err
+			return err
 		}
 		in.ListFile = &list
 	}
-	return in, nil
+	return nil
 }
 
 func (s *settings) incompatible(pathCount int) error {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/diagnoses"
+	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/request"
 )
 
@@ -76,4 +77,22 @@ func annotateListLines(report Report, req request.Request) {
 			}
 		}
 	}
+}
+
+// Identify answers identify for every file of a request, each read once. A
+// file that a list names and that cannot be read says which line named it.
+func Identify(ctx context.Context, req request.Request, table identity.Table, options ...IdentifyOption) (IdentifyReport, error) {
+	report, err := IdentifyAll(ctx, req.Names(), table, options...)
+	if err != nil {
+		return IdentifyReport{}, err
+	}
+	for i, file := range req.Files {
+		lines := file.Lines(request.FromListLine)
+		answer := report.Files[i]
+		if len(lines) == 0 || answer.Status != StatusUnreadable {
+			continue
+		}
+		answer.Reason = strings.TrimSuffix(answer.Reason, ".") + " (listed in list " + request.DescribeLines(lines) + ")"
+	}
+	return report, nil
 }

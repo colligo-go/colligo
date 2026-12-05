@@ -158,6 +158,11 @@ func goldenCases() []goldenCase {
 			}}}
 			return identifyRun(table, []string{path})
 		}},
+		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
+			put(t, dir, "known.fa", []byte(cliFasta))
+			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))
+			return identifyRun(cliReferences, []string{"--files-from", list})
+		}},
 	}
 }
 
@@ -255,6 +260,13 @@ func usageCases() []usageCase {
 			list := put(t, dir, "files.txt", []byte("a.fastq\n"))
 			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\nA,a.fastq,\n"))
 			return []string{"check", "--files-from", list, "--samplesheet", sheet}
+		}},
+		{"identify-files-from-missing-list", func(t *testing.T, dir string) []string {
+			return []string{"identify", "--files-from", filepath.Join(dir, "refs.txt")}
+		}},
+		{"identify-files-from-names-no-file", func(t *testing.T, dir string) []string {
+			list := put(t, dir, "refs.txt", []byte("# nothing yet\n\n"))
+			return []string{"identify", "--files-from", list}
 		}},
 	}
 }

@@ -876,7 +876,7 @@ Besides `https` and `ftp`, the URL field accepts `drs://` (GA4GH Data Repository
 
 ## 16. CLI
 
-Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--files-from` and `--source` (ENA only). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
+Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--files-from` (for `check`, `validate` and `identify`) and `--source` (ENA only). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
 
 `--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
 
@@ -893,6 +893,7 @@ Implemented today: `check`, `validate`, `identify` (FASTA and GTF), `explain` an
 | `check --files-from`    | 2     | reads the paths to check from a list, one per line, or from standard input (implemented, see "Input")                           |
 | `check --samplesheet`   | 2     | checks an nf-core pipeline samplesheet against the content: files exist, R1 and R2 match, counts match, samples are not repeated (implemented, see below) |
 | `identify`              | 2     | identity by content: seqcol (FASTA), GENCODE GTF header, hash against official checksums (implemented, see below)                |
+| `identify --files-from` | 3     | reads the paths to identify from a list, as `check --files-from` (implemented, see "Input")                                      |
 | `explain`               | 2     | the long explanation of a diagnosis of the `diagnoses/` catalogue, offline (see "Text output")                                   |
 | `get`                   | 3     | accession → download with overlapped verification → `samplesheet.csv` + `colligo.lock`; no database                              |
 | `lock`                  | 4     | generates `colligo.lock` from loose files or from a study                                                                        |
@@ -929,7 +930,7 @@ The `--json` output of `check` and `validate` is an object with `schema_version`
 
 ### `identify`
 
-`colligo identify [--json] <path>...` reads each file once and names it by its content. No database, no TOML; it does not import `store`. Three signals can name a file, from the weakest to the strongest: the header of a GENCODE GTF (`declared`), the digest of a sequence collection and the checksum its source published (`identified`).
+`colligo identify [--json] [--files-from <file>] <path>...` reads each file once and names it by its content. No database, no TOML; it does not import `store`. Three signals can name a file, from the weakest to the strongest: the header of a GENCODE GTF (`declared`), the digest of a sequence collection and the checksum its source published (`identified`).
 
 **Status.**
 
@@ -989,6 +990,7 @@ Implemented in Slice 2. The same rule as the output: Colligo may help to read wh
 1. **Paths and folders**, as before: a folder is read whole, `--recursive` descends into subfolders. A path given twice as an argument is checked twice, as it always was.
 2. **`--files-from <file>`**: one path per line; blank lines and lines starting with `#` are skipped, a UTF-8 byte order mark and Windows line endings are accepted, and surrounding spaces are removed (a file whose name starts with `#` is written `./#name`). A relative path is relative to the folder of the list; `-` reads the list from standard input (`find … | colligo check --files-from -`), with paths relative to the working directory. A path listed twice is read once and keeps every line. A line whose file does not exist is `read_failed` (exit 2) with `list line N` in the report, and the other files are still checked, as with a samplesheet. Lines are counted as an editor shows them.
    - Usage errors (exit 1), nothing read: a list that does not exist; a line that names a folder (whether to descend is the guess Colligo does not make: list the files or give the folder as an argument); a line with binary content or longer than 1 MiB (a data file given as a list); a list that names no file.
+   - `identify --files-from` follows the same rules: the files are the arguments followed by the list, a path listed twice is identified once, and a line whose file does not exist is `unreadable` (exit 2) with `list line N` in the reason. The list is resolved by the same `request/` resolver.
    - Combinations. With path arguments, the files are the arguments followed by the list. With `--samplesheet` it is a usage error: each says which files to read. With `--expected` it is a usage error (`--expected` is for one file, given as an argument). `--recursive` with no folder argument is a usage error, since a list names files; with a folder argument it applies to that folder. `--files-from` given twice is a usage error. `--quick`, `--format`, `--source`, `--jobs` and the rest work as in `check`.
 3. **`--samplesheet <file>`**, as before (above). A spreadsheet (`.xlsx`, `.xls`, `.ods`: detected by its first bytes, not by the extension) is a usage error that says to save it as CSV.
 4. **`--source`**:
@@ -1030,7 +1032,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 
 **`colligo explain <id>`** prints the long explanation of a diagnosis: what it means, why it happens, what to do and how to confirm. It reads the `diagnoses/` catalogue, which has a long text for every entry (a test fails when one has none), and needs no network. An unknown id is a usage error (exit 1) that lists the similar ids. The report ends with the command for each failed assertion.
 
-**Tests.** Golden files: each case (verified, blocking, advisory, not declared, not checked, unreadable, a samplesheet with swapped mates, and `identify` of a FASTA and of a GTF) has its expected text recorded, with colour off and on, so any change of the text shows in the diff of the pull request; the elapsed time is normalised to `<time>`. The input cases (a link accepted, an accession deduced, a list with a missing line, an SRA archive, mates whose reads are reordered in the middle) have text and `--json` goldens, and the usage errors (two runs to deduce from, a study file name, a link that is not the ENA's or has no accession, an unknown flag, no path, a spreadsheet as samplesheet, a list with a samplesheet) have goldens of stderr and exit code. `--json` has a golden test of its own, which the styling must never change, and a test checks that the colour output is the plain output with escapes added. The summary table of several runs is covered by unit tests of `render/text`, which build the report by hand.
+**Tests.** Golden files: each case (verified, blocking, advisory, not declared, not checked, unreadable, a samplesheet with swapped mates, and `identify` of a FASTA and of a GTF) has its expected text recorded, with colour off and on, so any change of the text shows in the diff of the pull request; the elapsed time is normalised to `<time>`. The input cases (a link accepted, an accession deduced, a list with a missing line for `check` and for `identify`, an SRA archive, mates whose reads are reordered in the middle) have text and `--json` goldens, and the usage errors (two runs to deduce from, a study file name, a link that is not the ENA's or has no accession, an unknown flag, no path, a spreadsheet as samplesheet, a list with a samplesheet, an `identify` list that does not exist or names no file) have goldens of stderr and exit code. `--json` has a golden test of its own, which the styling must never change, and a test checks that the colour output is the plain output with escapes added. The summary table of several runs is covered by unit tests of `render/text`, which build the report by hand.
 
 **Heavy door** — study with a database.
 
