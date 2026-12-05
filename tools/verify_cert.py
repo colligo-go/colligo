@@ -108,6 +108,7 @@ class Fastq:
         self.blank = 0
         self.first = None
         self.last = None
+        self.order = blake3.blake3()
         self.problem = None
 
 
@@ -123,7 +124,7 @@ def read_id(header):
         dump = FASTQ_DUMP_READ_ID.fullmatch(token)
         if dump:
             token = dump.group(1)
-    return token.decode("utf-8", "replace")
+    return token
 
 
 def parse_fastq(path):
@@ -148,7 +149,9 @@ def parse_fastq(path):
                     if not line.startswith(b"@"):
                         out.problem = "record does not start with '@'"
                         return out
-                    identifier = read_id(line)
+                    raw_id = read_id(line)
+                    out.order.update(raw_id + b"\n")
+                    identifier = raw_id.decode("utf-8", "replace")
                     if out.first is None:
                         out.first = identifier
                     out.last = identifier
@@ -226,6 +229,8 @@ def verify(cert, path):
             for fact in facts_of(cert, "read_ends", "fastq"):
                 expect("read_ends.first", fact["value"]["first"], parsed.first)
                 expect("read_ends.last", fact["value"]["last"], parsed.last)
+            for fact in facts_of(cert, "read_order", "fastq"):
+                expect("read_order.blake3", fact["value"]["blake3"], parsed.order.hexdigest())
 
     if is_gzip(path):
         decompresses = decompresses_cleanly(path)
@@ -275,6 +280,7 @@ RECALCULATED_FACTS = {
     "structure": ("fastq", "gzip", "bgzf"),
     "records": ("fastq",),
     "read_ends": ("fastq",),
+    "read_order": ("fastq",),
 }
 RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid"}
 

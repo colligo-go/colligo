@@ -49,6 +49,7 @@ var helpTexts = map[string]helpText{
 		examples: []string{
 			"colligo identify genome.fa.gz",
 			"colligo identify --json annotation.gtf.gz",
+			"colligo identify --files-from references.txt  identify the files listed one per line",
 		},
 	},
 	"explain": {

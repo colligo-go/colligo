@@ -111,10 +111,11 @@ func (v *view) failureSentence() string {
 		}
 		return format.Plural(n, "file", "files") + " could not be read: nothing is verified for " + pronoun
 	}
+	bySource := r.Source != nil && (!r.FromSamplesheet || v.sourceComparisonFailed())
 	switch {
-	case r.Source != nil && len(r.Source.Runs) == 1:
+	case bySource && len(r.Source.Runs) == 1:
 		return fmt.Sprintf("%s does not match %s: do not use these files", r.Source.Runs[0].Accession, v.sourceLabel())
-	case r.Source != nil && len(r.Source.Runs) > 1:
+	case bySource && len(r.Source.Runs) > 1:
 		bad := 0
 		for _, rv := range v.runs {
 			if rv.worst().Rank() >= model.Blocking.Rank() {
@@ -122,7 +123,7 @@ func (v *view) failureSentence() string {
 			}
 		}
 		return fmt.Sprintf("%d of %d runs of %s do not match %s: do not use their files", bad, len(r.Source.Runs), r.Source.Accession, v.sourceLabel())
-	case r.Source != nil:
+	case bySource:
 		return fmt.Sprintf("%s does not match %s: do not use these files", r.Source.Accession, v.sourceLabel())
 	}
 	bad := 0
@@ -136,6 +137,26 @@ func (v *view) failureSentence() string {
 		prefix = "samplesheet: "
 	}
 	return fmt.Sprintf("%s%d of %s failed a check", prefix, bad, format.Plural(len(r.Files), "file", "files"))
+}
+
+func (v *view) sourceComparisonFailed() bool {
+	blocks := func(as []model.Assertion) bool {
+		for _, a := range as {
+			if failed(a) && a.Severity.Rank() >= model.Blocking.Rank() {
+				return true
+			}
+		}
+		return false
+	}
+	if blocks(v.report.Source.Assertions) {
+		return true
+	}
+	for _, run := range v.report.Source.Runs {
+		if blocks(run.Assertions) {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *view) onlyUnreadable() bool {

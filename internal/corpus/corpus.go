@@ -55,6 +55,14 @@ func randomReads(seed int64, prefix, mate string, n, minLen, maxLen int) *reads 
 	return r
 }
 
+func swapRecords(data []byte, i, j int) []byte {
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	for k := 0; k < 4; k++ {
+		lines[4*i+k], lines[4*j+k] = lines[4*j+k], lines[4*i+k]
+	}
+	return bytes.Join(lines, nil)
+}
+
 func gz(data []byte) []byte {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
@@ -123,6 +131,10 @@ func Generate() []Fixture {
 	desync1 := randomReads(4, "DSYNC", "/1", 120, 60, 60)
 	desync2 := randomReads(5, "DSYNC", "/2", 119, 60, 60)
 
+	order1 := randomReads(12, "ORDER", "/1", 150, 70, 70)
+	order2 := randomReads(13, "ORDER", "/2", 150, 70, 70)
+	reordered := swapRecords(order2.text.Bytes(), 60, 90)
+
 	crlf := &reads{}
 	for i := 0; i < 40; i++ {
 		crlf.add(fmt.Sprintf("CRLF.%d", i+1), "ACGTACGTAC", "\r\n")
@@ -155,6 +167,8 @@ func Generate() []Fixture {
 		valid("dump_2.fastq", "second mate with fastq-dump --readids IDs, consistent with dump_1", dump2.text.Bytes(), dump2),
 		valid("desync_R1.fastq", "first mate of a pair whose second mate lost one read", desync1.text.Bytes(), desync1, "pair_count"),
 		valid("desync_R2.fastq", "second mate with one read fewer than the first", desync2.text.Bytes(), desync2, "pair_count"),
+		valid("reordered_R1.fastq", "first mate of a pair whose second mate has two middle reads swapped", order1.text.Bytes(), order1, "pair_order"),
+		valid("reordered_R2.fastq", "second mate with the same count and ends as the first, but reads 61 and 91 swapped", reordered, order2, "pair_order"),
 		valid("orphan_R1.fastq", "first mate whose second mate is not in the corpus", orphan.text.Bytes(), orphan, "pair_missing"),
 		valid("crlf.fastq", "FASTQ with CRLF line endings; \\r is not a base", crlf.text.Bytes(), crlf),
 		valid("trailing-blank.fastq", "complete FASTQ followed by two blank lines", blankData, blank, "trailing_blank_lines"),

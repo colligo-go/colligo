@@ -1,0 +1,1 @@
+colligo identify: --files-from: the list names no file (blank lines and lines that start with # are skipped)

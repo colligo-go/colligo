@@ -416,7 +416,6 @@ func TestSourceUsageErrors(t *testing.T) {
 		{"--source", "ena:not an accession", dir},
 		{"--source", "ena:DRR021374", "--quick", dir},
 		{"--source", "ena:DRR021374", "--expected", "reads=1", dir},
-		{"--source", "ena:DRR021374", "--samplesheet", "s.csv"},
 	} {
 		net := &fakeTransport{body: recorded(t, "DRR021374")}
 		code, _, errText := checkSource(t, net, args...)

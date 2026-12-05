@@ -181,9 +181,10 @@ Allowed origins, in this order:
 
 ### 5.5 Logs
 
-- Path, URL and credential fields require the types of §3.
-- Restricted study: the maximum log level is `info`. `debug` in a restricted study → error, because debug prints response bodies.
-- No log writes a response body in a restricted study, at any level.
+- Path, URL and credential fields require the types of §3. `logf.Logger` writes each field through its own `String` or `Error` method, so a `secret.*` value prints redacted exactly as with `fmt`, and the `noleak` analyzer covers the logger and every caller.
+- No log writes a response body or a response header, at any level and in any study. `--debug` records the size of the body, its media type and its BLAKE3 instead: enough to tell an empty answer, an HTML page or a changed answer from the expected one, and to match a body kept elsewhere, without carrying a byte of it. (An earlier text of this section said that debug prints response bodies; it never did, and now it is a rule.)
+- An endpoint is logged as `secret.Endpoint` prints it: without query, user or fragment, and reduced to its host in a restricted study.
+- Restricted study: the maximum log level is `info`, and `--debug` there is an error. The reason is no longer the body: a debug log still records each endpoint and the rhythm of the requests, which is metadata about a restricted study that `info` does not hold. Decided again when the restricted mode is built (Slice 6).
 
 ### 5.6 Errors and panics
 

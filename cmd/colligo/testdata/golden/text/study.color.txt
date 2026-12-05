@@ -16,7 +16,7 @@ ERR12477684  PAIRED    2/2         528,600         528,600      0%  [32m✓ mat
 
 [1mChecked[0m
   [32m✓[0m format and structure of 4 files
-  [32m✓[0m the mates among 4 files agree in read count and read names
+  [32m✓[0m the mates among 4 files agree in read count, read names and read order
   [32m✓[0m ENA lists 2 runs as public
   [31m✗[0m bases against what ENA declares: 1 of 2 runs pass
   [32m✓[0m the read count of 1 run matches a reading seen in real runs

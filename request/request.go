@@ -185,8 +185,6 @@ func (in Inputs) validate() error {
 		return usage("--samplesheet lists the files; no other path is accepted")
 	case in.Samplesheet != nil && (in.ListFile != nil || in.ListStdin != nil):
 		return usage("--samplesheet and --files-from cannot be combined: each one says which files to read")
-	case in.Samplesheet != nil && in.Source != "":
-		return usage("--source and --samplesheet cannot be combined yet")
 	case in.Samplesheet != nil && in.Recursive:
 		return usage("--recursive does not apply: the samplesheet lists the files")
 	case in.ListFile != nil && in.ListStdin != nil:

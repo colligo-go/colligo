@@ -1,0 +1,63 @@
+[31m✗ FAILED[0m  [1msamplesheet: 4 of 4 files failed a check[0m  [2mexit 3[0m
+
+[2mRun[0m          [2mLayout[0m  [2mFiles[0m  [2mObserved bases[0m  [2mDeclared bases[0m  [2mDiff[0m  [2mResult[0m
+DRR021374    PAIRED    2/2               -       3,454,158        [31m✗ fails[0m
+ERR12477684  PAIRED    2/2               -         528,600        [31m✗ fails[0m
+
+[1mRun DRR021374[0m[2m  PAIRED · ENA status public[0m
+  [31m✗ pair_count[0m[2m · blocking · M5[0m
+    [2mProblem[0m  The mates have a different number of reads: 13767 (fastq_1, line 2) against 1762 (fastq_2, line 2).
+             [2min DRR021374_1.fastq[0m
+    [2mProblem[0m  The mates have a different number of reads: 1762 (fastq_1, line 3) against 13767 (fastq_2, line 3).
+             [2min DRR021374_2.fastq[0m
+    [2mLikely [0m  (hypothesis) One of the two files lost reads, or they come from different samples paired by mistake.
+    [2mDo     [0m  Do not align these files together. Download both again or fix the pairing.
+  [31m✗ sheet_mates_swapped[0m[2m · blocking · M5[0m
+    [2mProblem[0m  The fastq_2 files of samplesheet lines 2 and 3 look swapped: each one fits the fastq_1 of the other line.
+             [2min DRR021374_1.fastq, DRR021374_2.fastq[0m
+    [2mLikely [0m  (hypothesis) The columns were edited or sorted independently, so the mates of two samples were exchanged.
+    [2mDo     [0m  Exchange the fastq_2 values of those two lines.
+  [2mFile[0m                [2mReads[0m      [2mBases[0m  [2mBases/read[0m  [2mResult[0m
+  DRR021374_1.fastq  13,767  1,733,283       125.9  [31m✗ invalid[0m
+  DRR021374_2.fastq  13,767  1,720,875       125.0  [31m✗ invalid[0m
+
+[1mRun ERR12477684[0m[2m  PAIRED · ENA status public[0m
+  [31m✗ pair_count[0m[2m · blocking · M5[0m
+    [2mProblem[0m  The mates have a different number of reads: 13767 (fastq_1, line 2) against 1762 (fastq_2, line 2).
+             [2min ERR12477684_2.fastq[0m
+    [2mProblem[0m  The mates have a different number of reads: 1762 (fastq_1, line 3) against 13767 (fastq_2, line 3).
+             [2min ERR12477684_1.fastq[0m
+    [2mLikely [0m  (hypothesis) One of the two files lost reads, or they come from different samples paired by mistake.
+    [2mDo     [0m  Do not align these files together. Download both again or fix the pairing.
+  [31m✗ sheet_mates_swapped[0m[2m · blocking · M5[0m
+    [2mProblem[0m  The fastq_2 files of samplesheet lines 2 and 3 look swapped: each one fits the fastq_1 of the other line.
+             [2min ERR12477684_2.fastq, ERR12477684_1.fastq[0m
+    [2mLikely [0m  (hypothesis) The columns were edited or sorted independently, so the mates of two samples were exchanged.
+    [2mDo     [0m  Exchange the fastq_2 values of those two lines.
+  [2mFile[0m                 [2mReads[0m    [2mBases[0m  [2mBases/read[0m  [2mResult[0m
+  ERR12477684_1.fastq  1,762  264,300       150.0  [31m✗ invalid[0m
+  ERR12477684_2.fastq  1,762  264,300       150.0  [31m✗ invalid[0m
+
+[1mChecked[0m
+  [32m✓[0m format and structure of 4 files
+  [31m✗[0m the mates agree in read count, read names and read order: 0 of 4 files pass
+  [32m✓[0m ENA lists 2 runs as public
+
+[1mNot checked[0m
+  [2m–[0m MD5 and size of 4 extracted files: not the published .gz, so they cannot match its MD5
+  [2m–[0m base count of run DRR021374: skipped, because pair_count failed
+  [2m–[0m read count of run DRR021374: skipped, because pair_count failed
+  [2m–[0m library layout of run DRR021374: skipped, because pair_count failed
+  [2m–[0m base count of run ERR12477684: skipped, because pair_count failed
+  [2m–[0m read count of run ERR12477684: skipped, because pair_count failed
+  [2m–[0m library layout of run ERR12477684: skipped, because pair_count failed
+
+[1mWhat to do[0m
+  1. Do not align these files together. Download both again or fix the pairing.
+  2. Exchange the fastq_2 values of those two lines.
+
+[2m4 files: 4 invalid · 2 runs: 2 fail · 8.6 MB · <time>[0m
+
+[1mExplain[0m
+  colligo explain pair_count
+  colligo explain sheet_mates_swapped

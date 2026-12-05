@@ -72,6 +72,13 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 				write(t, dir, "ids_R1.fastq", fastqText("AAA", 10, "ACGT")),
 				write(t, dir, "ids_R2.fastq", fastqText("BBB", 10, "ACGT")))
 		},
+		diagnoses.PairOrder: func() Report {
+			swapped := numbered(10, "/2")
+			swapped[4], swapped[5] = swapped[5], swapped[4]
+			return run(t, Options{},
+				write(t, dir, "order_R1.fastq", fastqWithHeaders(numbered(10, "/1")...)),
+				write(t, dir, "order_R2.fastq", fastqWithHeaders(swapped...)))
+		},
 		diagnoses.PairMissing: func() Report {
 			return run(t, Options{},
 				write(t, dir, "lonely_R1.fastq", reads(5)),

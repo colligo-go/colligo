@@ -57,6 +57,27 @@ func CheckSamplesheet(ctx context.Context, sheet samplesheet.Sheet, opts Options
 	if err != nil {
 		return Report{}, err
 	}
+	return Report{Files: evaluateSheet(sheet, names, reports), FromSamplesheet: true}, nil
+}
+
+// CheckSamplesheetAgainstSource checks a samplesheet as CheckSamplesheet
+// does and compares the files it lists with what the source declares, as
+// CheckAgainstSource does: the samplesheet says which files are mates, the
+// source what each file and run should hold. Each file is read once for both.
+func CheckSamplesheetAgainstSource(ctx context.Context, sheet samplesheet.Sheet, decl Declaration, opts Options) (report Report, err error) {
+	start := time.Now()
+	defer func() { report.Elapsed = time.Since(start) }()
+	names := localNames(sheet)
+	links, expected := linkToSource(names, decl)
+	reports, err := checkFiles(ctx, names, opts, expected)
+	if err != nil {
+		return Report{}, err
+	}
+	files := evaluateSheet(sheet, names, reports)
+	return Report{Files: files, Source: links.compare(reports, decl), FromSamplesheet: true}, nil
+}
+
+func evaluateSheet(sheet samplesheet.Sheet, names []secret.Name, reports []*FileReport) []*FileReport {
 	run := &sheetRun{marked: map[*FileReport]bool{}}
 	var files []*FileReport
 	listed := map[*FileReport]bool{}
@@ -85,7 +106,7 @@ func CheckSamplesheet(ctx context.Context, sheet samplesheet.Sheet, opts Options
 	for _, r := range run.touched {
 		r.finalize()
 	}
-	return Report{Files: files, FromSamplesheet: true}, nil
+	return files
 }
 
 func indexOf(names []secret.Name, name secret.Name) int {

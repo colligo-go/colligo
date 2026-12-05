@@ -50,6 +50,9 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 && args[0] == "--debug" {
+		args = append([]string{args[1], "--debug"}, args[2:]...)
+	}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return verifier.ExitUsage
@@ -206,18 +209,25 @@ func (s *settings) inputs(paths []string, stdin io.Reader) (request.Inputs, erro
 		sheet := secret.NewName(s.samplesheet)
 		in.Samplesheet = &sheet
 	}
-	switch s.filesFrom {
+	if err := addList(&in, s.filesFrom, stdin); err != nil {
+		return request.Inputs{}, err
+	}
+	return in, nil
+}
+
+func addList(in *request.Inputs, filesFrom string, stdin io.Reader) error {
+	switch filesFrom {
 	case "":
 	case "-":
 		in.ListStdin = stdin
 	default:
-		list, err := request.NameFromArgument(s.filesFrom)
+		list, err := request.NameFromArgument(filesFrom)
 		if err != nil {
-			return request.Inputs{}, err
+			return err
 		}
 		in.ListFile = &list
 	}
-	return in, nil
+	return nil
 }
 
 func (s *settings) incompatible(pathCount int) error {
@@ -250,7 +260,7 @@ func checkRequest(ctx context.Context, req request.Request, expected verifier.Ex
 	counter, finish := s.presentation.startProgress(stderr)
 	defer finish()
 	opts := verifier.Options{Format: s.format, Expected: expected, Structure: command == "validate", Quick: s.quick, Jobs: s.jobs, Progress: counter}
-	report, err := verifier.Check(ctx, req, fetcher(net), opts)
+	report, err := verifier.Check(ctx, req, fetcher(net, s.presentation.logger(stderr)), opts)
 	finish()
 	if err != nil {
 		var fetchFailed *verifier.FetchError

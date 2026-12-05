@@ -21,7 +21,7 @@ a_R2.fastq     10    100        10.0  ✗ invalid
 
 Checked
   ✓ format and structure of 4 files
-  ✗ the mates agree in read count and read names: 0 of 4 files pass
+  ✗ the mates agree in read count, read names and read order: 0 of 4 files pass
 
 Not checked
   – comparison with a source: not made; a samplesheet declares which files belong together, not their content

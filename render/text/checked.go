@@ -108,8 +108,8 @@ func (v *view) checkedLines() []checkedLine {
 		}
 		lines = append(lines, line(ok, n, "file", "files", whenAll, otherwise))
 	}
-	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs); n > 0 {
-		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in read count and read names", "the mates agree in read count and read names"))
+	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder); n > 0 {
+		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in read count, read names and read order", "the mates agree in read count, read names and read order"))
 	}
 	if v.report.Source != nil {
 		label := v.sourceLabel()

@@ -70,6 +70,14 @@
           "observed": "first=DRR021374.1 last=DRR021374.13767"
         },
         {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "cfc6c54a57e4",
+          "observed": "cfc6c54a57e4"
+        },
+        {
           "id": "source_run_failed",
           "mode": "M15",
           "severity": "blocking",
@@ -151,6 +159,14 @@
           "observed": "first=DRR021374.1 last=DRR021374.13767"
         },
         {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "cfc6c54a57e4",
+          "observed": "cfc6c54a57e4"
+        },
+        {
           "id": "source_run_failed",
           "mode": "M15",
           "severity": "blocking",
@@ -230,6 +246,14 @@
           "passed": true,
           "declared": "first=ERR12477684.1 last=ERR12477684.1762",
           "observed": "first=ERR12477684.1 last=ERR12477684.1762"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "c003d6b48e44",
+          "observed": "c003d6b48e44"
         }
       ]
     },
@@ -300,6 +324,14 @@
           "passed": true,
           "declared": "first=ERR12477684.1 last=ERR12477684.1762",
           "observed": "first=ERR12477684.1 last=ERR12477684.1762"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "c003d6b48e44",
+          "observed": "c003d6b48e44"
         }
       ]
     }

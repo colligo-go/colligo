@@ -175,6 +175,7 @@ func TestIndependentVerifierRejectsTamperedCertificates(t *testing.T) {
 		"records":    func(d map[string]any) { factValue(d, "records")["records"] = 799 },
 		"bases":      func(d map[string]any) { factValue(d, "records")["bases"] = 1 },
 		"read ends":  func(d map[string]any) { factValue(d, "read_ends")["last"] = "SRR9.9" },
+		"read order": func(d map[string]any) { factValue(d, "read_order")["blake3"] = strings.Repeat("0", 64) },
 	}
 	for name, edit := range edits {
 		tampered := mutate(t, cert, edit)

@@ -126,8 +126,11 @@ Different read counts, or files of different samples paired by mistake. Produces
 
 - Identical record count.
 - ID of the first and last record compatible after discounting the pair suffix (`/1`, `/2`, ` 1:`, ` 2:`, and the `.1`/`.2` of `fastq-dump --readids`, only in the form `<accession>.<spot>.<1|2>`, such as `SRR001666.1.1`). A trailing `.1` or `.2` outside that form is part of the ID: `SRR1.1` and `SRR1.2` are different spots.
+- The same order of every ID, after the same normalisation: the `read_order` fact is the BLAKE3 of all the normalised IDs in file order, each followed by `\n`, computed in the same read with no allocation per record.
 
-Divergence → `blocking` on both files, with `pair_count` (different counts) or `pair_ids` (different first or last ID). Neither becomes `done`.
+Divergence → `blocking` on both files, with `pair_count` (different counts), `pair_ids` (different first or last ID) or `pair_order` (same count and ends, different order in between). Each runs only when the one before passed, so one cause gives one diagnosis. Neither file becomes `done`. `--quick` never compares the order: it does not read the file whole.
+
+**Measured before it blocks.** `pair_order` is `blocking` because the normalisation was measured on 35 real pairs of 26 runs (DRR, ERR and SRR, ENA's FASTQ and the submitted files) read by read: zero mismatches between the normalised IDs of the mates, across four header forms (`VALIDATION.md`, "Mate IDs"). A header form that broke it would have made it `advisory` with the cause.
 
 **How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), none of the three receives a pair assertion. A mate in gzip and the other in plain text pair normally.
 
@@ -135,7 +138,7 @@ Divergence → `blocking` on both files, with `pair_count` (different counts) or
 
 **In a samplesheet.** `check --samplesheet` applies the same invariant to the mates the samplesheet declares, ignoring the names. The failed assertion carries the column and the line, and when two lines exchanged their `fastq_2` files, `sheet_mates_swapped` names both lines. A row without `fastq_2` is single-end and gets no `pair_missing`.
 
-**What the invariant does not catch.** It compares the count and the first and last ID. Two files with the same number of reads, the same first and the same last ID, but swapped or reordered reads in the middle, pass as `verified`. Checking all the IDs would require storing or summarising the sequence of IDs in the same read; that is outside the current slice.
+**What the invariant does not catch.** It compares names, never sequences. Two mates whose IDs were renumbered by a tool (`seqtk rename`, `rename.sh`), so that both files read `1`, `2`, `3`…, pass whatever reads they hold: files of two runs paired by mistake after a rename look like a pair. The same holds for an ID form that carries no spot identity at all. A file whose reads were reordered together with its mate (both sorted by the same key) is still a valid pair and passes, as it should. A header form whose mate suffix the normalisation does not know would fail `pair_ids` or `pair_order` on a correct pair; none was seen in the measurement, and a new one gets a fixture and a fix.
 
 ### M6 — Partial success with exit zero
 

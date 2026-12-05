@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/render/format"
 	"github.com/colligo-go/colligo/render/progress"
 	"github.com/colligo-go/colligo/render/text"
@@ -16,6 +17,7 @@ import (
 type presentation struct {
 	quiet   bool
 	verbose bool
+	debug   bool
 	color   string
 }
 
@@ -23,6 +25,14 @@ func (p *presentation) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&p.quiet, "quiet", false, "print only the verdict line")
 	fs.BoolVar(&p.verbose, "verbose", false, "also list skipped files and every assertion that passed")
 	fs.StringVar(&p.color, "color", "auto", "colour the text report: auto, always or never")
+	fs.BoolVar(&p.debug, "debug", false, "log each metadata request to standard error: endpoint, status, duration, attempt and response size, type and hash; never a response body")
+}
+
+func (p *presentation) logger(stderr io.Writer) *logf.Logger {
+	if !p.debug {
+		return nil
+	}
+	return logf.NewLogger(stderr)
 }
 
 func (p *presentation) validate() error {

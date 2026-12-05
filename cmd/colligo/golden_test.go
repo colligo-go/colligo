@@ -75,6 +75,15 @@ func goldenCases() []goldenCase {
 			put(t, dir, "sample_R2.fastq", fastq("S", 20))
 			return checkRun([]string{dir}, nil)
 		}},
+		{"mates-reordered", func(t *testing.T, dir string) goldenRun {
+			put(t, dir, "sample_R1.fastq", fastq("S", 20))
+			second := bytes.SplitAfter(fastq("S", 20), []byte("\n"))
+			for k := 0; k < 4; k++ {
+				second[4*7+k], second[4*12+k] = second[4*12+k], second[4*7+k]
+			}
+			put(t, dir, "sample_R2.fastq", bytes.Join(second, nil))
+			return checkRun([]string{dir}, nil)
+		}},
 		{"mate-collapsed", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "sample_R1.fastq", fastqOfLength("S", 20, 125))
 			put(t, dir, "sample_R2.fastq", fastqOfLength("S", 20, 1))
@@ -127,6 +136,25 @@ func goldenCases() []goldenCase {
 				"B,b_R1.fastq,a_R2.fastq,auto\n"))
 			return checkRun([]string{"--samplesheet", sheet}, nil)
 		}},
+		{"samplesheet-source", func(t *testing.T, dir string) goldenRun {
+			writeDecompressed(t, dir, syntheticRun(specOf(t, "DRR021374")))
+			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\nS,DRR021374_1.fastq,DRR021374_2.fastq\n"))
+			return checkRun([]string{"--samplesheet", sheet, "--source", "ena"}, &fakeTransport{body: recorded(t, "DRR021374")})
+		}},
+		{"samplesheet-source-swapped", func(t *testing.T, dir string) goldenRun {
+			files := syntheticRun(specOf(t, "DRR021374"))
+			for name, data := range syntheticRun(specOf(t, "ERR12477684")) {
+				files[name] = data
+			}
+			files["ERR12477684_2.fastq.gz"] = bytes.ReplaceAll(files["ERR12477684_2.fastq.gz"], []byte("F"), []byte("I"))
+			writeDecompressed(t, dir, files)
+			rows := strings.SplitN(string(recorded(t, "ERR12477684")), "\n", 2)[1]
+			body := append(recorded(t, "DRR021374"), []byte(rows)...)
+			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\n"+
+				"A,DRR021374_1.fastq,ERR12477684_2.fastq\n"+
+				"B,ERR12477684_1.fastq,DRR021374_2.fastq\n"))
+			return checkRun([]string{"--samplesheet", sheet, "--source", "ena:PRJDB0001"}, &fakeTransport{body: body})
+		}},
 		{"identify-fasta", func(t *testing.T, dir string) goldenRun {
 			known := put(t, dir, "known.fa", []byte(cliFasta))
 			return identifyRun(cliReferences, []string{known})
@@ -148,6 +176,11 @@ func goldenCases() []goldenCase {
 				Origin: "https://example.org/MD5SUMS", Retrieved: "2026-10-31",
 			}}}
 			return identifyRun(table, []string{path})
+		}},
+		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
+			put(t, dir, "known.fa", []byte(cliFasta))
+			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))
+			return identifyRun(cliReferences, []string{"--files-from", list})
 		}},
 	}
 }
@@ -246,6 +279,13 @@ func usageCases() []usageCase {
 			list := put(t, dir, "files.txt", []byte("a.fastq\n"))
 			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\nA,a.fastq,\n"))
 			return []string{"check", "--files-from", list, "--samplesheet", sheet}
+		}},
+		{"identify-files-from-missing-list", func(t *testing.T, dir string) []string {
+			return []string{"identify", "--files-from", filepath.Join(dir, "refs.txt")}
+		}},
+		{"identify-files-from-names-no-file", func(t *testing.T, dir string) []string {
+			list := put(t, dir, "refs.txt", []byte("# nothing yet\n\n"))
+			return []string{"identify", "--files-from", list}
 		}},
 	}
 }

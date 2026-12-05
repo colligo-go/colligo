@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,8 +18,13 @@ import (
 )
 
 func runIdentify(args []string, stdout, stderr io.Writer, table identity.Table) int {
+	return runIdentifyWith(args, stdout, stderr, table, os.Stdin)
+}
+
+func runIdentifyWith(args []string, stdout, stderr io.Writer, table identity.Table, stdin io.Reader) int {
 	fs := flag.NewFlagSet("identify", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", false, "write the answer as JSON")
+	filesFrom := fs.String("files-from", "", "read the paths to identify from this file, one per line; - reads them from standard input")
 	var present presentation
 	present.bind(fs)
 	paths, exit, finished := parseCommand(fs, "identify", args, stderr)
@@ -29,7 +35,7 @@ func runIdentify(args []string, stdout, stderr io.Writer, table identity.Table) 
 		fmt.Fprintf(stderr, "colligo identify: %v\n", err)
 		return verifier.ExitUsage
 	}
-	if len(paths) == 0 {
+	if len(paths) == 0 && *filesFrom == "" {
 		fmt.Fprintln(stderr, "colligo identify: no path given")
 		return verifier.ExitUsage
 	}
@@ -45,12 +51,21 @@ func runIdentify(args []string, stdout, stderr io.Writer, table identity.Table) 
 	if err != nil {
 		return failed(err, stderr)
 	}
-	req, err := request.Resolve(ctx, request.Inputs{Paths: arguments})
+	in := request.Inputs{Paths: arguments}
+	if err := addList(&in, *filesFrom, stdin); err != nil {
+		return failed(err, stderr)
+	}
+	req, err := request.Resolve(ctx, in)
 	if err != nil {
+		var usage *request.UsageError
+		if errors.As(err, &usage) {
+			fmt.Fprintf(stderr, "colligo identify: %v\n", usage)
+			return verifier.ExitUsage
+		}
 		return failed(err, stderr)
 	}
 	counter, finish := present.startProgress(stderr)
-	report, err := verifier.IdentifyAll(ctx, req.Names(), table, verifier.WithProgress(counter))
+	report, err := verifier.Identify(ctx, req, table, verifier.WithProgress(counter))
 	finish()
 	if err != nil {
 		return failed(err, stderr)

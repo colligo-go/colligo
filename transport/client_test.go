@@ -698,3 +698,43 @@ func TestNewRejectsInvalidOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugRecordsEachAttemptWithoutTheQueryTheBodyOrTheHeaders(t *testing.T) {
+	logger := &recordingLogger{}
+	srv, _ := serve(t,
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "2")
+			w.Header().Set("Set-Cookie", "session=SENTINEL-COOKIE")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, "SENTINEL-BODY")
+		},
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Set-Cookie", "session=SENTINEL-COOKIE")
+			plainText(w, "run\tSENTINEL-BODY\n")
+		})
+	c := newClient(t, newFakeClock(), transport.WithLogger(logger))
+	resp, err := c.Get(context.Background(), endpointOf(t, srv.URL+"/filereport?api_key=SENTINEL-QUERY"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readAll(t, resp)
+	log := logger.text()
+	for _, sentinel := range []string{"SENTINEL-QUERY", "SENTINEL-BODY", "SENTINEL-COOKIE"} {
+		if strings.Contains(log, sentinel) {
+			t.Errorf("the log holds %s:\n%s", sentinel, log)
+		}
+	}
+	for _, want := range []string{
+		"metadata request url=" + srv.URL + "/filereport attempt=1 attempts=4",
+		"metadata response url=" + srv.URL + "/filereport status=503",
+		"retry_after=2s",
+		"metadata request url=" + srv.URL + "/filereport attempt=2",
+		"status=200",
+		"content_type=text/plain",
+		"content_length=18",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+}

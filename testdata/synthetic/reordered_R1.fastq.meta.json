@@ -1,0 +1,14 @@
+{
+  "generator": "internal/corpus",
+  "description": "first mate of a pair whose second mate has two middle reads swapped",
+  "size": 23442,
+  "sha256": "0a6a8905a8372232ff1291c1b0cf2ff0e210bae608496e7dde96626f8b73de36",
+  "recorded_at": "2026-12-03T22:18:07Z",
+  "expect": {
+    "records": 150,
+    "bases": 10500,
+    "failed": [
+      "pair_order"
+    ]
+  }
+}

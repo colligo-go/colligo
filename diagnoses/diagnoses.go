@@ -26,6 +26,7 @@ const (
 	CountMismatch      = "count_mismatch"
 	PairCount          = "pair_count"
 	PairIDs            = "pair_ids"
+	PairOrder          = "pair_order"
 	PairMissing        = "pair_missing"
 	MateCollapsed      = "mate_collapsed"
 	ExtensionMismatch  = "extension_mismatch"
@@ -163,6 +164,12 @@ var catalogue = []Entry{
 		Observation: "The mates do not start or end with the same read: {declared} against {observed}.",
 		Cause:       "The files come from different samples or were sorted or filtered differently.",
 		Action:      "Do not align these files together. Check which files belong to the same sample.",
+	},
+	{
+		ID: PairOrder, Mode: "M5", Severity: model.Blocking,
+		Observation: "The mates have the same number of reads and the same first and last read, but the read names in between come in a different order (digest of the read names {declared} against {observed}).",
+		Cause:       "One mate was reordered on its own, by a sort or a tool that rewrote each file separately, or reads were swapped in the middle of one file, so many reads sit next to the wrong mate.",
+		Action:      "Do not align these files together. Download both again, or restore the pairing by read name before aligning.",
 	},
 	{
 		ID: PairMissing, Mode: "M5", Severity: model.Advisory,

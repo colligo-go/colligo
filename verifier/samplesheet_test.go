@@ -287,3 +287,45 @@ func TestSamplesheetDoesNotWriteAnythingNextToTheFiles(t *testing.T) {
 		t.Fatalf("%v %v", entries, err)
 	}
 }
+
+func TestSamplesheetMatesWithReadsSwappedInTheMiddleFailPairOrderOnTheirLine(t *testing.T) {
+	dir := t.TempDir()
+	swapped := numbered(30, "/2")
+	swapped[10], swapped[20] = swapped[20], swapped[10]
+	write(t, dir, "a.fastq", fastqWithHeaders(numbered(30, "/1")...))
+	write(t, dir, "b.fastq", fastqWithHeaders(swapped...))
+	rep := checkSheet(t, dir, "sample,fastq_1,fastq_2\nA,a.fastq,b.fastq\n")
+	order := failures(rep, diagnoses.PairOrder)
+	if len(order) != 2 {
+		t.Fatalf("pair_order failures %d, want one on each mate", len(order))
+	}
+	if !strings.Contains(order[0].Declared, "(fastq_1, line 2)") || !strings.Contains(order[0].Observed, "(fastq_2, line 2)") {
+		t.Errorf("the assertion does not name the column and line: %+v", order[0])
+	}
+	if got := failures(rep, diagnoses.PairCount); len(got) != 0 {
+		t.Errorf("pair_count failed too: one cause must give one diagnosis")
+	}
+	if got := failures(rep, diagnoses.PairIDs); len(got) != 0 {
+		t.Errorf("pair_ids failed too: one cause must give one diagnosis")
+	}
+}
+
+func TestSamplesheetSwapIsFoundWhenOnlyTheReadOrderTellsTheSamplesApart(t *testing.T) {
+	dir := t.TempDir()
+	reordered := func(mate string) []string {
+		h := numbered(30, mate)
+		h[10], h[20] = h[20], h[10]
+		return h
+	}
+	write(t, dir, "a_R1.fastq", fastqWithHeaders(numbered(30, "/1")...))
+	write(t, dir, "a_R2.fastq", fastqWithHeaders(numbered(30, "/2")...))
+	write(t, dir, "b_R1.fastq", fastqWithHeaders(reordered("/1")...))
+	write(t, dir, "b_R2.fastq", fastqWithHeaders(reordered("/2")...))
+	rep := checkSheet(t, dir, "sample,fastq_1,fastq_2\nA,a_R1.fastq,b_R2.fastq\nB,b_R1.fastq,a_R2.fastq\n")
+	if len(failures(rep, diagnoses.PairOrder)) == 0 {
+		t.Fatal("the swapped rows did not fail pair_order")
+	}
+	if len(failures(rep, diagnoses.SheetMatesSwapped)) == 0 {
+		t.Fatal("rows whose mates differ only in read order were not found swapped")
+	}
+}

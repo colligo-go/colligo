@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -116,5 +117,23 @@ func TestDiscoverReadsAtMostTheClassificationSamplePerFile(t *testing.T) {
 	})
 	if len(names) == 0 || got == 0 || got > sample+schedulerWakeups {
 		t.Fatalf("discovery read %d bytes, expected between 1 and %d (%d candidates)", got, sample, len(names))
+	}
+}
+
+func TestSamplesheetAgainstSourceReadsEveryListedFileOnce(t *testing.T) {
+	dir := t.TempDir()
+	data := fastqText("R", 40_000, "ACGTACGT")
+	write(t, dir, "R_1.fastq", data)
+	write(t, dir, "R_2.fastq", data)
+	sheet := parseSheet(t, dir, "sample,fastq_1,fastq_2\nA,R_1.fastq,R_2.fastq\nB,R_1.fastq,R_2.fastq\n")
+	decl := Declaration{Source: "ena", Accession: "R", Samples: []model.Sample{sample("R", "PAIRED", "public", nil, nil, "R_1.fastq.gz", "R_2.fastq.gz")}}
+	total := 2 * int64(len(data))
+	got := leastBytesRead(t, total, func() {
+		if _, err := CheckSamplesheetAgainstSource(context.Background(), sheet, decl, Options{Jobs: 2}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got < total || got > total+schedulerWakeups {
+		t.Fatalf("%d bytes read for %d bytes of files listed on two lines each", got, total)
 	}
 }

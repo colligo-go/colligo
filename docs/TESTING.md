@@ -154,6 +154,8 @@ This is the item of highest value per line written against a bug that nobody ima
 
 **Equivalent extractors.** When an external extractor exists, for every file of the synthetic and fuzz corpus, the facts of the Go extractor and of the external one with the same `extractor_version` are identical byte for byte. A divergence automatically reduces the file to the smallest prefix that still diverges, so that the report points at the culprit record.
 
+**Debug log.** `--debug` is tested end to end with the sentinel of CONFIDENTIALITY §6: the files sit in a folder named after it, the `--source` address carries it as user, password, query and fragment, and the answer carries it in a column and in a `Set-Cookie` header. The answer comes from a `RoundTripper` put in place of `http.DefaultTransport`, so the real `transport.Client` that the CLI builds is the one logging. Neither the `--debug` stderr, nor the `--json` stdout, nor the request holds the sentinel, stdout parses as one JSON document, and the log has every field SPEC §16 lists. `transport` checks the same for a retried request (query, body and cookie absent, `Retry-After` present), and `logf` for each typed field written through `slog`. The `noleak` analyzer has a fixture of the logging forms (`testdata/src/debuglog`): a `Reveal` inside a log call and a raw `string` field or parameter named like a URL or file are reported.
+
 **Redaction.** For every exported domain type, format with `%v`, `%s`, `%+v`, `%#v` and `json.Marshal`, and assert that the sentinel does not appear. By reflection over the package, so that a new type enters the test automatically.
 
 **Idempotence of `files.id`.** Fetch the same fixture twice → the same id, no duplicate row.
@@ -227,7 +229,7 @@ The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` 
 
 ## 6.3 Certificate and independent verifier
 
-For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file.
+For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file. The verifier recomputes `read_order` on its own (the BLAKE3 of every normalised ID followed by `\n`), so a certificate with a tampered order digest is rejected, and `read_order` is never reported as unchecked.
 
 ## 6.4 Adaptive concurrency
 
@@ -239,7 +241,7 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
 
-**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
+**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, mates reordered in the middle (`reordered_R1.fastq` and `reordered_R2.fastq` in the corpus, `pair_order`), false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
 
 The `mutants/` package generates, from valid synthetic files, versions corrupted on purpose. Each mutant class declares which failure mode of `RELIABILITY.md` it represents.
 
@@ -253,6 +255,7 @@ The `mutants/` package generates, from valid synthetic files, versions corrupted
 | `short-mate`      | R2 with shortened reads, valid structure                          | M15     |
 | `pair-desync`     | one read removed from R2 only                                     | M5      |
 | `pair-swap`       | R2 of another sample                                              | M5      |
+| `pair-reorder`    | two reads of R2 swapped in the middle; count and ends unchanged   | M5      |
 | `chrom-rename`    | `chr1` → `1` in the annotation                                    | M11     |
 | `release-swap`    | GTF of another release with the same name                         | M1      |
 | `superseded`      | source publishes a different checksum at the same URL             | M2      |
@@ -278,7 +281,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 
 | Measurement                                | Comparison floor                                             | Goal                         | Measured today?                                 |
 | ------------------------------------------ | ------------------------------------------------------------ | ---------------------------- | ----------------------------------------------- |
-| Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \ | wc -l` measured and reported                    |
+| Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \| wc -l` measured and reported | yes, `TestPerformanceFloor`; 107.7% (below) |
 | Full `check` of BAM                        | `samtools view -c`                                           | ≤ 110% of the floor          | no; BAM does not have a validator yet           |
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
 | Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | no; depends on the `stat` gate (Slice 4)        |
@@ -288,6 +291,8 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 The reference machine and the baseline live in `testdata/perf/<machine>/`: `machine.md` (hardware, governor, power), `baseline.json` (three recorded runs per test) and the CPU and memory profiles `cpu.pprof` and `mem.pprof`. The profiles are built with `-trimpath` and scrubbed of the binary path, and nothing with a user name or a directory is committed.
 
 **Regression gate.** With `COLLIGO_PERF_MACHINE=<machine>`, `TestPerformanceFloor` and `TestPerformanceHash` measure five rounds, take the median of each gated measurement (the time of `Compute` and its ratio to each floor) and compare it with the median of the recorded runs. The test fails when the median is worse than the tolerance recorded in `baseline.json` (`tolerance_percent`, 5% when absent; 10% on the reference machine, see its `machine.md`). The median, not the best, because a baseline made of best times is a number the machine reaches only on its best day. The baseline is recorded in quiet conditions: mains power, turbo off for the duration of the measurement, no other programs, five runs appended with `COLLIGO_PERF_RECORD=1`. The conditions the machine exposes are recorded in `baseline.json` (`conditions`: `intel_pstate_no_turbo`, `cpu_governor`, `on_mains_power`, read from `/sys`); a condition the machine does not expose is neither recorded nor required. Before measuring, the gate compares the current conditions with the recorded ones and refuses to compare when they differ, naming the condition that changed and the command that restores it; recording refuses to mix runs made under different conditions. Load on the machine is not exposed and is not checked. If identical measurements still spread by more than the tolerance, `machine.md` says the machine is not a valid reference. It is a local check and never runs in CI: the GitHub runner is a different, shared machine in every run, so a time recorded here means nothing there and the variation between runners is larger than the tolerance.
+
+**Last measurement.** Session 3.3 added the read-order digest to the FASTQ extractor (`fastq-5`, RELIABILITY M5). Measured on the reference machine under the recorded conditions, with go1.26.3, against `main` just before it: `check` takes 15.72 s, 107.7% of the pure-Go gunzip (14.52 s) and 135.2% of `zcat | wc -l`, against 15.70 s and 108.0% on `main`. The difference is within the spread between rounds (1.8% to 4.2%), the 110% goal holds, and the gate passes (2.4% above the median of the recorded `check_s`, tolerance 10%).
 
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 

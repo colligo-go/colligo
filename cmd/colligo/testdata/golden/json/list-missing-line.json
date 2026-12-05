@@ -68,6 +68,14 @@
           "passed": true,
           "declared": "first=S.1 last=S.20",
           "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "ee5867a6e8c6",
+          "observed": "ee5867a6e8c6"
         }
       ]
     },
@@ -156,6 +164,14 @@
           "passed": true,
           "declared": "first=S.1 last=S.20",
           "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "ee5867a6e8c6",
+          "observed": "ee5867a6e8c6"
         }
       ]
     }

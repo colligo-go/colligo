@@ -1,0 +1,168 @@
+{
+  "schema_version": 2,
+  "files": [
+    {
+      "path": "<dir>/sample_R1.fastq",
+      "status": "invalid",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01",
+      "md5": "cfdc92bfde6b1939697630f8fcb6c7e4",
+      "sha256": "928a05cba80f9b59a8f9235fd13cda3b2134627219f7fa854180ffd2edda0ebd",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "pair_count",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "20",
+          "observed": "20"
+        },
+        {
+          "id": "pair_ids",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "first=S.1 last=S.20",
+          "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": false,
+          "declared": "ee5867a6e8c6",
+          "observed": "cbd806bd55b5",
+          "observation": "The mates have the same number of reads and the same first and last read, but the read names in between come in a different order (digest of the read names ee5867a6e8c6 against cbd806bd55b5).",
+          "probable_cause": "One mate was reordered on its own, by a sort or a tool that rewrote each file separately, or reads were swapped in the middle of one file, so many reads sit next to the wrong mate.",
+          "suggested_action": "Do not align these files together. Download both again, or restore the pairing by read name before aligning."
+        }
+      ]
+    },
+    {
+      "path": "<dir>/sample_R2.fastq",
+      "status": "invalid",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "2a84f48fd9507e6c120d584a6c018bdfce162ddafaf0de044b82b6dffd8b0005",
+      "md5": "89f6639c948314be53a758475421e704",
+      "sha256": "b7d3756c12dc5490bfa855bbb451356d7eddb6285d62163736266d3fc1e8fc48",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "pair_count",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "20",
+          "observed": "20"
+        },
+        {
+          "id": "pair_ids",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "first=S.1 last=S.20",
+          "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": false,
+          "declared": "ee5867a6e8c6",
+          "observed": "cbd806bd55b5",
+          "observation": "The mates have the same number of reads and the same first and last read, but the read names in between come in a different order (digest of the read names ee5867a6e8c6 against cbd806bd55b5).",
+          "probable_cause": "One mate was reordered on its own, by a sort or a tool that rewrote each file separately, or reads were swapped in the middle of one file, so many reads sit next to the wrong mate.",
+          "suggested_action": "Do not align these files together. Download both again, or restore the pairing by read name before aligning."
+        }
+      ]
+    }
+  ],
+  "exit_code": 3
+}

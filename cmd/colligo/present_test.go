@@ -27,7 +27,7 @@ func (r *refusingTransport) Get(_ context.Context, _ secret.Endpoint, _ *transpo
 func TestExitCodesDoNotDependOnHowTheReportIsPresented(t *testing.T) {
 	want := map[string]int{
 		"verified": 0, "source-verified": 0, "study": 3, "blocking": 3, "advisory": 0, "not-declared": 0, "unreadable": 2,
-		"samplesheet-swapped": 3, "source-link": 0, "source-deduced": 0, "list-missing-line": 2, "sra-archive": 3, "identify-fasta": 0, "identify-gtf-declared": 0, "identify-gtf-conflict": 3, "identify-gtf-checksum": 0,
+		"samplesheet-swapped": 3, "source-link": 0, "source-deduced": 0, "list-missing-line": 2, "sra-archive": 3, "identify-fasta": 0, "identify-gtf-declared": 0, "identify-gtf-conflict": 3, "identify-gtf-checksum": 0, "identify-list-missing-line": 2, "mates-reordered": 3, "samplesheet-source": 0, "samplesheet-source-swapped": 3,
 	}
 	styles := [][]string{{}, {"--json"}, {"--quiet"}, {"--verbose"}, {"--color=always"}, {"--color=never"}, {"--json", "--color=always", "--verbose"}}
 	for _, c := range goldenCases() {
@@ -160,13 +160,13 @@ func TestProgressNeverAppearsWhenOutputIsNotATerminal(t *testing.T) {
 	identify := filepath.Join(dir, "x.fa")
 	os.WriteFile(identify, []byte(cliFasta), 0o644)
 	var iout bytes.Buffer
-	runIdentifyWith(t, &iout, &errb, identify)
+	identifyQuietly(t, &iout, &errb, identify)
 	if errb.Len() != 0 {
 		t.Errorf("identify wrote progress to stderr: %q", errb.String())
 	}
 }
 
-func runIdentifyWith(t *testing.T, out, errb *bytes.Buffer, path string) {
+func identifyQuietly(t *testing.T, out, errb *bytes.Buffer, path string) {
 	t.Helper()
 	runIdentify([]string{path}, out, errb, cliReferences)
 }

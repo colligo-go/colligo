@@ -111,7 +111,6 @@ func TestIncompatibleFormsAreUsageErrors(t *testing.T) {
 	cases := map[string]request.Inputs{
 		"samplesheet with a path":    {Samplesheet: &sheet, Paths: names("a.fastq")},
 		"samplesheet with a list":    {Samplesheet: &sheet, ListFile: &list},
-		"samplesheet with a source":  {Samplesheet: &sheet, Source: "ena:DRR021374"},
 		"samplesheet with recursive": {Samplesheet: &sheet, Recursive: true},
 		"two lists":                  {ListFile: &list, ListStdin: strings.NewReader("")},
 		"recursive with only a list": {ListFile: &list, Recursive: true},

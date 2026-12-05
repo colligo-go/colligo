@@ -1,17 +1,27 @@
 package format
 
 import (
+	"encoding/hex"
 	"fmt"
+	"hash"
+
+	"lukechampine.com/blake3"
 
 	"github.com/colligo-go/colligo/model"
 )
 
-const maxLengthBuckets = 4096
+var orderSeparator = []byte{'\n'}
+
+const (
+	maxLengthBuckets = 4096
+	orderBufferSize  = 8 << 10
+	orderSize        = 32
+)
 
 type fastqValidator struct{}
 
 func (fastqValidator) Format() string      { return ContentFastq }
-func (fastqValidator) Version() string     { return "fastq-4" }
+func (fastqValidator) Version() string     { return "fastq-5" }
 func (fastqValidator) MagicPrefix() []byte { return []byte{'@'} }
 func (fastqValidator) Compressed() bool    { return false }
 func (v fastqValidator) NewExtractor() Extractor {
@@ -32,10 +42,16 @@ type fastqExtractor struct {
 	blank    int64
 	blankAt  int64
 	bad      *problem
+	order    hash.Hash
+	pending  []byte
 }
 
 func newFastqExtractor() *fastqExtractor {
-	f := &fastqExtractor{lengths: make(map[int]int64)}
+	f := &fastqExtractor{
+		lengths: make(map[int]int64),
+		order:   blake3.New(orderSize, nil),
+		pending: make([]byte, 0, orderBufferSize),
+	}
 	f.lines.handle = f.line
 	return f
 }
@@ -117,6 +133,27 @@ func (f *fastqExtractor) recordID(header []byte) {
 		f.hasID = true
 	}
 	f.last = append(f.last[:0], id...)
+	f.addToOrder(id)
+}
+
+func (f *fastqExtractor) addToOrder(id []byte) {
+	if len(f.pending)+len(id)+1 > cap(f.pending) {
+		f.order.Write(f.pending)
+		f.pending = f.pending[:0]
+	}
+	if len(id)+1 > cap(f.pending) {
+		f.order.Write(id)
+		f.order.Write(orderSeparator)
+		return
+	}
+	f.pending = append(f.pending, id...)
+	f.pending = append(f.pending, '\n')
+}
+
+func (f *fastqExtractor) orderDigest() string {
+	f.order.Write(f.pending)
+	f.pending = f.pending[:0]
+	return hex.EncodeToString(f.order.Sum(nil))
 }
 
 type recordsValue struct {
@@ -129,6 +166,10 @@ type recordsValue struct {
 type readEndsValue struct {
 	First string `json:"first"`
 	Last  string `json:"last"`
+}
+
+type readOrderValue struct {
+	BLAKE3 string `json:"blake3"`
 }
 
 func (f *fastqExtractor) Finish() ([]model.Fact, error) {
@@ -159,7 +200,11 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []model.Fact{structure, records, ends}, nil
+	order, err := jsonFact("read_order", version, readOrderValue{BLAKE3: f.orderDigest()})
+	if err != nil {
+		return nil, err
+	}
+	return []model.Fact{structure, records, ends, order}, nil
 }
 
 func stripMateSuffix(id []byte) []byte {
