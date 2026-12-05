@@ -279,6 +279,20 @@ func TestASamplesheetReportSaysSoInItsVerdict(t *testing.T) {
 	}
 }
 
+func TestASamplesheetWithASourceNamesTheRunsThatFailedTheirOwnComparison(t *testing.T) {
+	study := studyReport()
+	study.FromSamplesheet = true
+	if out := render(t, study, options(3)); !strings.HasPrefix(out, "✗ FAILED  1 of 3 runs of PRJ1 do not match ENA: do not use their files  exit 3\n") {
+		t.Errorf("a run that failed its own comparison must be named, not the samplesheet:\n%s", out)
+	}
+	single := studyReport()
+	single.FromSamplesheet = true
+	single.Source.Runs = single.Source.Runs[1:2]
+	if out := render(t, single, options(3)); !strings.HasPrefix(out, "✗ FAILED  SRR2 does not match ENA: do not use these files  exit 3\n") {
+		t.Errorf("a single run that failed its own comparison must be named, not the samplesheet:\n%s", out)
+	}
+}
+
 func TestTheInterpretationOfTheAccessionIsShownEvenWhenQuiet(t *testing.T) {
 	for from, want := range map[string]string{
 		"link":       "Input: accession PRJ1, taken from the link",
