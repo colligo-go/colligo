@@ -276,6 +276,22 @@ func releaseMatesFoundByContent(reports []*FileReport, samples []model.Sample, c
 func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declaration, opts Options) (report Report, err error) {
 	start := time.Now()
 	defer func() { report.Elapsed = time.Since(start) }()
+	links, expected := linkToSource(names, decl)
+	reports, err := checkFiles(ctx, names, opts, expected)
+	if err != nil {
+		return Report{}, err
+	}
+	EvaluatePairs(reports)
+	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
+}
+
+type sourceLinks struct {
+	claims map[int]*claim
+	files  map[declaredRef]int
+	rivals map[declaredRef]int
+}
+
+func linkToSource(names []secret.Name, decl Declaration) (sourceLinks, []Expected) {
 	claims, files, rivals := link(names, decl.Samples)
 	expected := make([]Expected, len(names))
 	for k, c := range claims {
@@ -289,11 +305,11 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 			expected[k].Size = &size
 		}
 	}
-	reports, err := checkFiles(ctx, names, opts, expected)
-	if err != nil {
-		return Report{}, err
-	}
-	EvaluatePairs(reports)
+	return sourceLinks{claims: claims, files: files, rivals: rivals}, expected
+}
+
+func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceReport {
+	claims, files, rivals := l.claims, l.files, l.rivals
 	linkByContent(reports, decl.Samples, claims, files, rivals)
 	releaseMatesFoundByContent(reports, decl.Samples, claims, files)
 
@@ -359,7 +375,7 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 		condemn(s.Accession, run.Assertions, linked)
 		src.Runs = append(src.Runs, run)
 	}
-	return Report{Files: reports, Source: src}, nil
+	return src
 }
 
 func condemn(accession string, as []model.Assertion, files []*FileReport) {

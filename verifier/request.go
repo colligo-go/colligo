@@ -27,24 +27,29 @@ func (e *FetchError) Unwrap() error { return e.Err }
 
 // Check runs the checks a request asks for, whichever form of input produced
 // it: a samplesheet declares which files are mates, a source reference is
-// compared after it is fetched, and anything else is a plain check. The
-// source is queried once, after the files are resolved and before any is read
-// in full.
+// compared after it is fetched, both can be given together, and anything else
+// is a plain check. The source is queried once, after the files are resolved
+// and before any is read in full.
 func Check(ctx context.Context, req request.Request, fetch Fetch, opts Options) (Report, error) {
 	started := time.Now()
 	var (
 		report Report
 		err    error
 	)
-	switch {
-	case req.Sheet != nil:
-		report, err = CheckSamplesheet(ctx, *req.Sheet, opts)
-	case req.Source != nil:
-		var decl Declaration
+	var decl Declaration
+	if req.Source != nil {
 		if decl, err = fetch(ctx, *req.Source); err != nil {
 			return Report{}, &FetchError{Ref: *req.Source, Err: err}
 		}
 		decl.From = string(req.Source.Provenance)
+	}
+	switch {
+	case req.Sheet != nil && req.Source != nil:
+		report, err = CheckSamplesheetAgainstSource(ctx, *req.Sheet, decl, opts)
+		report.Elapsed = time.Since(started)
+	case req.Sheet != nil:
+		report, err = CheckSamplesheet(ctx, *req.Sheet, opts)
+	case req.Source != nil:
 		report, err = CheckAgainstSource(ctx, req.Names(), decl, opts)
 		report.Elapsed = time.Since(started)
 	default:

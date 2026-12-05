@@ -1,0 +1,63 @@
+✗ FAILED  samplesheet: 4 of 4 files failed a check  exit 3
+
+Run          Layout  Files  Observed bases  Declared bases  Diff  Result
+DRR021374    PAIRED    2/2               -       3,454,158        ✗ fails
+ERR12477684  PAIRED    2/2               -         528,600        ✗ fails
+
+Run DRR021374  PAIRED · ENA status public
+  ✗ pair_count · blocking · M5
+    Problem  The mates have a different number of reads: 13767 (fastq_1, line 2) against 1762 (fastq_2, line 2).
+             in DRR021374_1.fastq
+    Problem  The mates have a different number of reads: 1762 (fastq_1, line 3) against 13767 (fastq_2, line 3).
+             in DRR021374_2.fastq
+    Likely   (hypothesis) One of the two files lost reads, or they come from different samples paired by mistake.
+    Do       Do not align these files together. Download both again or fix the pairing.
+  ✗ sheet_mates_swapped · blocking · M5
+    Problem  The fastq_2 files of samplesheet lines 2 and 3 look swapped: each one fits the fastq_1 of the other line.
+             in DRR021374_1.fastq, DRR021374_2.fastq
+    Likely   (hypothesis) The columns were edited or sorted independently, so the mates of two samples were exchanged.
+    Do       Exchange the fastq_2 values of those two lines.
+  File                Reads      Bases  Bases/read  Result
+  DRR021374_1.fastq  13,767  1,733,283       125.9  ✗ invalid
+  DRR021374_2.fastq  13,767  1,720,875       125.0  ✗ invalid
+
+Run ERR12477684  PAIRED · ENA status public
+  ✗ pair_count · blocking · M5
+    Problem  The mates have a different number of reads: 13767 (fastq_1, line 2) against 1762 (fastq_2, line 2).
+             in ERR12477684_2.fastq
+    Problem  The mates have a different number of reads: 1762 (fastq_1, line 3) against 13767 (fastq_2, line 3).
+             in ERR12477684_1.fastq
+    Likely   (hypothesis) One of the two files lost reads, or they come from different samples paired by mistake.
+    Do       Do not align these files together. Download both again or fix the pairing.
+  ✗ sheet_mates_swapped · blocking · M5
+    Problem  The fastq_2 files of samplesheet lines 2 and 3 look swapped: each one fits the fastq_1 of the other line.
+             in ERR12477684_2.fastq, ERR12477684_1.fastq
+    Likely   (hypothesis) The columns were edited or sorted independently, so the mates of two samples were exchanged.
+    Do       Exchange the fastq_2 values of those two lines.
+  File                 Reads    Bases  Bases/read  Result
+  ERR12477684_1.fastq  1,762  264,300       150.0  ✗ invalid
+  ERR12477684_2.fastq  1,762  264,300       150.0  ✗ invalid
+
+Checked
+  ✓ format and structure of 4 files
+  ✗ the mates agree in read count, read names and read order: 0 of 4 files pass
+  ✓ ENA lists 2 runs as public
+
+Not checked
+  – MD5 and size of 4 extracted files: not the published .gz, so they cannot match its MD5
+  – base count of run DRR021374: skipped, because pair_count failed
+  – read count of run DRR021374: skipped, because pair_count failed
+  – library layout of run DRR021374: skipped, because pair_count failed
+  – base count of run ERR12477684: skipped, because pair_count failed
+  – read count of run ERR12477684: skipped, because pair_count failed
+  – library layout of run ERR12477684: skipped, because pair_count failed
+
+What to do
+  1. Do not align these files together. Download both again or fix the pairing.
+  2. Exchange the fastq_2 values of those two lines.
+
+4 files: 4 invalid · 2 runs: 2 fail · 8.6 MB · <time>
+
+Explain
+  colligo explain pair_count
+  colligo explain sheet_mates_swapped
