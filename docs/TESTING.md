@@ -216,10 +216,13 @@ What the model holds: the source content group by group, with one swap of the fi
 | `DoneFileNeverOverwritten`      | action    | once the final name is durable, the file never changes, whatever the source does (M2)                 |
 | `SafeOffsetWrittenBeforeENOSPC` | action    | `ENOSPC` commits every synced group before the session ends (M10)                                     |
 | `EventuallyDone`                | liveness  | under `CooperativeSpec` (no swap, valid content, only `206`, no damage, bounded crashes) the file reaches `done` |
+| `ProgressNeverAbandoned`        | invariant | under `ProgressingSpec`, where every cut comes after a new group was verified, the file is never `abandoned` (`spec/progress.cfg`, with a budget of 1 attempt) |
+| `EventuallyDone`                | liveness  | under `ProgressingSpec`, the same run reaches `done` (`spec/progress.cfg`) |
+| `EventuallyDone`                | liveness  | under `FailingSpec`, where attempts fail until the budget of 0 runs out and the file is `abandoned`, the next runs revive it and it reaches `done` (`spec/failing.cfg`) |
 
-Parameters, in `spec/resume.cfg`: 3 groups, 2 failures (power loss, killed process, `ENOSPC`, failed `fsync`, damage between runs), 2 restarts and 2 attempts, which bound the responses other than `206`. TLC explores 3,929,524 distinct states to depth 51, in about 4 minutes on 8 cores; `spec/liveness.cfg` checks `EventuallyDone` over 20,638 states in seconds.
+Parameters, in `spec/resume.cfg`: 3 groups, 2 failures (power loss, killed process, `ENOSPC`, failed `fsync`, damage between runs), 2 restarts and 1 attempt without progress, which bounds the responses other than `206`; `CONSTRAINT ShortDiary` stops a behaviour at 13 events in the diary, the longest the model reached before the budget counted only attempts without progress, which let a behaviour cut, verify and cut again without end. TLC explores 8,782,105 distinct states to depth 49, in about 14 minutes on 8 cores; `spec/liveness.cfg` checks `EventuallyDone` over 20,650 states, `spec/progress.cfg` and `spec/failing.cfg` check the two new liveness properties over 410 and 5,144 states, each in seconds.
 
-Each defence of the protocol is a name inside `On("…")` in the model, and `spec/mutants/<Defence>.cfg` turns that one off and names the property that must fail. `spec/check.sh` runs the model, the liveness check and every mutant, and fails if the model breaks a property, if a mutant breaks none, or if a defence has no mutant. RELIABILITY M20 lists the 16 defences in the order the code must follow.
+Each defence of the protocol is a name inside `On("…")` in the model, and `spec/mutants/<Defence>.cfg` turns that one off and names the property that must fail. `spec/check.sh` runs the model, the liveness check and every mutant, and fails if the model breaks a property, if a mutant breaks none, or if a defence has no mutant. RELIABILITY M20 lists the 18 defences in the order the code must follow.
 
 To run it locally, with Java 11 or later:
 

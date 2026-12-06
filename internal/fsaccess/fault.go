@@ -103,6 +103,8 @@ func (f *Faulty) OpenWrite(p Path) (File, error) {
 
 func (f *Faulty) Exists(p Path) (bool, error) { return f.inner.Exists(p) }
 
+func (f *Faulty) Space(p Path) (Space, error) { return f.inner.Space(p) }
+
 func (f *Faulty) Rename(from, to Path) error {
 	if err := f.check(OpRename, baseOf(to), 0, 0); err != nil {
 		return err

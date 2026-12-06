@@ -40,6 +40,25 @@ type FS interface {
 	// renamed and removed in it.
 	SyncDir(p Path) error
 	Remove(p Path) error
+	// Space reports the free and the total bytes of the filesystem that
+	// holds the directory of p, as an unprivileged user may write them. It
+	// fails with errors.ErrUnsupported where the system cannot tell.
+	Space(p Path) (Space, error)
+}
+
+// Space is what a filesystem has left for an unprivileged user and what it
+// holds in all.
+type Space struct {
+	Free  int64
+	Total int64
+}
+
+// Used is the share of the filesystem in use, from 0 to 1.
+func (s Space) Used() float64 {
+	if s.Total <= 0 {
+		return 0
+	}
+	return 1 - float64(s.Free)/float64(s.Total)
 }
 
 // OS is the real disk.
@@ -122,6 +141,11 @@ func (OS) SyncDir(p Path) error {
 
 func (OS) Remove(p Path) error {
 	return sanitize(os.Remove(Reveal(p)))
+}
+
+func (OS) Space(p Path) (Space, error) {
+	s, err := spaceOf(filepath.Dir(Reveal(p)))
+	return s, sanitize(err)
 }
 
 func renameIfAbsent(from, to string) error {

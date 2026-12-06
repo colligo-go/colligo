@@ -162,22 +162,31 @@ func TestResetBeforeAnyByteIsRetried(t *testing.T) {
 	}
 }
 
-func TestRangeIgnoredOnResumeFailsWithoutWriting(t *testing.T) {
+func TestRangeIgnoredOnResumeAbandonsAtOnceAndNeverCutsThePart(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.origin.cutAt[1] = facts.GroupSize + facts.GroupSize/2
 	r.origin.ignoreRange = true
-	_, err := r.get()
-	var unsupported *transport.RangeUnsupportedError
-	if !errors.As(err, &unsupported) {
-		t.Fatalf("error %v", err)
-	}
-	st := r.durableState()
-	if st.Status() != model.StatusFailed || groupsVerified(st) != 1 {
-		t.Fatalf("state %s, %d groups", st.Status(), groupsVerified(st))
-	}
-	part, _ := r.part()
-	if int64(len(part)) != facts.GroupSize {
-		t.Fatalf("the .part holds %d bytes after the refused answer", len(part))
+	for run := 1; run <= 2; run++ {
+		res, err := r.get()
+		var unsupported *transport.RangeUnsupportedError
+		var abandoned *AbandonedError
+		if res.Status != model.StatusAbandoned || !errors.As(err, &abandoned) || !errors.As(err, &unsupported) {
+			t.Fatalf("run %d: status %s, error %v", run, res.Status, err)
+		}
+		if !strings.Contains(err.Error(), "abandoned, the bytes already verified are kept") {
+			t.Fatalf("run %d: message %q", run, err)
+		}
+		st := r.durableState()
+		if st.Status() != model.StatusAbandoned || groupsVerified(st) != 1 {
+			t.Fatalf("run %d: state %s, %d groups", run, st.Status(), groupsVerified(st))
+		}
+		part, _ := r.part()
+		if int64(len(part)) != facts.GroupSize {
+			t.Fatalf("run %d: the .part holds %d bytes after the refused answer", run, len(part))
+		}
+		if ranges := r.origin.seenRanges(); len(ranges) != run+1 {
+			t.Fatalf("run %d: requests %v: a server that does not resume was asked again in the same run", run, ranges)
+		}
 	}
 }
 
@@ -197,7 +206,7 @@ func TestAbandonedDownloadNamesTheFailureOfAnEarlierRun(t *testing.T) {
 	if !strings.Contains(err.Error(), "ignored the range") {
 		t.Fatalf("the abandoned download does not name its last failure: %v", err)
 	}
-	if got := (&AbandonedError{Name: r.req.Name, Attempts: 3}).Error(); got != "/study/reads.fastq: abandoned after 3 attempts" {
+	if got := (&AbandonedError{Name: r.req.Name, Attempts: 3}).Error(); got != "/study/reads.fastq: abandoned after 3 attempts in a row that verified no new data" {
 		t.Fatalf("message %q", got)
 	}
 }
@@ -310,8 +319,11 @@ func TestAttemptsRunOutIntoAbandoned(t *testing.T) {
 		t.Fatalf("the cause is lost: %v", err)
 	}
 	again, err := r.get(WithMaxAttempts(2))
-	if again.Status != model.StatusAbandoned || err != nil {
+	if again.Status != model.StatusAbandoned || !errors.As(err, &abandoned) {
 		t.Fatalf("again %s %v", again.Status, err)
+	}
+	if n := r.origin.requestCount(); n != 6 {
+		t.Fatalf("%d requests: the second call did not resume the abandoned file", n)
 	}
 }
 

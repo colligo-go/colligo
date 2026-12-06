@@ -27,6 +27,7 @@ var transitions = map[Status][]Status{
 	StatusValidating:  {StatusDone, StatusInvalid},
 	StatusFailed:      {StatusRetrying, StatusAbandoned},
 	StatusRetrying:    {StatusDownloading},
+	StatusAbandoned:   {StatusRetrying},
 	StatusDone:        {StatusStale, StatusSuperseded},
 	StatusStale:       {StatusVerifying},
 	StatusInvalid:     {StatusVerifying},

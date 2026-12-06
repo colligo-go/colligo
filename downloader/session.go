@@ -32,6 +32,8 @@ type session struct {
 	result    Result
 	lastErr   error
 	cause     error
+	reviving  bool
+	attemptAt int64
 }
 
 func (s *session) run(ctx context.Context) (Result, error) {
@@ -53,7 +55,13 @@ func (s *session) run(ctx context.Context) (Result, error) {
 			err = s.verify(ctx)
 		case model.StatusValidating:
 			err = s.validate(ctx)
-		case model.StatusDone, model.StatusInvalid, model.StatusSuperseded, model.StatusAbandoned:
+		case model.StatusAbandoned:
+			if !s.reviving {
+				return s.outcome(), s.cause
+			}
+			s.reviving = false
+			err = s.revive(ctx)
+		case model.StatusDone, model.StatusInvalid, model.StatusSuperseded:
 			return s.outcome(), s.cause
 		default:
 			return s.outcome(), &StateError{Name: s.req.Name, Status: status, Reason: "is not a state a download resumes from"}
@@ -133,6 +141,11 @@ func (s *session) retryOrGiveUp(ctx context.Context) error {
 	return s.moveTo(ctx, model.StatusRetrying, Lazy, func(st *State) { st.Attempts++ })
 }
 
+func (s *session) revive(ctx context.Context) error {
+	s.d.logger.Warn("abandoned download resumed with a fresh budget", logf.Name("file", s.req.Name), logf.Int("offset", s.state.safeOffset()))
+	return s.moveTo(ctx, model.StatusRetrying, Lazy, func(st *State) { st.Attempts = 0 })
+}
+
 func (s *session) lastFailure() error {
 	if s.lastErr == nil && s.state.LastError != "" {
 		return errors.New(s.state.LastError)
@@ -140,10 +153,22 @@ func (s *session) lastFailure() error {
 	return s.lastErr
 }
 
+func (s *session) spentBudget(cause error) func(*State) {
+	failed := s.failedWith(cause)
+	return func(st *State) {
+		failed(st)
+		st.Attempts = s.d.maxAttempts
+	}
+}
+
 func (s *session) failedWith(cause error) func(*State) {
 	return func(st *State) {
 		st.Validator = s.validator
 		st.LastError = cause.Error()
+		if st.safeOffset() > s.attemptAt {
+			s.log("attempt moved the safe offset", logf.Int("from", s.attemptAt), logf.Int("to", st.safeOffset()))
+			st.Attempts = 0
+		}
 	}
 }
 
@@ -158,6 +183,7 @@ func (s *session) download(ctx context.Context) error {
 	if err := s.reconcile(ctx, part); err != nil {
 		return err
 	}
+	s.attemptAt = s.state.safeOffset()
 	if err := s.d.fs.SyncDir(s.part.Raw); err != nil {
 		return s.fail(ctx, &DiskError{Name: s.part, Op: "sync the directory of", Err: err})
 	}
@@ -175,18 +201,10 @@ func (s *session) resumable() bool {
 }
 
 func (s *session) groupBounds(g int) (int64, int64) {
-	return int64(g) * facts.GroupSize, min(int64(g+1)*facts.GroupSize, s.state.Size)
+	return s.state.groupStart(g), min(s.state.groupStart(g+1), s.state.Size)
 }
 
-func (s *session) safeOffset() int64 {
-	for g := range s.state.Groups {
-		if !s.state.verified(g) {
-			start, _ := s.groupBounds(g)
-			return start
-		}
-	}
-	return max(s.state.Size, 0)
-}
+func (s *session) safeOffset() int64 { return s.state.safeOffset() }
 
 func (s *session) reconcile(ctx context.Context, part fsaccess.File) error {
 	size, err := part.Size()
@@ -322,6 +340,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 	var journal *JournalError
 	var disk *DiskError
 	var magic *MagicError
+	var unsupported *transport.RangeUnsupportedError
 	switch {
 	case ctx.Err() != nil:
 		return errors.Join(ctx.Err(), s.saveSafeOffset(ctx))
@@ -334,6 +353,10 @@ func (s *session) fail(ctx context.Context, err error) error {
 	case superseded(err):
 		s.cause = err
 		return s.moveTo(ctx, model.StatusSuperseded, Lazy, s.withValidator)
+	case errors.As(err, &unsupported):
+		s.lastErr = err
+		s.d.logger.Warn("the server does not resume downloads; the file is abandoned and its .part kept", logf.Name("file", s.req.Name), logf.Err(err))
+		return s.moveTo(ctx, model.StatusFailed, Lazy, s.spentBudget(err))
 	case errors.As(err, &magic), permanent(err):
 		return errors.Join(err, s.moveTo(ctx, model.StatusFailed, Lazy, s.failedWith(err)))
 	default:
@@ -559,6 +582,12 @@ func (w *partWriter) Write(p []byte) (int, error) {
 		if err != nil {
 			return done, &DiskError{Name: w.s.part, Op: "write", Err: err}
 		}
+		if err := w.s.d.space.wrote(int64(n)); err != nil {
+			return done, err
+		}
+		if w.s.d.progress != nil {
+			w.s.d.progress(int64(n))
+		}
 		if first {
 			first = false
 			if err := w.checkHead(head); err != nil {
@@ -602,4 +631,42 @@ func (w *partWriter) finish() error {
 		return w.closeGroup()
 	}
 	return nil
+}
+
+func (s *session) recheck(ctx context.Context) (Result, error) {
+	there, err := s.d.fs.Exists(s.req.Name.Raw)
+	if err != nil {
+		return s.outcome(), &DiskError{Name: s.req.Name, Op: "stat", Err: err}
+	}
+	if !there {
+		s.d.logger.Warn("file recorded as done is gone; downloading it again", logf.Name("file", s.req.Name))
+		s.state, s.validator = NewState(), ""
+		return s.run(ctx)
+	}
+	res, err := s.factsOf(ctx, s.req.Name)
+	if err != nil {
+		return s.outcome(), err
+	}
+	s.result = Result{Facts: res, Assertions: verifier.Evaluate(s.req.Name, res, s.req.Expected, s.req.Format, true)}
+	cvs, err := s.state.cvs()
+	if err != nil {
+		return s.outcome(), &StateError{Name: s.req.Name, Status: model.StatusDone, Reason: err.Error()}
+	}
+	var reasons []string
+	if res.Size != s.state.Size {
+		reasons = append(reasons, "its size changed")
+	} else if diverging := divergingGroups(cvs, res.Groups); len(diverging) > 0 {
+		reasons = append(reasons, "its content no longer matches the groups verified when it was downloaded")
+	}
+	if cause := checksumMismatch(s.req.Name, res, s.req.Expected); cause != nil {
+		reasons = append(reasons, cause.Error())
+	}
+	if blocking(s.result.Assertions) {
+		reasons = append(reasons, "it fails a check it passed when it was downloaded")
+	}
+	s.log("file recorded as done read again", logf.Int("bytes", res.Size), logf.Int("problems", int64(len(reasons))))
+	if len(reasons) > 0 {
+		return s.outcome(), &RecheckError{Name: s.req.Name, Reasons: reasons}
+	}
+	return s.outcome(), nil
 }

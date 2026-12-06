@@ -17,6 +17,7 @@ type Mem struct {
 	mu      sync.Mutex
 	names   map[string]*memNode
 	durable map[string]*memNode
+	space   Space
 }
 
 type memNode struct {
@@ -30,7 +31,20 @@ func (n *memNode) touch(off int) { n.dirty = min(n.dirty, off) }
 var _ FS = (*Mem)(nil)
 
 func NewMem() *Mem {
-	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}}
+	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}, space: Space{Free: 1 << 50, Total: 1 << 50}}
+}
+
+// SetSpace sets what Space reports from now on.
+func (m *Mem) SetSpace(s Space) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.space = s
+}
+
+func (m *Mem) Space(Path) (Space, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.space, nil
 }
 
 type memFile struct {

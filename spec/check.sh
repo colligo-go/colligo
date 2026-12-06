@@ -34,15 +34,20 @@ fi
 depth=$(grep -Eo 'depth of the complete state graph search is [0-9]+' "$out" | grep -Eo '[0-9]+$')
 echo "model: no error, $(distinct "$out") distinct states, depth $depth, $(elapsed "$out")"
 
-out="$work/liveness.out"
-status=0
-tlc liveness.cfg "$out" || status=$?
-if [[ $status -ne 0 ]] || ! grep -q 'Model checking completed. No error has been found.' "$out"; then
-  cat "$out"
-  echo "liveness: TLC exited $status; a cooperative run does not always reach done"
-  exit 1
-fi
-echo "liveness: no error, $(distinct "$out") distinct states, $(elapsed "$out")"
+for run in "liveness:a cooperative run does not always reach done" \
+  "progress:a run whose every cut verified a new group gives up or does not reach done" \
+  "failing:a run after a file was abandoned does not reach done"; do
+  name=${run%%:*}
+  out="$work/$name.out"
+  status=0
+  tlc "$name.cfg" "$out" || status=$?
+  if [[ $status -ne 0 ]] || ! grep -q 'Model checking completed. No error has been found.' "$out"; then
+    cat "$out"
+    echo "$name: TLC exited $status; ${run#*:}"
+    exit 1
+  fi
+  echo "$name: no error, $(distinct "$out") distinct states, $(elapsed "$out")"
+done
 
 failed=0
 for defence in $mutants; do
