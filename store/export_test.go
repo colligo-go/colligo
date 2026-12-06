@@ -7,6 +7,8 @@ import (
 
 func rawPath(n secret.Name) string { return fsaccess.Reveal(n.Raw) }
 
+func saved(_ Redeclaration, err error) error { return err }
+
 func withDetector(detect func(string) (Filesystem, error)) Option {
 	return func(o *options) error {
 		o.detect = detect

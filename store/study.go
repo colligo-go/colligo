@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"lukechampine.com/blake3"
 
@@ -142,42 +144,122 @@ type File struct {
 
 func (f File) ID() FileID { return FileIDFor(f.Sample, f.URL, "") }
 
+// Redeclaration is how the declaration of a file already recorded under
+// the same URL differs from what its source declares now (RELIABILITY.md
+// M2). Changes is empty when nothing differs. Recorded is the declaration
+// as it was recorded before this fetch: its Size, MD5 and SHA256.
+type Redeclaration struct {
+	Done     bool
+	Changes  []Change
+	Recorded File
+}
+
+// Change is one declared value of a file, as recorded and as the source
+// declares it now; an empty value is one that was not declared.
+type Change struct {
+	Field    string
+	Recorded string
+	Declared string
+}
+
 // SaveFile records a declared file the first time it is seen, with a first
-// event that takes it from nothing to pending. A file already recorded is
-// left as it is: its journal holds its progress.
-func (r *Run) SaveFile(ctx context.Context, f File) error {
+// event that takes it from nothing to pending. A file already recorded keeps
+// its row and its journal; what it returns says whether the source now
+// declares another size, MD5 or SHA-256 for it. A file that is not done
+// takes the new declaration, which is what its download will be judged
+// against, and each change is an advisory discrepancy. A done file is never
+// written: its declaration stays the one its bytes were downloaded against,
+// and only a declared value that is new or different counts as a change,
+// for the caller to compare with the bytes.
+func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
 	if err != nil {
-		return fmt.Errorf("file %s: %w", f.Name, err)
+		return Redeclaration{}, fmt.Errorf("file %s: %w", f.Name, err)
 	}
-	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
+	var out Redeclaration
+	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
+		out = Redeclaration{}
 		id := string(f.ID())
-		var exists int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE id = ?`, id).Scan(&exists); err != nil {
+		var status string
+		var size sql.NullInt64
+		var md5, sha256 sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT status, size_expected, md5_expected, sha256_expected FROM files WHERE id = ?`, id).Scan(&status, &size, &md5, &sha256)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return insertFile(ctx, tx, run, f, rel, r.s.timestamp())
+		case err != nil:
 			return err
 		}
-		if exists > 0 {
+		recorded := f
+		recorded.Size, recorded.MD5, recorded.SHA256 = size.Int64, md5.String, sha256.String
+		out.Done = status == string(model.StatusDone)
+		out.Recorded = recorded
+		out.Changes = declarationChanges(recorded, f, out.Done)
+		if len(out.Changes) == 0 || out.Done {
 			return nil
 		}
 		at := r.s.timestamp()
-		var size sql.NullInt64
-		if f.Size > 0 {
-			size = sql.NullInt64{Int64: f.Size, Valid: true}
-		}
-		query := 0
-		if f.URL.HasQuery() {
-			query = 1
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, sample_id, origin, url, url_query_stripped, path, path_part, format, format_confidence,
-			size_expected, md5_expected, sha256_expected, pair_id, status, created_at, updated_at)
-			VALUES (?, ?, 'fetched', ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, 'pending', ?, ?)`,
-			id, string(f.Sample), f.URL.String(), query, rel, rel+".part", nullable(f.Format), size,
-			nullable(f.MD5), nullable(f.SHA256), nullable(f.PairID), at, at); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE files SET size_expected = ?, md5_expected = ?, sha256_expected = ?, updated_at = ? WHERE id = ?`,
+			declaredSize(f.Size), nullable(f.MD5), nullable(f.SHA256), at, id); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, NULL, 'pending', 'declared by the source', ?)`, run, id, at)
-		return err
+		for _, c := range out.Changes {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
+				VALUES (?, (SELECT experiment_id FROM samples WHERE id = ?), ?, ?, ?, ?, 'advisory', ?)`,
+				run, string(f.Sample), id, "redeclared_"+c.Field, nullable(c.Declared), nullable(c.Recorded), at); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
+	return out, err
+}
+
+func insertFile(ctx context.Context, tx *sql.Tx, run int64, f File, rel, at string) error {
+	id := string(f.ID())
+	query := 0
+	if f.URL.HasQuery() {
+		query = 1
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, sample_id, origin, url, url_query_stripped, path, path_part, format, format_confidence,
+		size_expected, md5_expected, sha256_expected, pair_id, status, created_at, updated_at)
+		VALUES (?, ?, 'fetched', ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, 'pending', ?, ?)`,
+		id, string(f.Sample), f.URL.String(), query, rel, rel+".part", nullable(f.Format), declaredSize(f.Size),
+		nullable(f.MD5), nullable(f.SHA256), nullable(f.PairID), at, at); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, NULL, 'pending', 'declared by the source', ?)`, run, id, at)
+	return err
+}
+
+func declaredSize(size int64) sql.NullInt64 {
+	if size <= 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: size, Valid: true}
+}
+
+func sizeText(size int64) string {
+	if size <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(size, 10)
+}
+
+func declarationChanges(recorded, declared File, done bool) []Change {
+	values := []Change{
+		{Field: "size", Recorded: sizeText(recorded.Size), Declared: sizeText(declared.Size)},
+		{Field: "md5", Recorded: strings.ToLower(recorded.MD5), Declared: strings.ToLower(declared.MD5)},
+		{Field: "sha256", Recorded: strings.ToLower(recorded.SHA256), Declared: strings.ToLower(declared.SHA256)},
+	}
+	var out []Change
+	for _, c := range values {
+		if c.Recorded == c.Declared || (done && c.Declared == "") {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // Digests is the digests fact of SPEC §3: the hashes and the size the single

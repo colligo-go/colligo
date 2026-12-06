@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -193,6 +194,169 @@ func TestAFileThatFailsLeavesTheStudyIncomplete(t *testing.T) {
 	var notDone int
 	if err := s.query(`SELECT count(*) FROM files WHERE status <> 'done'`).Scan(&notDone); err != nil || notDone != 1 {
 		t.Fatalf("%d files not done (%v)", notDone, err)
+	}
+}
+
+func (s *study) reupload(base string, data []byte) {
+	s.t.Helper()
+	s.ena = enafake.New(s.t)
+	s.net = client(s.t, s.ena.HTTPClient())
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: base, Data: data})
+}
+
+func (s *study) exec(q string, args ...any) {
+	s.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "study.db"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(q, args...); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func md5Of(b []byte) string {
+	sum := md5.Sum(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func discrepancies(t *testing.T, s *study) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "study.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT field, declared, observed, severity FROM discrepancies ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var field, declared, observed, severity string
+		if err := rows.Scan(&field, &declared, &observed, &severity); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, strings.Join([]string{field, declared, observed, severity}, " "))
+	}
+	return out
+}
+
+const single = "SRR0000002.fastq.gz"
+
+func TestAFileRedeclaredBeforeItIsDoneIsJudgedAndRecordedByTheNewDeclaration(t *testing.T) {
+	s := newStudy(t)
+	old := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: single, Data: old})
+	s.ena.Fail("SRR0000002", single, http.StatusNotFound)
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	fresh := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 31, 70, 'T'))
+	s.reupload(single, fresh)
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || !res.Complete || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("complete %v code %d (%v)", res.Complete, res.ExitCode(false), err)
+	}
+	var md5Expected string
+	var size int64
+	if err := s.query(`SELECT md5_expected, size_expected FROM files`).Scan(&md5Expected, &size); err != nil || md5Expected != md5Of(fresh) || size != int64(len(fresh)) {
+		t.Fatalf("recorded md5 %s size %d (%v), want the new declaration %s, %d: the row must say what the bytes were judged against", md5Expected, size, err, md5Of(fresh), len(fresh))
+	}
+	want := []string{
+		fmt.Sprintf("redeclared_size %d %d advisory", len(fresh), len(old)),
+		fmt.Sprintf("redeclared_md5 %s %s advisory", md5Of(fresh), md5Of(old)),
+	}
+	if got := discrepancies(t, s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("discrepancies %q, want %q", got, want)
+	}
+}
+
+func TestADoneFileTheSourceSwappedIsBlockingAndKeptAsItWas(t *testing.T) {
+	s := newStudy(t)
+	old := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: single, Data: old})
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
+	}
+	fresh := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'T'))
+	s.reupload(single, fresh)
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitOK {
+		t.Fatalf("complete %v code %d, permissive %d: a swap at the source is blocking, not fatal", res.Complete, res.ExitCode(false), res.ExitCode(true))
+	}
+	var swapped *SwappedError
+	if len(res.Files) != 1 || !errors.As(res.Files[0].Err, &swapped) || res.Files[0].Status != model.StatusDone {
+		t.Fatalf("files %+v: the file stays done and reports the swap", res.Files)
+	}
+	if msg := swapped.Error(); !strings.Contains(msg, "swapped") || !strings.Contains(msg, md5Of(fresh)) || !strings.Contains(msg, md5Of(old)) {
+		t.Fatalf("message %q names neither the swap nor both checksums", msg)
+	}
+	if requests := s.ena.Requests(); len(requests) != 0 {
+		t.Fatalf("the swapped file was requested: %v", requests)
+	}
+	disk, err := os.ReadFile(filepath.Join(s.root, "ena", "PRJEB0001", single))
+	if err != nil || md5Of(disk) != md5Of(old) {
+		t.Fatalf("the file on disk changed (%v)", err)
+	}
+	var md5Expected, status string
+	if err := s.query(`SELECT md5_expected, status FROM files`).Scan(&md5Expected, &status); err != nil || md5Expected != md5Of(old) || status != "done" {
+		t.Fatalf("row md5 %s status %s (%v): a done file is never written", md5Expected, status, err)
+	}
+	var want []string
+	if len(fresh) != len(old) {
+		want = append(want, fmt.Sprintf("swapped_size %d %d blocking", len(fresh), len(old)))
+	}
+	want = append(want, fmt.Sprintf("swapped_md5 %s %s blocking", md5Of(fresh), md5Of(old)))
+	if got := discrepancies(t, s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("discrepancies %q, want %q", got, want)
+	}
+}
+
+func TestADoneFileChangedOnDiskIsStillARecheckErrorWhenTheSourceSwappedItToo(t *testing.T) {
+	s := newStudy(t)
+	old := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: single, Data: old})
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	damaged := bytes.Clone(old)
+	damaged[len(damaged)-1] ^= 0xff
+	if err := os.WriteFile(filepath.Join(s.root, "ena", "PRJEB0001", single), damaged, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.reupload(single, enafake.Gzip(t, enafake.FASTQ("SRR0000002", 31, 70, 'T')))
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recheck *downloader.RecheckError
+	if len(res.Files) != 1 || !errors.As(res.Files[0].Err, &recheck) || res.ExitCode(false) != verifier.ExitFatal {
+		t.Fatalf("files %+v code %d: bytes that no longer match what they were downloaded against are fatal", res.Files, res.ExitCode(false))
+	}
+	if !strings.Contains(recheck.Error(), md5Of(old)) {
+		t.Fatalf("%q: the file is checked against the MD5 it was downloaded against", recheck.Error())
+	}
+}
+
+func TestADoneFileWhoseSourceNowDeclaresWhatItHoldsIsNoSwap(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	s.exec(`UPDATE files SET md5_expected = NULL, size_expected = NULL`)
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || !res.Complete || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("complete %v code %d (%v): values the bytes have are no swap", res.Complete, res.ExitCode(false), err)
+	}
+	if got := discrepancies(t, s); len(got) != 0 {
+		t.Fatalf("discrepancies %q", got)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -42,7 +43,7 @@ func declaredFile(t *testing.T, s *Store, run *Run) File {
 		run.SaveSource(ctx, Source{ID: "ena", Classification: "public"}),
 		run.SaveExperiment(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "rnaseq", ExpectedFileCount: 1}),
 		run.SaveSample(ctx, sample),
-		run.SaveFile(ctx, f),
+		saved(run.SaveFile(ctx, f)),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +135,7 @@ func TestSavingAFileTwiceKeepsItsProgress(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE files SET status = 'done' WHERE id = ?`, string(f.ID())); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.SaveFile(context.Background(), f); err != nil {
+	if err := saved(run.SaveFile(context.Background(), f)); err != nil {
 		t.Fatal(err)
 	}
 	var status, path, part string
@@ -147,8 +148,77 @@ func TestSavingAFileTwiceKeepsItsProgress(t *testing.T) {
 	}
 	outside := f
 	outside.Name = secret.NewName("/elsewhere/x.fastq.gz")
-	if err := run.SaveFile(context.Background(), outside); err == nil {
+	if err := saved(run.SaveFile(context.Background(), outside)); err == nil {
 		t.Fatal("a file outside the study root was recorded")
+	}
+}
+
+func TestARedeclaredFileThatIsNotDoneTakesTheNewDeclaration(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	f := declaredFile(t, s, run)
+	ctx := context.Background()
+	again := f
+	again.Size, again.MD5 = 43, strings.Repeat("B", 32)
+	re, err := run.SaveFile(ctx, again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Change{{Field: "size", Recorded: "42", Declared: "43"}, {Field: "md5", Recorded: strings.Repeat("a", 32), Declared: strings.Repeat("b", 32)}}
+	if re.Done || !reflect.DeepEqual(re.Changes, want) {
+		t.Fatalf("redeclaration %+v, want not done with %+v", re, want)
+	}
+	var size int64
+	var md5 string
+	if err := s.db.QueryRow(`SELECT size_expected, md5_expected FROM files WHERE id = ?`, string(f.ID())).Scan(&size, &md5); err != nil || size != 43 || md5 != strings.Repeat("B", 32) {
+		t.Fatalf("recorded size %d md5 %s (%v): a file not done is judged against the new declaration", size, md5, err)
+	}
+	rows, err := s.db.Query(`SELECT field, declared, observed, severity, experiment_id FROM discrepancies ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var field, declared, observed, severity, experiment string
+		if err := rows.Scan(&field, &declared, &observed, &severity, &experiment); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, strings.Join([]string{field, declared, observed, severity, experiment}, " "))
+	}
+	if want := []string{"redeclared_size 43 42 advisory PRJ1", "redeclared_md5 " + strings.Repeat("b", 32) + " " + strings.Repeat("a", 32) + " advisory PRJ1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("discrepancies %q, want %q", got, want)
+	}
+	if re, err := run.SaveFile(ctx, again); err != nil || len(re.Changes) != 0 {
+		t.Fatalf("the same declaration again gives %+v (%v)", re, err)
+	}
+}
+
+func TestARedeclaredDoneFileIsNeverWritten(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	f := declaredFile(t, s, run)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`UPDATE files SET status = 'done' WHERE id = ?`, string(f.ID())); err != nil {
+		t.Fatal(err)
+	}
+	swapped := f
+	swapped.Size, swapped.MD5, swapped.SHA256 = 43, strings.Repeat("b", 32), strings.Repeat("c", 64)
+	re, err := run.SaveFile(ctx, swapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !re.Done || len(re.Changes) != 3 || re.Recorded.Size != 42 || re.Recorded.MD5 != f.MD5 || re.Recorded.SHA256 != "" {
+		t.Fatalf("redeclaration %+v: a done file reports every new or different value and what was recorded", re)
+	}
+	var size int64
+	var md5 string
+	var discrepancies int
+	if err := s.db.QueryRow(`SELECT size_expected, md5_expected, (SELECT count(*) FROM discrepancies) FROM files WHERE id = ?`, string(f.ID())).Scan(&size, &md5, &discrepancies); err != nil || size != 42 || md5 != f.MD5 || discrepancies != 0 {
+		t.Fatalf("recorded size %d md5 %s, %d discrepancies (%v): a done file is never written, and only its bytes can tell a swap", size, md5, discrepancies, err)
+	}
+	dropped := f
+	dropped.MD5 = ""
+	if re, err := run.SaveFile(ctx, dropped); err != nil || len(re.Changes) != 0 {
+		t.Fatalf("a value the source no longer declares gives %+v (%v): it contradicts nothing", re, err)
 	}
 }
 

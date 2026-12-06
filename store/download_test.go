@@ -111,7 +111,7 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 		run.SaveSource(ctx, Source{ID: "ena", Classification: "public"}),
 		run.SaveExperiment(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "rnaseq", ExpectedFileCount: 1}),
 		run.SaveSample(ctx, sample),
-		run.SaveFile(ctx, f),
+		saved(run.SaveFile(ctx, f)),
 	} {
 		if err != nil {
 			t.Fatal(err)

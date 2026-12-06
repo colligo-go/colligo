@@ -185,7 +185,8 @@ func TestAnInterruptedFetchIsReportedWithTheCommandThatResumesIt(t *testing.T) {
 	must(run.SaveSample(ctx, sample))
 	url, err := secret.NewEndpoint("https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/gencode.v44.annotation.gtf.gz")
 	must(err)
-	must(run.SaveFile(ctx, store.File{Sample: sample.ID(), URL: url, Name: secret.NewName(filepath.Join(c.dir, "gencode", "GENCODE_44", "gencode.v44.annotation.gtf.gz")), Format: "gtf.gz", Size: -1}))
+	_, err = run.SaveFile(ctx, store.File{Sample: sample.ID(), URL: url, Name: secret.NewName(filepath.Join(c.dir, "gencode", "GENCODE_44", "gencode.v44.annotation.gtf.gz")), Format: "gtf.gz", Size: -1})
+	must(err)
 	must(run.End(verifier.ExitInterrupted))
 	must(st.Close())
 
