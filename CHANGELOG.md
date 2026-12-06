@@ -23,6 +23,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - SPEC §4 gains `downloading → superseded`, which the resume contract already required when the validator changes during a download.
 - SPEC §5, §8 and RELIABILITY M20 state the order of writes the model derived and the premises the code must guarantee: the directory of a new `.part` synced before its first group is `verified`; a failed `fsync` ends the session; a group after the safe point, even one verified after a gap, goes back to `pending` in a durable commit before the truncation; `verifying → validating` is durable before the rename; a checksum that does not match sends every group back to `pending`; a restart that finds the final name in place validates the file under it before the `fsync` of the directory and `done`.
 
+### Fixed
+
+- A dot before `R1`/`R2` is a mate suffix: `sample.R1.fastq.gz` and `sample.R2.fastq.gz`, or `sample.R1_001.fq.gz` and `sample.R2_001.fq.gz`, pair by name. Before, they were checked as unpaired files; 2 of the 9 paired submissions measured for `pair_order` were named this way.
+
 ## [0.2.0] - 2026-11-01
 
 Slice 2: the light door asks the source. `check --source ena` compares the files with what ENA declares, `check --samplesheet` checks an nf-core samplesheet, `identify` names FASTA and GTF files by their content and by official checksums, the text report is new and the input is friendlier, and a MultiQC plugin, a weekly drift job and packaging drafts come with it. Validated on 28 real ENA runs and on the GENCODE 50 files (`docs/VALIDATION.md`).

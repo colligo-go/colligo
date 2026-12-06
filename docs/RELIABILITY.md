@@ -132,7 +132,7 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 
 **Measured before it blocks.** `pair_order` is `blocking` because the normalisation was measured on 35 real pairs of 26 runs (DRR, ERR and SRR, ENA's FASTQ and the submitted files) read by read: zero mismatches between the normalised IDs of the mates, across four header forms (`VALIDATION.md`, "Mate IDs"). A header form that broke it would have made it `advisory` with the cause.
 
-**How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), none of the three receives a pair assertion. A mate in gzip and the other in plain text pair normally.
+**How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2`, `.R1`/`.R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. The dot before `R1` came from the measurement of the mate IDs: 2 of the 9 paired submissions measured were named `sample.R1.fastq.gz` or `sample.R1_001.fq.gz` (`VALIDATION.md`, "Mate IDs"). If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), none of the three receives a pair assertion. A mate in gzip and the other in plain text pair normally.
 
 **Missing mate.** A file with a mate suffix (`_R1`, `_2`, `.1`...) whose other mate is not among the files verified receives `pair_missing`, `advisory`, mode M5, with the name of the expected mate. It only fires when the run has more than one file. It also applies to mates in different directories and to `_R1_001` with `_R2_002`, which do not pair.
 

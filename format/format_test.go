@@ -273,13 +273,17 @@ func TestFromNameAndPairKey(t *testing.T) {
 		ok   bool
 	}
 	cases := map[string]want{
-		"a_R1.fastq.gz":           {1, true},
-		"a_R2.fastq.gz":           {2, true},
-		"SRR2133898_1.fastq.gz":   {1, true},
-		"SRR2133898_2.fastq.gz":   {2, true},
-		"s.1.fq":                  {1, true},
-		"S1_L001_R1_001.fastq.gz": {1, true},
-		"plain.fastq.gz":          {0, false},
+		"a_R1.fastq.gz":            {1, true},
+		"a_R2.fastq.gz":            {2, true},
+		"SRR2133898_1.fastq.gz":    {1, true},
+		"SRR2133898_2.fastq.gz":    {2, true},
+		"s.1.fq":                   {1, true},
+		"S1_L001_R1_001.fastq.gz":  {1, true},
+		"run_00_SA508.R1.fastq.gz": {1, true},
+		"run_00_SA508.R2.fastq.gz": {2, true},
+		"S1_L001.R2_001.fq.gz":     {2, true},
+		"plain.fastq.gz":           {0, false},
+		"sample.R3.fastq.gz":       {0, false},
 	}
 	for name, w := range cases {
 		_, mate, ok := PairKey(secret.NewName(name))
@@ -296,6 +300,16 @@ func TestFromNameAndPairKey(t *testing.T) {
 	r2, _, _ := PairKey(secret.NewName("S1_L001_R2_001.fastq.gz"))
 	if r1 != r2 {
 		t.Errorf("stems differ: %q %q", r1, r2)
+	}
+	d1, _, _ := PairKey(secret.NewName("run_00_SA508.R1.fastq.gz"))
+	d2, _, _ := PairKey(secret.NewName("run_00_SA508.R2.fastq.gz"))
+	if d1 != d2 {
+		t.Errorf("a dot before R1 and R2 gives different stems: %q %q", d1, d2)
+	}
+	c1, _, _ := PairKey(secret.NewName("S1.R1_001.fq.gz"))
+	c2, _, _ := PairKey(secret.NewName("S1.R2_002.fq.gz"))
+	if c1 == c2 {
+		t.Errorf("different chunk numbers pair: %q", c1)
 	}
 }
 
@@ -500,6 +514,8 @@ func TestMateName(t *testing.T) {
 		"x_1.fastq":            "x_2.fastq",
 		"S1_L001_R1_001.fastq": "S1_L001_R2_001.fastq",
 		"d.1.fastq.gz":         "d.2.fastq.gz",
+		"s.R1.fastq.gz":        "s.R2.fastq.gz",
+		"s.R2_001.fq.gz":       "s.R1_001.fq.gz",
 	} {
 		got, ok := MateName(secret.NewName("/data/" + in))
 		if !ok || got != want {
