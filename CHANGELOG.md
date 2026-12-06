@@ -34,6 +34,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `check` and `identify` no longer print the file's path in the detail of `unreadable` when a read fails partway through the file (CONFIDENTIALITY §5). The error of the open was already sanitised; the error of the read was not.
 - A dot before `R1`/`R2` is a mate suffix: `sample.R1.fastq.gz` and `sample.R2.fastq.gz`, or `sample.R1_001.fq.gz` and `sample.R2_001.fq.gz`, pair by name. Before, they were checked as unpaired files; 2 of the 9 paired submissions measured for `pair_order` were named this way.
 - A BGZF file without its end-of-file block, but whose blocks are whole up to the last byte, is the `advisory` `bgzf_eof_missing` (M4, exit 0), no longer `structure_invalid` with "download again". The block is recommended, not required, and the submitted files of two ENA runs, with the archive's MD5, lacked it. A matching checksum or size of the whole file (`--expected`, or the source's MD5 or size) makes the assertion pass; a BSIZE that runs past the end, or a last block that does not inflate whole, is still `structure_invalid`. `check --quick` reads the last 64 KiB to tell the two apart, and `tools/verify_cert.py` checks `eof_block` and the assertion. Synthetic fixture `bgzf-cut.fastq.bgz`; `bgzf-no-eof.fastq.bgz` now expects the advisory.
 

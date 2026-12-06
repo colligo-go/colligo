@@ -78,7 +78,7 @@ func identifySource(ctx context.Context, answer *Identification, f readSource, t
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return unreadableIdentity(answer, err), nil
+		return unreadableIdentity(answer, readFailure(err)), nil
 	}
 	observed, err := observedChange(answer.Name, f, before)
 	if err != nil {
