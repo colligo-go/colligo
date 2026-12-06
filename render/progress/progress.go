@@ -21,6 +21,7 @@ const (
 type Bar struct {
 	mu    sync.Mutex
 	w     io.Writer
+	verb  string
 	theme theme.Theme
 	now   func() time.Time
 	last  time.Time
@@ -28,7 +29,12 @@ type Bar struct {
 }
 
 func New(w io.Writer, t theme.Theme) *Bar {
-	return &Bar{w: w, theme: t, now: time.Now, last: time.Now()}
+	return NewWithVerb(w, t, "reading")
+}
+
+// NewWithVerb draws a bar whose line starts with verb instead of reading.
+func NewWithVerb(w io.Writer, t theme.Theme, verb string) *Bar {
+	return &Bar{w: w, verb: verb, theme: t, now: time.Now, last: time.Now()}
 }
 
 // Update redraws at most every 100 ms, so a fast read draws nothing.
@@ -40,7 +46,7 @@ func (b *Bar) Update(done, total int64) {
 	}
 	b.last = b.now()
 	filled := int(float64(barWidth) * float64(min(done, total)) / float64(total))
-	line := fmt.Sprintf("reading  [%s%s] %3d%%  %s of %s",
+	line := fmt.Sprintf("%s  [%s%s] %3d%%  %s of %s", b.verb,
 		strings.Repeat("#", filled), strings.Repeat("-", barWidth-filled),
 		min(done, total)*100/total, format.Size(done), format.Size(total))
 	fmt.Fprint(b.w, "\r\x1b[2K"+b.theme.Apply(theme.Dim, line))
