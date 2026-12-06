@@ -227,7 +227,7 @@ spec/check.sh /tmp/tla2tools.jar
 
 To explore one configuration by hand: `java -cp /tmp/tla2tools.jar tlc2.TLC -workers auto -config resume.cfg resume.tla` inside `spec/`.
 
-The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. TLC reads only `spec/`: on a change to `downloader/`, `store/` or `verifier/` that leaves the model alone, it would repeat the result of `main`. What ties the code to the model is the crash test of §6.1 and, from session 3.6 on, a Go test that compares the store's map of transitions with `Transitions`. The job always runs and reports a status, and skips TLC when neither path changed.
+The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. TLC reads only `spec/`: on a change to `downloader/`, `store/` or `verifier/` that leaves the model alone, it would repeat the result of `main`. What ties the code to the model is the crash test of §6.1 and `TestTransitionsAreTheOnesTheModelChecks` in `model`, which parses `Transitions` and `Statuses` out of `spec/resume.tla` and compares them with the table of SPEC §4 that the journal enforces; a change on either side alone fails `go test`. The job always runs and reports a status, and skips TLC when neither path changed.
 
 ## 6.3 Certificate and independent verifier
 

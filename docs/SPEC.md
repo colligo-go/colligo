@@ -54,7 +54,7 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the journal of progress and its state file; the download itself arrives in the same slice), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
@@ -375,7 +375,7 @@ Each transition is a new row in `file_events`, with `run_id`. Never a destructiv
 | pending     | adopted     | `adopt` registered a pre-existing file             |
 | adopted     | verifying   | content verification triggered                     |
 
-Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable and the property test reads from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it.
+Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable of `model` (`model.CanTransition`, `model.Statuses`) and the tests read from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it; a Go test parses `Transitions` and `Statuses` out of `spec/resume.tla` and fails on any pair or status that one side has and the other lacks. A journal refuses an event outside the table (`downloader.TransitionError`), and loading a journal whose events do not chain from `pending` through the table is an error, never a guess.
 
 ---
 
@@ -397,6 +397,8 @@ Input: a `File` with an existing `path_part` and `file_groups`.
 A restart resumes from the status in the database: `downloading` from step 1; `verifying` from step 9, with a read of the whole `.part`; `validating` from step 10, on the `.part`, or, when the final name is already in place, on the file under the final name, followed by the `fsync` of the directory and `done`. The final name alone never makes a file `done`: its existence is a `stat` (`RELIABILITY.md` M20, rule 10).
 
 A failed `fsync` of the `.part` ends the session: a group written since the last successful `fsync` is never marked `verified`, even if a later `fsync` succeeds.
+
+The progress lives in a journal, `downloader.Journal`: `Load` and an atomic `Commit` of a `downloader.State` (the events, the size, the validator, the chaining value of each verified group, the attempts), with a `Durability` that is `Durable` where M20 asks for it. `get` uses `downloader.StateFile`, a JSON file named `<file>.colligo.json` next to the file: a commit writes `<file>.colligo.json.tmp`, syncs it, renames it over the state file and syncs the directory, so every commit is durable. The store of `fetch` implements the same interface (session 3.6). A state file that does not parse, has unknown fields or trailing data, or whose groups do not match its size is a `JournalError`, `fatal`.
 
 The order of these steps is the one `spec/resume.tla` checks; `RELIABILITY.md` M20 lists it with the premises the code must guarantee.
 

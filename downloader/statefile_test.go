@@ -1,0 +1,221 @@
+package downloader
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
+)
+
+var someTime = time.Date(2026, 12, 5, 10, 0, 0, 0, time.FixedZone("BRT", -3*3600))
+
+func stateWith(t *testing.T, statuses ...model.Status) State {
+	t.Helper()
+	st := NewState()
+	for _, to := range statuses {
+		next, err := st.transition(to, someTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = next
+	}
+	return st
+}
+
+func TestMissingStateFileIsAFreshState(t *testing.T) {
+	sf := NewStateFile(fsaccess.NewMem(), secret.NewName("/d/x.colligo.json"))
+	st, err := sf.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status() != model.StatusPending || st.Size != -1 || len(st.Groups) != 0 {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestStateFileRoundTripsAndSurvivesAPowerLoss(t *testing.T) {
+	mem := fsaccess.NewMem()
+	sf := NewStateFile(mem, StateFileFor(secret.NewName("/d/reads.fastq.gz")))
+	st := stateWith(t, model.StatusQueued, model.StatusDownloading)
+	st.Size = 9 << 20
+	st.Validator = `"v1"`
+	st.Groups = []string{strings.Repeat("ab", 32), ""}
+	st.Attempts = 1
+	if err := sf.Commit(context.Background(), st, Lazy); err != nil {
+		t.Fatal(err)
+	}
+	mem.PowerLoss()
+	got, err := sf.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, st) {
+		t.Fatalf("loaded %+v\nwant   %+v", got, st)
+	}
+	if got.Events[0].At != "2026-12-05T13:00:00Z" {
+		t.Fatalf("timestamp %q, want UTC RFC 3339", got.Events[0].At)
+	}
+}
+
+func TestStateFileCommitIsAtomicAtEveryCrashPoint(t *testing.T) {
+	old := stateWith(t, model.StatusQueued)
+	next := stateWith(t, model.StatusQueued, model.StatusDownloading)
+	name := secret.NewName("/d/x.colligo.json")
+
+	reference := fsaccess.NewMem()
+	_ = NewStateFile(reference, name).Commit(context.Background(), old, Durable)
+	counting := fsaccess.NewFaulty(reference, nil)
+	if err := NewStateFile(counting, name).Commit(context.Background(), next, Durable); err != nil {
+		t.Fatal(err)
+	}
+	ops := len(counting.Ops())
+	if ops < 5 {
+		t.Fatalf("a commit made only %d operations", ops)
+	}
+
+	for crash := 1; crash <= ops; crash++ {
+		mem := fsaccess.NewMem()
+		_ = NewStateFile(mem, name).Commit(context.Background(), old, Durable)
+		halted := false
+		faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+			if op.Seq == crash {
+				halted = true
+			}
+			if halted {
+				return fsaccess.ErrHalted
+			}
+			return nil
+		})
+		if err := NewStateFile(faulty, name).Commit(context.Background(), next, Durable); err == nil {
+			t.Fatalf("crash at %d: commit reported success", crash)
+		}
+		mem.PowerLoss()
+		got, err := NewStateFile(mem, name).Load(context.Background())
+		if err != nil {
+			t.Fatalf("crash at %d: %v", crash, err)
+		}
+		if !reflect.DeepEqual(got, old) && !reflect.DeepEqual(got, next) {
+			t.Fatalf("crash at %d: loaded a mix %+v", crash, got)
+		}
+	}
+}
+
+func TestStateFileThatCannotBeTrustedIsAFatalError(t *testing.T) {
+	cases := map[string]string{
+		"not json":       "{",
+		"unknown field":  `{"events":[],"size":-1,"groups":[],"attempts":0,"extra":1}`,
+		"trailing data":  `{"events":[],"size":-1,"groups":[],"attempts":0} {}`,
+		"bad chain":      `{"events":[{"from":"pending","to":"done","at":""}],"size":-1,"groups":[],"attempts":0}`,
+		"broken chain":   `{"events":[{"from":"pending","to":"queued","at":""},{"from":"pending","to":"queued","at":""}],"size":-1,"groups":[],"attempts":0}`,
+		"groups no size": `{"events":[],"size":-1,"groups":[""],"attempts":0}`,
+		"group count":    `{"events":[],"size":10,"groups":["",""],"attempts":0}`,
+		"bad size":       `{"events":[],"size":-2,"groups":[],"attempts":0}`,
+		"bad attempts":   `{"events":[],"size":-1,"groups":[],"attempts":-1}`,
+		"bad cv":         `{"events":[],"size":10,"groups":["zz"],"attempts":0}`,
+		"short cv":       `{"events":[],"size":10,"groups":["abcd"],"attempts":0}`,
+	}
+	for label, content := range cases {
+		t.Run(label, func(t *testing.T) {
+			mem := fsaccess.NewMem()
+			name := secret.NewName("/d/x.colligo.json")
+			mem.Put(name.Raw, []byte(content))
+			_, err := NewStateFile(mem, name).Load(context.Background())
+			var journal *JournalError
+			if !errors.As(err, &journal) || journal.Severity() != model.Fatal {
+				t.Fatalf("error %v", err)
+			}
+		})
+	}
+}
+
+func TestStateFileLargerThanTheBoundIsRefused(t *testing.T) {
+	mem := fsaccess.NewMem()
+	name := secret.NewName("/d/x.colligo.json")
+	mem.Put(name.Raw, make([]byte, maxStateFileBytes+1))
+	_, err := NewStateFile(mem, name).Load(context.Background())
+	var journal *JournalError
+	if !errors.As(err, &journal) || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestStateFileCommitFailuresAreJournalErrors(t *testing.T) {
+	for _, kind := range []fsaccess.OpKind{fsaccess.OpOpenWrite, fsaccess.OpTruncate, fsaccess.OpWrite, fsaccess.OpSync, fsaccess.OpReplace, fsaccess.OpSyncDir} {
+		t.Run(string(kind), func(t *testing.T) {
+			faulty := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
+				if op.Kind == kind {
+					return syscall.EIO
+				}
+				return nil
+			})
+			err := NewStateFile(faulty, secret.NewName("/d/x.colligo.json")).Commit(context.Background(), NewState(), Durable)
+			var journal *JournalError
+			if !errors.As(err, &journal) || !errors.Is(err, syscall.EIO) {
+				t.Fatalf("error %v", err)
+			}
+		})
+	}
+	short := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
+		if op.Kind == fsaccess.OpWrite {
+			return fsaccess.ErrShortWrite
+		}
+		return nil
+	})
+	if err := NewStateFile(short, secret.NewName("/d/x.colligo.json")).Commit(context.Background(), NewState(), Durable); err == nil {
+		t.Fatal("a short write was committed")
+	}
+}
+
+func TestStateFileLoadFailures(t *testing.T) {
+	faulty := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
+		if op.Kind == fsaccess.OpRead {
+			return syscall.EIO
+		}
+		return nil
+	})
+	name := secret.NewName("/d/x.colligo.json")
+	if err := NewStateFile(faulty, name).Commit(context.Background(), NewState(), Durable); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStateFile(faulty, name).Load(context.Background()); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("error %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewStateFile(faulty, name).Load(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestTransitionsFollowTheTable(t *testing.T) {
+	st := stateWith(t, model.StatusQueued)
+	if _, err := st.transition(model.StatusDone, someTime); err == nil {
+		t.Fatal("queued → done was allowed")
+	} else {
+		var te *TransitionError
+		if !errors.As(err, &te) || te.Severity() != model.Fatal || !strings.Contains(err.Error(), "queued → done") {
+			t.Fatalf("error %v", err)
+		}
+	}
+	next, err := st.transition(model.StatusDownloading, someTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Events) != 1 || len(next.Events) != 2 || next.Status() != model.StatusDownloading {
+		t.Fatal("transition changed the state it was called on")
+	}
+}
+
+func TestJournalErrorNamesTheFile(t *testing.T) {
+	err := &JournalError{Name: secret.NewName("x.colligo.json"), Reason: "inconsistent"}
+	if err.Error() != "x.colligo.json: progress journal inconsistent" || err.Unwrap() != nil {
+		t.Fatalf("message %q", err)
+	}
+}

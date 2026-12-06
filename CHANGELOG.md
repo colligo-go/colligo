@@ -17,6 +17,9 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - `internal/fsaccess.FS`, the seam of every write of a download: `OS` (whose `Rename` never replaces a file, through `renameat2` with `RENAME_NOREPLACE` on Linux), `Mem` (a simulated disk that keeps, on `PowerLoss`, only what `Sync` and `SyncDir` made durable) and `Faulty` (numbers each operation and injects `ENOSPC`, `EIO`, a short write or a halt). `secret.Name.WithSuffix` names the `.part` and the state file next to a file without losing its classification.
 
+- `model.Status`, the states of SPEC §4, and the transition table as a variable of `model` (`model.CanTransition`), compared by a test with `Transitions` and `Statuses` of `spec/resume.tla`.
+- `downloader.Journal`, the progress of one file between runs (the diary of the model), and `downloader.StateFile`, its implementation for `get`: `<file>.colligo.json`, committed through a temporary file, `fsync`, a rename and an `fsync` of the directory, atomic at every crash point. `facts.GroupHasher` computes the chaining value of one 8 MiB group from its bytes alone, and `facts.Options.Sinks` hands every byte of the single read to an extra consumer, each in its own goroutine.
+
 ### Changed
 
 - The `--debug` lines of `transport` say `http request` and `http response` instead of "metadata request", since the client now also carries data, and the request line gains `range`. `RangeNotImplementedError` is gone.

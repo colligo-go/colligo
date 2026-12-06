@@ -2,6 +2,7 @@ package facts
 
 import (
 	"encoding/binary"
+	"errors"
 	"math/bits"
 
 	"lukechampine.com/blake3/guts"
@@ -149,4 +150,47 @@ func Outboard(size int64, groups [][32]byte) []byte {
 	}
 	emit(cvs)
 	return out
+}
+
+// GroupCount is the number of 8 MiB groups of a file of size bytes. An
+// empty file has one empty group.
+func GroupCount(size int64) int {
+	if size <= GroupSize {
+		return 1
+	}
+	return int((size + GroupSize - 1) / GroupSize)
+}
+
+// GroupHasher computes the chaining value of one group from its bytes
+// alone, so a downloader can commit a group as soon as it is on disk. Lone
+// marks the only group of a file, whose value is the root itself, as in
+// Result.Groups. Writing more than GroupSize bytes is an error.
+type GroupHasher struct {
+	tree    treeBuilder
+	lone    bool
+	written int
+}
+
+func NewGroupHasher(index int, lone bool) *GroupHasher {
+	h := &GroupHasher{lone: lone}
+	h.tree.counter = uint64(index) * groupChunks
+	return h
+}
+
+var errGroupOverflow = errors.New("facts: more than one group written to a GroupHasher")
+
+func (h *GroupHasher) Write(p []byte) (int, error) {
+	if h.written+len(p) > GroupSize {
+		return 0, errGroupOverflow
+	}
+	h.written += len(p)
+	return h.tree.Write(p)
+}
+
+func (h *GroupHasher) Sum() [32]byte {
+	n := h.tree.groupNode()
+	if h.lone {
+		n.Flags |= guts.FlagRoot
+	}
+	return cvBytes(guts.ChainingValue(n))
 }
