@@ -41,9 +41,11 @@ type Event struct {
 // State is what a journal holds for one file. Size is -1 until an answer of
 // the source declares it, and then Groups has one entry per 8 MiB group: the
 // hex chaining value of a verified group, empty for a pending one. Validator
-// is the one the verified bytes were read under. LastError is the text of
-// the last failure, so that a run that gives up names it even when the
-// failure happened in an earlier run.
+// is the one the verified bytes were read under. Attempts counts the
+// attempts in a row that moved the safe offset forward by no group; an
+// attempt that did starts the count again. LastError is the text of the last
+// failure, so that a run that gives up names it even when the failure
+// happened in an earlier run.
 type State struct {
 	Events    []Event  `json:"events"`
 	Size      int64    `json:"size"`
@@ -83,6 +85,17 @@ func (s State) transition(to model.Status, at time.Time) (State, error) {
 }
 
 func (s State) verified(g int) bool { return g < len(s.Groups) && s.Groups[g] != "" }
+
+func (s State) groupStart(g int) int64 { return int64(g) * facts.GroupSize }
+
+func (s State) safeOffset() int64 {
+	for g := range s.Groups {
+		if !s.verified(g) {
+			return s.groupStart(g)
+		}
+	}
+	return max(s.Size, 0)
+}
 
 func (s State) allVerified() bool {
 	if s.Size < 0 {

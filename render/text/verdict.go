@@ -69,6 +69,9 @@ func (v *view) advisoryCount() int {
 }
 
 func (v *view) hasGaps() bool {
+	if v.filesWithoutReadOrder() > 0 {
+		return true
+	}
 	for _, rv := range v.runs {
 		for _, a := range rv.run.Assertions {
 			if a.Skipped && (a.SkippedBy == verifier.NotDeclared || a.SkippedBy == verifier.NoFilesListed) {

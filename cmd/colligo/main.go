@@ -25,7 +25,7 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-const usage = `usage: colligo <command> [flags] <path>...
+const usage = `usage: colligo <command> [flags] <path or accession>...
 
 commands:
   check      facts and assertions of loose files or a directory;
@@ -33,6 +33,8 @@ commands:
              --samplesheet checks an nf-core samplesheet against the content;
              --source ena compares them with what ENA declares
   validate   structural validation of the format only
+  get        download the FASTQ files of an ENA accession, verified, with
+             an nf-core samplesheet.csv and a colligo.lock
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
   version    print the version
@@ -62,6 +64,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheck(args[1:], stdout, stderr, false, nil)
 	case "validate":
 		return runCheck(args[1:], stdout, stderr, true, nil)
+	case "get":
+		return runGet(args[1:], stdout, stderr, nil)
 	case "identify":
 		table, err := identity.Embedded()
 		if err != nil {

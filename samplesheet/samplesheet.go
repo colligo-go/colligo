@@ -77,6 +77,20 @@ const (
 	kindRemote
 )
 
+// String prints the reference as its name or its endpoint print, so a
+// restricted path or a credential in a URL never comes out raw.
+func (r Reference) String() string {
+	switch r.kind {
+	case kindLocal:
+		return r.name.String()
+	case kindRemote:
+		return r.endpoint.String()
+	}
+	return ""
+}
+
+func (r Reference) GoString() string { return r.String() }
+
 func (r Reference) Set() bool                 { return r.kind != kindEmpty }
 func (r Reference) Remote() bool              { return r.kind == kindRemote }
 func (r Reference) Name() secret.Name         { return r.name }

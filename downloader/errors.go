@@ -1,10 +1,13 @@
 package downloader
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/transport"
 )
 
 // JournalError is a journal that cannot be read or written. A state that
@@ -67,6 +70,10 @@ type DiskSpaceError struct {
 }
 
 func (e *DiskSpaceError) Error() string {
+	var low *LowSpaceError
+	if errors.As(e.Err, &low) {
+		return low.Error() + "; the bytes already verified are kept for the next run"
+	}
 	return fmt.Sprintf("%s: the disk is full; the bytes already verified are kept for the next run", e.Name)
 }
 
@@ -188,6 +195,11 @@ func (e *RootMismatchError) Error() string {
 
 func (*RootMismatchError) Severity() model.Severity { return model.Blocking }
 
+// AbandonedError is a file whose attempts in a row ran out without moving
+// the safe offset, or whose server answered a resume with the whole file
+// (transport.RangeUnsupportedError), which spends them at once. The
+// verified groups are kept, and the next Get resumes from them with a
+// fresh budget.
 type AbandonedError struct {
 	Name     secret.Name
 	Attempts int
@@ -195,10 +207,14 @@ type AbandonedError struct {
 }
 
 func (e *AbandonedError) Error() string {
-	if e.Err == nil {
-		return fmt.Sprintf("%s: abandoned after %d attempts", e.Name, e.Attempts)
+	var unsupported *transport.RangeUnsupportedError
+	if errors.As(e.Err, &unsupported) {
+		return fmt.Sprintf("%s: abandoned, the bytes already verified are kept: %v", e.Name, e.Err)
 	}
-	return fmt.Sprintf("%s: abandoned after %d attempts: %v", e.Name, e.Attempts, e.Err)
+	if e.Err == nil {
+		return fmt.Sprintf("%s: abandoned after %d attempts in a row that verified no new data", e.Name, e.Attempts)
+	}
+	return fmt.Sprintf("%s: abandoned after %d attempts in a row that verified no new data: %v", e.Name, e.Attempts, e.Err)
 }
 
 func (e *AbandonedError) Unwrap() error { return e.Err }
@@ -218,3 +234,18 @@ func (e *StateError) Error() string {
 }
 
 func (*StateError) Severity() model.Severity { return model.Fatal }
+
+// RecheckError is a file whose journal says done but whose bytes, read
+// again, are not the ones that were verified: a journal is a claim, and a
+// claim never stands in for reading the file. The journal is left as it is,
+// so a file put back in place passes the next run.
+type RecheckError struct {
+	Name    secret.Name
+	Reasons []string
+}
+
+func (e *RecheckError) Error() string {
+	return fmt.Sprintf("%s: recorded as done, but %s", e.Name, strings.Join(e.Reasons, "; "))
+}
+
+func (*RecheckError) Severity() model.Severity { return model.Fatal }

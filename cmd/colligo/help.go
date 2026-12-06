@@ -52,6 +52,15 @@ var helpTexts = map[string]helpText{
 			"colligo identify --files-from references.txt  identify the files listed one per line",
 		},
 	},
+	"get": {
+		does: "Downloads the FASTQ files an ENA accession lists (a run, an experiment, a sample or a study), checks each one as it arrives against\nthe size, MD5 and counts ENA declares, and writes samplesheet.csv for nf-core/rnaseq and colligo.lock. A new run resumes\nwhere the last one stopped and reads every finished file again. Without every file done, it writes neither, unless --permissive.",
+		examples: []string{
+			"colligo get PRJEB12345                    download a study into this folder",
+			"colligo get --dir reads ena:SRR1234567    one run into reads/",
+			"colligo get --permissive PRJEB12345       keep the samplesheet of the runs that are done",
+			"colligo check --samplesheet samplesheet.csv --source ena:PRJEB12345   check what get wrote, later",
+		},
+	},
 	"explain": {
 		does: "Prints the long explanation of a diagnosis id from a report: what it means, why it happens and what to do. It works offline.",
 		examples: []string{
@@ -81,6 +90,9 @@ func printHelp(w io.Writer, command string, fs *flag.FlagSet) {
 func argumentsOf(command string) string {
 	if command == "explain" {
 		return "<id>"
+	}
+	if command == "get" {
+		return "<accession>"
 	}
 	return "<path>..."
 }

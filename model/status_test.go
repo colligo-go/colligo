@@ -92,7 +92,7 @@ func TestTransitionsOutsideTheTableAreRefused(t *testing.T) {
 		{StatusPending, StatusDone},
 		{StatusDownloading, StatusValidating},
 		{StatusSuperseded, StatusDone},
-		{StatusAbandoned, StatusRetrying},
+		{StatusAbandoned, StatusDownloading},
 		{"", StatusQueued},
 	} {
 		if CanTransition(pair[0], pair[1]) {

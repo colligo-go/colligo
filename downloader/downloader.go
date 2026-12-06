@@ -67,6 +67,8 @@ type Downloader struct {
 	retryBase   time.Duration
 	retryCap    time.Duration
 	limiter     *AIMD
+	space       *SpaceGuard
+	progress    func(n int64)
 	domainOf    func(secret.Endpoint) string
 }
 
@@ -105,6 +107,19 @@ func WithFS(fsys fsaccess.FS) Option {
 	}
 }
 
+// WithProgress calls written with the size of every write to a .part, on
+// the goroutine that writes: it must be quick and safe for concurrent use.
+// A group written again after a restart is counted again.
+func WithProgress(written func(n int64)) Option {
+	return func(d *Downloader) error {
+		if written == nil {
+			return fmt.Errorf("downloader: progress callback is required")
+		}
+		d.progress = written
+		return nil
+	}
+}
+
 func WithClock(clock Clock) Option {
 	return func(d *Downloader) error {
 		if clock == nil {
@@ -125,8 +140,10 @@ func WithLogger(logger Logger) Option {
 	}
 }
 
-// WithMaxAttempts bounds the attempts after a failure: failed → retrying
-// while the journal counts fewer, failed → abandoned after.
+// WithMaxAttempts bounds the attempts in a row that verified no new group:
+// failed → retrying while the journal counts fewer, failed → abandoned
+// after. An attempt that moved the safe offset forward starts the count
+// again, so a file whose every attempt makes progress is never abandoned.
 func WithMaxAttempts(n int) Option {
 	return func(d *Downloader) error {
 		if n < 0 {
@@ -160,6 +177,16 @@ func (d *Downloader) retryDelay(attempt int) time.Duration {
 // Get runs the protocol for one file until it needs nothing more in this
 // call: done, invalid, superseded or abandoned, each returned in Result, or
 // an error that ends the session. The journal is the one of this file.
+//
+// A journal that was abandoned in an earlier call is resumed from its
+// verified groups with a fresh budget (abandoned → retrying). A journal
+// already done is never taken at its word: the file under the final name is
+// read again and checked against its groups, the declared checksums and the
+// assertions (RecheckError when it no longer matches), and a file that is
+// gone is downloaded again under a new journal. A journal already invalid
+// stays invalid, and the bytes it kept are read again so that Result carries
+// the assertions that failed: a StateError when they now pass every check,
+// a new download under a new journal when they are gone.
 func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Result, error) {
 	st, err := journal.Load(ctx)
 	if err != nil {
@@ -172,6 +199,13 @@ func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Res
 		state:     st,
 		part:      req.Name.WithSuffix(".part"),
 		validator: st.Validator,
+		reviving:  st.Status() == model.StatusAbandoned,
+	}
+	switch st.Status() {
+	case model.StatusDone:
+		return s.recheck(ctx)
+	case model.StatusInvalid:
+		return s.reexamine(ctx)
 	}
 	return s.run(ctx)
 }

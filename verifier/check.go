@@ -89,16 +89,21 @@ func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Option
 	if err != nil {
 		return unreadable(rep, err), nil
 	}
-	rep.Result = res
-	rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
 	if observed != "" {
+		rep.Result = res
+		rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
 		rep.Assertions = append(
 			[]model.Assertion{newAssertion(diagnoses.ChangedDuringRead, false, diagnoses.Values{Declared: "unchanged", Observed: observed})},
 			skipped(evaluatedIDs(), diagnoses.ChangedDuringRead)...)
 		rep.finalize()
 		return rep, nil
 	}
-	exp := opts.Expected
+	return reportFromFacts(rep, res, opts.Expected, opts), nil
+}
+
+func reportFromFacts(rep *FileReport, res facts.Result, exp Expected, opts Options) *FileReport {
+	rep.Result = res
+	rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
 	if opts.Structure {
 		exp = Expected{}
 	}
@@ -108,7 +113,7 @@ func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Option
 	rep.Assertions = Evaluate(rep.Name, res, exp, opts.Format, !opts.Structure)
 	rep.publishCounts()
 	rep.finalize()
-	return rep, nil
+	return rep
 }
 
 func observedChange(name secret.Name, f readSource, before fileState) (string, error) {

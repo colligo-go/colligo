@@ -31,6 +31,7 @@ Transitions ==
    <<"failed", "retrying">>,
    <<"retrying", "downloading">>,
    <<"failed", "abandoned">>,
+   <<"abandoned", "retrying">>,
    <<"done", "stale">>,
    <<"stale", "verifying">>,
    <<"invalid", "verifying">>,
@@ -64,6 +65,11 @@ Status(d) == IF d.events = <<>> THEN "pending" ELSE d.events[Len(d.events)][2]
 Transition(d, to) == [d EXCEPT !.events = Append(@, <<Status(d), to>>)]
 IsVerified(d, g) == d.groups[g] # Pending
 WrittenInSession == {g \in Groups : session.cv[g] # NotWritten}
+VerifiedPrefix(d) ==
+  CHOOSE k \in 0..GroupCount :
+    /\ \A g \in 1..k : IsVerified(d, g)
+    /\ k < GroupCount => ~IsVerified(d, k + 1)
+Progressed(d) == \E g \in WrittenInSession : g <= VerifiedPrefix(d)
 PartContent == IF nameCached = "part" THEN cached ELSE NoContent
 Surviving == IF nameDurable = "none" THEN NoContent ELSE durable
 
@@ -127,6 +133,12 @@ CommitWithdrawal(d) ==
 CommitApproval(d) ==
   IF On("DurableApprovalBeforeRename") THEN CommitDurably(d) ELSE Commit(d)
 
+FailAttempt(d) ==
+  LET failed == Transition(d, "failed")
+  IN  IF On("ResetBudgetOnProgress") /\ Progressed(d)
+        THEN [failed EXCEPT !.attempts = 0]
+        ELSE failed
+
 AtStart(statuses) ==
   /\ session.phase = "start"
   /\ Status(diary) \in statuses
@@ -162,6 +174,13 @@ GiveUp ==
   /\ AtStart({"failed"})
   /\ diary.attempts = MaxAttempts
   /\ Commit(Transition(diary, "abandoned"))
+  /\ session' = Idle
+  /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+
+Revive ==
+  /\ AtStart({"abandoned"})
+  /\ On("ReviveAbandoned")
+  /\ Commit([Transition(diary, "retrying") EXCEPT !.attempts = 0])
   /\ UNCHANGED <<source, content, names, session, budget, unseenDamage>>
 
 ResumeVerify ==
@@ -187,7 +206,8 @@ Recheck ==
   /\ UNCHANGED <<source, names, session, budget, unseenDamage>>
 
 Exit ==
-  /\ AtStart({"done", "superseded", "abandoned", "invalid"})
+  /\ AtStart({"done", "superseded", "invalid"} \cup
+              IF On("ReviveAbandoned") THEN {} ELSE {"abandoned"})
   /\ session' = Idle
   /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
 
@@ -270,7 +290,7 @@ ReceiveRangeIgnored(g) ==
   /\ Requestable(g)
   /\ ValidatorMatches
   /\ IF On("RejectRangeIgnored")
-       THEN /\ Commit(Transition(SafeOffset(diary), "failed"))
+       THEN /\ Commit([FailAttempt(SafeOffset(diary)) EXCEPT !.attempts = MaxAttempts])
             /\ session' = AfterFailure
             /\ UNCHANGED cached
        ELSE /\ Write(g, Content(source.version, 1))
@@ -279,7 +299,7 @@ ReceiveRangeIgnored(g) ==
 
 ReceiveNetworkError(g) ==
   /\ Requestable(g)
-  /\ Commit(Transition(SafeOffset(diary), "failed"))
+  /\ Commit(FailAttempt(SafeOffset(diary)))
   /\ session' = AfterFailure
   /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
 
@@ -448,7 +468,7 @@ Finished == session.phase = "down" /\ restarts = MaxRestarts
 Rest == Finished /\ UNCHANGED vars
 
 Protocol ==
-  \/ Enqueue \/ Begin \/ ResumeDownload \/ Retry \/ GiveUp
+  \/ Enqueue \/ Begin \/ ResumeDownload \/ Retry \/ GiveUp \/ Revive
   \/ ResumeVerify \/ ResumeValidate \/ Recheck \/ Exit
   \/ Reconcile \/ CreatePart \/ FsyncDirectory
   \/ \E g \in Groups : Receive206(g) \/ CommitGroup(g)
@@ -483,6 +503,32 @@ CooperativeSpec ==
   /\ Init
   /\ source.contentValid
   /\ [][Protocol \/ Crashes \/ Rest]_vars
+  /\ WF_vars(Protocol)
+
+ProgressingCut ==
+  \E g \in Groups :
+    /\ ReceiveNetworkError(g)
+    /\ Progressed(SafeOffset(diary))
+
+BoundedCut ==
+  /\ failures < MaxFailures
+  /\ \E g \in Groups :
+       /\ Requestable(g)
+       /\ Commit(FailAttempt(SafeOffset(diary)))
+  /\ session' = AfterFailure
+  /\ failures' = failures + 1
+  /\ UNCHANGED <<source, content, names, restarts, unseenDamage>>
+
+ProgressingSpec ==
+  /\ Init
+  /\ source.contentValid
+  /\ [][Protocol \/ ProgressingCut \/ Rest]_vars
+  /\ WF_vars(Protocol)
+
+FailingSpec ==
+  /\ Init
+  /\ source.contentValid
+  /\ [][Protocol \/ BoundedCut \/ Rest]_vars
   /\ WF_vars(Protocol)
 
 ClaimsHold(d, c) ==
@@ -539,8 +585,13 @@ DoneFileNeverOverwritten ==
 
 EventuallyDone == <>(Status(diary) = "done")
 
+ProgressNeverAbandoned == Status(diary) # "abandoned"
+
 SafeOffsetWrittenBeforeENOSPC ==
   [][\A g \in Groups :
        WriteFailsNoSpace(g) => \A s \in SafeGroups : IsVerified(diary', s)]_vars
+
+
+ShortDiary == Len(diary.events) <= 13
 
 =============================================================================

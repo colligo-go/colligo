@@ -1,0 +1,284 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/colligo-go/colligo/acquire"
+	"github.com/colligo-go/colligo/downloader"
+	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/request"
+	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/transport"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+func enaStudy(t *testing.T) (*enafake.Server, transport.Transport) {
+	t.Helper()
+	server := enafake.New(t)
+	server.AddRun("PRJEB0001", "SRR0000001", "PAIRED",
+		enafake.File{Base: "SRR0000001_1.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000001", 30, 50, 'A'))},
+		enafake.File{Base: "SRR0000001_2.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000001", 30, 50, 'C'))})
+	server.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 12, 70, 'G'))})
+	net, err := transport.New(
+		transport.WithHTTPClient(server.HTTPClient()),
+		transport.WithDefaultRate(1000),
+		transport.WithRate("ebi.ac.uk", 1000),
+		transport.WithMaxAttempts(1),
+		transport.WithJitter(func(time.Duration) time.Duration { return 0 }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server, net
+}
+
+func get(t *testing.T, net transport.Transport, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := runGet(args, &out, &errb, net)
+	return code, out.String(), errb.String()
+}
+
+func TestGetWritesASamplesheetThatCheckAcceptsAgainstTheSource(t *testing.T) {
+	server, net := enaStudy(t)
+	dir := t.TempDir()
+	code, out, errs := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+	}
+	if !strings.Contains(out, "colligo get PRJEB0001: 3 of 3 files done") || !strings.Contains(out, "VERIFIED") {
+		t.Fatalf("report:\n%s", out)
+	}
+	sheet := filepath.Join(dir, "samplesheet.csv")
+	data, err := os.ReadFile(sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), "sample,fastq_1,fastq_2,strandedness\nSRR0000001,"+filepath.Join(dir, "SRR0000001_1.fastq.gz")+",") {
+		t.Fatalf("samplesheet:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "colligo.lock")); err != nil {
+		t.Fatal(err)
+	}
+	for _, leftover := range []string{"SRR0000002.fastq.gz.part", "samplesheet.csv.tmp"} {
+		if _, err := os.Stat(filepath.Join(dir, leftover)); err == nil {
+			t.Fatalf("%s left behind", leftover)
+		}
+	}
+
+	var checkOut, checkErr bytes.Buffer
+	if code := runCheck([]string{"--samplesheet", sheet, "--source", "ena:PRJEB0001", "--color", "never"}, &checkOut, &checkErr, false, net); code != verifier.ExitOK {
+		t.Fatalf("check of the samplesheet get wrote: exit %d\n%s\n%s", code, checkOut.String(), checkErr.String())
+	}
+
+	before := len(server.Requests())
+	if code, out, _ := get(t, net, "--dir", dir, "PRJEB0001"); code != verifier.ExitOK || len(server.Requests()) != before {
+		t.Fatalf("second get: exit %d, %d new requests\n%s", code, len(server.Requests())-before, out)
+	}
+}
+
+func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
+	server, net := enaStudy(t)
+	server.Replace("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 13, 70, 'G')))
+	dir := t.TempDir()
+	code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{"2 of 3 files done", "the source replaced the file", "nothing was deleted", "no samplesheet.csv or colligo.lock was written"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "samplesheet.csv")); err == nil {
+		t.Fatal("a samplesheet was written for an incomplete study")
+	}
+
+	code, out, _ = get(t, net, "--dir", dir, "--json", "--permissive", "PRJEB0001")
+	var doc struct {
+		Complete    bool    `json:"complete"`
+		Samplesheet *string `json:"samplesheet"`
+		Downloads   []struct {
+			Status string `json:"status"`
+			Action string `json:"action"`
+		} `json:"downloads"`
+		ExitCode int `json:"exit_code"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if code != verifier.ExitOK || doc.Complete || doc.Samplesheet == nil || doc.ExitCode != 0 || doc.Downloads[2].Status != "superseded" || doc.Downloads[2].Action == "" {
+		t.Fatalf("exit %d, %+v", code, doc)
+	}
+	data, _ := os.ReadFile(*doc.Samplesheet)
+	if strings.Contains(string(data), "SRR0000002") || !strings.Contains(string(data), "SRR0000001") {
+		t.Fatalf("permissive samplesheet:\n%s", data)
+	}
+}
+
+func TestGetServerThatIgnoresRangesEndsAbandonedAndNeverCutsThePart(t *testing.T) {
+	server, net := enaStudy(t)
+	big := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000003", 75000, 150, 3))
+	if len(big) <= facts.GroupSize+4096 {
+		t.Fatalf("the file holds %d bytes, not more than one group", len(big))
+	}
+	server.AddRun("PRJEB0002", "SRR0000003", "SINGLE", enafake.File{Base: "SRR0000003.fastq.gz", Data: big})
+	server.CutOnce("SRR0000003", "SRR0000003.fastq.gz", facts.GroupSize+4096)
+	server.IgnoreRanges("SRR0000003", "SRR0000003.fastq.gz")
+	dir := t.TempDir()
+	part := filepath.Join(dir, "SRR0000003.fastq.gz.part")
+
+	for run := 1; run <= 2; run++ {
+		code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0002")
+		if code != verifier.ExitIncomplete {
+			t.Fatalf("run %d: exit %d\n%s", run, code, out)
+		}
+		for _, want := range []string{"abandoned", "the server does not resume downloads", "remove " + part + " and " + part[:len(part)-len(".part")] + ".colligo.json"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("run %d: no %q in:\n%s", run, want, out)
+			}
+		}
+		info, err := os.Stat(part)
+		if err != nil || info.Size() < facts.GroupSize {
+			t.Fatalf("run %d: the .part lost the verified group: %v %v", run, info, err)
+		}
+	}
+}
+
+func TestGetInvalidFileSaysWhyAndThatARunAgainWillNotHelp(t *testing.T) {
+	server, net := enaStudy(t)
+	plain := enafake.FASTQ("SRR0000003", 20, 50, 'A')
+	server.AddRun("PRJEB0003", "SRR0000003", "SINGLE", enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, plain[:len(plain)-30])})
+	dir := t.TempDir()
+	part := filepath.Join(dir, "SRR0000003.fastq.gz.part")
+	for run := 1; run <= 2; run++ {
+		code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0003")
+		if code != verifier.ExitIncomplete {
+			t.Fatalf("run %d: exit %d\n%s", run, code, out)
+		}
+		for _, want := range []string{"structure_invalid", "fails its checks", "remove " + part, "running colligo get again will not change that"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("run %d: no %q in:\n%s", run, want, out)
+			}
+		}
+		for _, unwanted := range []string{"source_file_missing", "again to resume"} {
+			if strings.Contains(out, unwanted) {
+				t.Fatalf("run %d: %q in:\n%s", run, unwanted, out)
+			}
+		}
+	}
+	server.Fail("SRR0000001", "SRR0000001_1.fastq.gz", 404)
+	if code, out, _ := get(t, net, "--dir", t.TempDir(), "--color", "never", "PRJEB0001"); code != verifier.ExitIncomplete || !strings.Contains(out, "run colligo get again to resume") {
+		t.Fatalf("a file the server failed: exit %d\n%s", code, out)
+	}
+}
+
+func TestGetRefusesWhatIsNotOneAccession(t *testing.T) {
+	_, net := enaStudy(t)
+	for _, args := range [][]string{{}, {"a", "b"}, {"ena"}, {"geo:GSE1"}, {"--jobs", "0", "PRJEB0001"}} {
+		if code, _, errs := get(t, net, args...); code != verifier.ExitUsage || errs == "" {
+			t.Errorf("%q: exit %d, %q", args, code, errs)
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "never")
+	if code, _, errs := get(t, net, "--dir", dir, "NOTANACCESSION"); code != verifier.ExitUsage || !strings.Contains(errs, "not an ena accession") {
+		t.Errorf("exit %d, %q", code, errs)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("a misspelled accession left a directory behind")
+	}
+}
+
+func TestEveryWayOutNamesWhatToRemoveOrToDo(t *testing.T) {
+	name := secret.NewName("/study/r.fastq.gz")
+	cases := []struct {
+		file acquire.File
+		want string
+	}{
+		{acquire.File{Name: name, Status: model.StatusValidating, Err: &downloader.StateError{Name: name}}, "remove /study/r.fastq.gz.colligo.json"},
+		{acquire.File{Name: name, Status: model.StatusDone, Err: &downloader.RecheckError{Name: name}}, "remove /study/r.fastq.gz and /study/r.fastq.gz.colligo.json"},
+		{acquire.File{Name: name, Status: model.StatusDownloading, Err: &downloader.DiskSpaceError{Name: name}}, "free some space"},
+		{acquire.File{Name: name, Status: model.StatusAbandoned, Err: &downloader.AbandonedError{Name: name, Attempts: 3}}, "run colligo get again"},
+		{acquire.File{Name: name, Status: model.StatusSuperseded}, "kept in /study/r.fastq.gz.part"},
+		{acquire.File{Name: name, Status: model.StatusInvalid}, "remove /study/r.fastq.gz.part and /study/r.fastq.gz.colligo.json"},
+	}
+	for _, c := range cases {
+		if got := actionFor(c.file); !strings.Contains(got, c.want) {
+			t.Errorf("%s %v: %q", c.file.Status, c.file.Err, got)
+		}
+	}
+	if got := actionFor(acquire.File{Name: name, Status: model.StatusFailed, Err: errors.New("x")}); got != "" {
+		t.Errorf("an error with no way out got %q", got)
+	}
+}
+
+func TestFailuresBeforeAnyFileSayWhatWasNotDone(t *testing.T) {
+	var errb bytes.Buffer
+	if code := getFailed(&downloader.LowSpaceError{Name: secret.NewName("/study"), Free: 1, Need: 2}, &errb); code != verifier.ExitFatal || !strings.Contains(errb.String(), "nothing was downloaded") {
+		t.Errorf("low space: exit %d, %q", code, errb.String())
+	}
+	errb.Reset()
+	if code := getFailed(context.Canceled, &errb); code != verifier.ExitInterrupted || !strings.Contains(errb.String(), "resumes") {
+		t.Errorf("interrupted: exit %d, %q", code, errb.String())
+	}
+	errb.Reset()
+	if code := getSourceFailed(request.SourceRef{ID: "ena", Accession: "PRJEB1"}, context.Canceled, &errb); code != verifier.ExitInterrupted {
+		t.Errorf("interrupted before the source answered: exit %d", code)
+	}
+	errb.Reset()
+	if code := getSourceFailed(request.SourceRef{ID: "ena", Accession: "PRJEB1"}, errors.New("down"), &errb); code != verifier.ExitFatal || !strings.Contains(errb.String(), "nothing was downloaded") {
+		t.Errorf("source down: exit %d, %q", code, errb.String())
+	}
+}
+
+func TestGetHelpAndBadFlagsRequestNothing(t *testing.T) {
+	server, net := enaStudy(t)
+	if code, _, errs := get(t, net, "--help"); code != verifier.ExitOK || !strings.Contains(errs, "--permissive") {
+		t.Errorf("--help: exit %d, %q", code, errs)
+	}
+	if code, _, errs := get(t, net, "--color", "sometimes", "PRJEB0001"); code != verifier.ExitUsage || errs == "" {
+		t.Errorf("--color sometimes: exit %d, %q", code, errs)
+	}
+	if n := len(server.Requests()); n != 0 {
+		t.Fatalf("%d requests before any accession was accepted", n)
+	}
+}
+
+func TestGetIntoADirectoryThatCannotExistDownloadsNothing(t *testing.T) {
+	server, net := enaStudy(t)
+	blocker := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := get(t, net, "--dir", filepath.Join(blocker, "study"), "PRJEB0001")
+	if code != verifier.ExitFatal || !strings.Contains(errs, "nothing was downloaded") {
+		t.Fatalf("exit %d, %q", code, errs)
+	}
+	for _, r := range server.Requests() {
+		if strings.Contains(r, ".fastq.gz") {
+			t.Fatalf("a file was requested: %s", r)
+		}
+	}
+}
+
+func TestGetDebugLogsEachDownloadAndNoBody(t *testing.T) {
+	_, net := enaStudy(t)
+	code, _, errs := get(t, net, "--debug", "--dir", t.TempDir(), "PRJEB0001")
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d, %q", code, errs)
+	}
+	if !strings.Contains(errs, "SRR0000002.fastq.gz") || strings.Contains(errs, "@SRR0000002") {
+		t.Fatalf("debug log: %q", errs)
+	}
+}

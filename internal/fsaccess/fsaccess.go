@@ -33,6 +33,18 @@ func Resolve(name func(FSAccess) string, rel string) string {
 	return filepath.Join(filepath.Dir(Reveal(name)), rel)
 }
 
+// Within returns the file base placed inside the directory dir, ready for
+// secret.NewName.
+func Within(dir func(FSAccess) string, base string) string {
+	return filepath.Join(Reveal(dir), base)
+}
+
+// Absolute returns name as an absolute path, ready for secret.NewName.
+func Absolute(name func(FSAccess) string) (string, error) {
+	abs, err := filepath.Abs(Reveal(name))
+	return abs, sanitize(err)
+}
+
 // SamePath reports whether two names are the same path once cleaned. It
 // says nothing about the content: two paths to one file can differ.
 func SamePath(a, b func(FSAccess) string) bool {
@@ -47,6 +59,11 @@ func Open(name func(FSAccess) string) (*os.File, error) {
 func Stat(name func(FSAccess) string) (os.FileInfo, error) {
 	info, err := os.Stat(Reveal(name))
 	return info, sanitize(err)
+}
+
+// MkdirAll creates the directory name and its parents, as mkdir -p does.
+func MkdirAll(name func(FSAccess) string) error {
+	return sanitize(os.MkdirAll(Reveal(name), 0o755))
 }
 
 func Create(name func(FSAccess) string, suffix string) (*os.File, error) {

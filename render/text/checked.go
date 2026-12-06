@@ -109,7 +109,11 @@ func (v *view) checkedLines() []checkedLine {
 		lines = append(lines, line(ok, n, "file", "files", whenAll, otherwise))
 	}
 	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder); n > 0 {
-		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in read count, read names and read order", "the mates agree in read count, read names and read order"))
+		agree := "read count, read names and read order"
+		if v.filesWithoutReadOrder() > 0 {
+			agree = "read count and read names"
+		}
+		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in "+agree, "the mates agree in "+agree))
 	}
 	if v.report.Source != nil {
 		label := v.sourceLabel()
@@ -149,6 +153,9 @@ func (v *view) notCheckedLines() []string {
 			}
 		}
 	}
+	if n := v.filesWithoutReadOrder(); n > 0 {
+		lines = append(lines, fmt.Sprintf("the order of the reads in %s: not compared, the facts come from an extractor older than fastq-5", format.Plural(n, "mate", "mates")))
+	}
 	if extracted > 0 {
 		lines = append(lines, fmt.Sprintf("MD5 and size of %s: not the published .gz, so they cannot match its MD5", format.Plural(extracted, "extracted file", "extracted files")))
 	}
@@ -172,6 +179,19 @@ func (v *view) notCheckedLines() []string {
 		}
 	}
 	return lines
+}
+
+func (v *view) filesWithoutReadOrder() int {
+	n := 0
+	for _, f := range v.report.Files {
+		for _, a := range f.Assertions {
+			if a.ID == diagnoses.PairOrder && a.Skipped && a.SkippedBy == verifier.NoReadOrder {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 func (v *view) sourceHint() string {

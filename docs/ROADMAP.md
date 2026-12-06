@@ -102,14 +102,14 @@ The acquisition core, now with persistence.
 Scope:
 
 - Before the code: TLA+ model of resume, rename and the state machine, verified by model checking (`RELIABILITY.md` M20; done, `spec/`, checked in CI per `TESTING.md` §6.2).
-- `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files.
+- `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files (done in 3.5: the `acquire` package, fail closed with `--permissive`, the attempt budget reset by progress, an abandoned file revived by a new run, a `done` file read again, the free-space guard of M10).
 - Verification overlapped with the download; adaptive concurrency per domain (SPEC §12).
 - Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL.
 - SQLite `model/` and `store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table.
 - Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run.
 - `source/gencode/` with `Fetch` and `Resolve`, pure.
 - `transport/` with `Range`, `If-Range`, retry and rate limit.
-- `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.5).
+- `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7).
 - Resume with reconciliation against the disk using the Bao outboard.
 - `cmd/colligo` with `fetch`, `verify` and `status`.
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").

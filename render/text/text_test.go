@@ -316,3 +316,25 @@ func TestAnAccessionTypedAsIsIsNotExplained(t *testing.T) {
 		t.Errorf("an accession typed as is was explained:\n%s", out)
 	}
 }
+
+func TestMatesWithoutReadOrderAreAGapAndNotAClaim(t *testing.T) {
+	report := checked(t, map[string][]byte{"a.fastq": fastq(3)})
+	mate := func(name string) *verifier.FileReport {
+		return &verifier.FileReport{Name: secret.NewName("/x/" + name), Status: verifier.StatusVerified, Content: "fastq", Assertions: []model.Assertion{
+			{ID: diagnoses.PairCount, Passed: true, Severity: model.Blocking},
+			{ID: diagnoses.PairIDs, Passed: true, Severity: model.Blocking},
+			{ID: diagnoses.PairOrder, Skipped: true, SkippedBy: verifier.NoReadOrder, Severity: model.Blocking},
+		}}
+	}
+	report.Files = []*verifier.FileReport{mate("s_1.fastq"), mate("s_2.fastq")}
+	out := render(t, report, options(0))
+	if !strings.Contains(out, "the order of the reads in 2 mates: not compared") {
+		t.Fatalf("the gap is not reported:\n%s", out)
+	}
+	if strings.Contains(out, "read names and read order") || !strings.Contains(out, "agree in read count and read names") {
+		t.Fatalf("the report claims an order that was never compared:\n%s", out)
+	}
+	if !strings.Contains(strings.SplitN(out, "\n", 2)[0], "with gaps") {
+		t.Fatalf("verdict %q", strings.SplitN(out, "\n", 2)[0])
+	}
+}
