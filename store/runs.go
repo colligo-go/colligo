@@ -56,35 +56,58 @@ func endRun(ctx context.Context, tx *sql.Tx, id int64, code int, at string) erro
 	return nil
 }
 
-// Run is one execution of Colligo with its row in tool_runs.
+// Run is one execution of Colligo with its row in tool_runs and the writer
+// goroutine that carries every write of the execution (SPEC §8).
 type Run struct {
 	s  *Store
 	id int64
+	w  *writer
 }
 
-// BeginRun writes the tool_runs row of this execution.
+// BeginRun writes the tool_runs row of this execution and starts its writer.
 func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 	id, err := s.insertRun(ctx, meta)
 	if err != nil {
 		return nil, err
 	}
-	return &Run{s: s, id: id}, nil
+	w, err := newWriter(ctx, s, id)
+	if err != nil {
+		return nil, err
+	}
+	s.active = w
+	return &Run{s: s, id: id, w: w}, nil
 }
 
 func (r *Run) ID() int64 { return r.id }
 
-// End writes ended_at and exit_code.
+func (r *Run) write(ctx context.Context, u urgency, op operation) error {
+	return r.w.send(ctx, u, op)
+}
+
+// End shuts the run down in the order of SPEC §8: it stops accepting
+// events, drains the ones already sent and commits them, then writes
+// ended_at and exit_code in a durable commit. Cancel the work first: an
+// event sent after End is ErrClosed.
 func (r *Run) End(code int) error {
+	drained := r.w.close()
+	if errors.Is(drained, ErrClosed) {
+		return ErrClosed
+	}
 	ctx := context.Background()
-	tx, err := r.s.db.BeginTx(ctx, nil)
+	r.s.active = nil
+	defer r.w.conn.Close()
+	tx, err := r.w.conn.BeginTx(ctx, nil)
 	if err != nil {
-		return &WriteError{Err: err}
+		return errors.Join(drained, &WriteError{Err: err})
 	}
 	if err := endRun(ctx, tx, r.id, code, r.s.timestamp()); err != nil {
-		return errors.Join(&WriteError{Err: err}, tx.Rollback())
+		return errors.Join(drained, &WriteError{Err: err}, tx.Rollback())
 	}
 	if err := tx.Commit(); err != nil {
-		return &WriteError{Err: err}
+		return errors.Join(drained, &WriteError{Err: err})
 	}
-	return nil
+	if err := r.s.makeDurable(ctx, r.w.conn); err != nil {
+		return errors.Join(drained, &WriteError{Err: err})
+	}
+	return drained
 }

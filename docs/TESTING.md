@@ -262,6 +262,8 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `store/schema_test.go` runs the SQL blocks of SPEC §3 in an empty database and compares every table and index with the migration. `store/open_test.go` covers the read-back of the PRAGMAs on each new connection (an in-memory database asked for `WAL` is `pragma_ineffective`), the journal mode for a local, a network and an unknown filesystem, the override, and the row of `tool_runs`. `store/interrupted_test.go` covers RELIABILITY M7.
 
+`store/writer_test.go` runs under `-race`: 250 concurrent events commit in batches of at most 100, a batch with no time to wait holds one event, a durable or a `fatal` event closes the batch it joins, every event carries the `run_id`, a write error reaches the sender and every later sender and still lets `End` write the exit code, and `End` commits every event it accepted before writing the end, while the ones sent after it get `ErrClosed`. A durable commit is checked against a stand-in for a power loss (the database file copied without its WAL holds it, and holds no lazy commit made after it), against a directory sync in `DELETE` mode, and against a checkpoint that a reader blocks (`TestADurableCommitFailsWhenTheCheckpointIsBlocked` waits for the 5 s busy timeout). `BenchmarkCommit` measures a lazy and a durable commit in both journal modes.
+
 ## 7. Mutants: benchmark of silent failures
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.

@@ -343,6 +343,11 @@ Inside these premises the diary never claims what the disk does not hold, so the
 
 The `downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsaccess.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
 
+**What each premise became in `fetch` (`store/`).**
+
+- **Atomic diary commit.** Each commit of the journal is an event of the writer goroutine and lands in one SQLite transaction; the worker gets the acknowledgement only after the transaction committed, so an acknowledged commit survives a killed process. Several commits of one batch share a transaction, which is still all or nothing.
+- **Durable commits where the order asks for them.** A `Durable` commit (rules 6 and 8) closes its batch and, after the transaction, is made durable without touching the PRAGMAs of `CONTRACT.md` §2: in `WAL`, `PRAGMA wal_checkpoint(FULL)` on the writer's connection, accepted only when it was not blocked and moved every frame; in `DELETE`, an `fsync` of the directory of the database, which is what `synchronous=EXTRA` would add. Anything else is a `store.WriteError` and ends the run. Measured cost per durable commit on btrfs: 33–35 ms in `WAL`, 43–45 ms in `DELETE` (SPEC §8). `TestADurableCommitIsInTheDatabaseFileAndALazyOneMayNotBe` stands for a power loss by copying the database file without its WAL; `TestADurableCommitSyncsTheDirectoryInDeleteMode` and `TestADurableCommitFailsWhenTheCheckpointIsBlocked` cover the other two paths.
+
 ---
 
 ## 3. Visible custody

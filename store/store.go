@@ -29,6 +29,7 @@ type Store struct {
 	now         func() time.Time
 	syncDir     func() error
 	interrupted *Interruption
+	active      *writer
 }
 
 type options struct {
@@ -163,7 +164,19 @@ func (s *Store) prepare(ctx context.Context, o options) error {
 	return s.findInterruption(ctx)
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+// Close closes the database. A run that was never ended is drained and
+// left without ended_at, as a killed process leaves it, so the next opening
+// reports it (RELIABILITY.md M7).
+func (s *Store) Close() error {
+	var errs []error
+	if s.active != nil {
+		if err := s.active.close(); err != nil && !errors.Is(err, ErrClosed) {
+			errs = append(errs, err)
+		}
+		errs = append(errs, s.active.conn.Close())
+	}
+	return errors.Join(append(errs, s.db.Close())...)
+}
 
 func (s *Store) JournalMode() JournalMode { return s.mode }
 
