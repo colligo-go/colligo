@@ -104,7 +104,7 @@ Scope:
 - Before the code: TLA+ model of resume, rename and the state machine, verified by model checking (`RELIABILITY.md` M20; done, `spec/`, checked in CI per `TESTING.md` §6.2).
 - `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files (done in 3.5: the `acquire` package, fail closed with `--permissive`, the attempt budget reset by progress, an abandoned file revived by a new run, a `done` file read again, the free-space guard of M10).
 - Verification overlapped with the download; adaptive concurrency per domain (SPEC §12).
-- Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL.
+- Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL (done in 3.6: `store.Open`, with the contract tables checked against a `tool_runs` that Scribo created).
 - SQLite `model/` and `store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table.
 - Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run.
 - `source/gencode/` with `Fetch` and `Resolve`, pure.

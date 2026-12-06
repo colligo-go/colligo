@@ -256,6 +256,12 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 ---
 
+## 6.6 The study database
+
+`store/contract_test.go` tests `CONTRACT.md` across the two implementations in both directions with Scribo's own code, never with a DDL copied by hand. `store/testdata/contract/scribo_tool_runs.sql` is a `tool_runs` that Scribo created, with one row Scribo wrote, dumped as SQL (`*.db` is not versioned); its `README.md` says how to regenerate it from a Scribo checkout. Colligo opens it, keeps Scribo's row and adds its own. Seven variants of the same dump, each with one change (a column missing or extra, a type, a `NOT NULL`, a default, a foreign key, `STRICT`), are refused with `contract_mismatch`, and the refused database is left without a new row or table; so are a `result_inputs` without its foreign key and an `input_signals` that is not `STRICT`. A test reads the `tool_runs` block of `docs/CONTRACT.md` and compares it with `store.ToolRunsDDL` byte for byte.
+
+`store/schema_test.go` runs the SQL blocks of SPEC §3 in an empty database and compares every table and index with the migration. `store/open_test.go` covers the read-back of the PRAGMAs on each new connection (an in-memory database asked for `WAL` is `pragma_ineffective`), the journal mode for a local, a network and an unknown filesystem, the override, and the row of `tool_runs`. `store/interrupted_test.go` covers RELIABILITY M7.
+
 ## 7. Mutants: benchmark of silent failures
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.

@@ -54,7 +54,7 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in session 3.7), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in session 3.7), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
@@ -83,11 +83,22 @@ file:study.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchron
 
 The read-back runs in the new-connection hook, not once at opening. A divergence between the requested value and the value read → `fatal` error. Tables use `STRICT` (SQLite 3.37+). `mmap_size` and `cache_size` are tunable.
 
+What `store.Open` does (session 3.6):
+
+- **Journal mode.** `statfs` on the directory of the database (`syscall.Statfs` on Linux, the magic numbers of the list above). Local → `WAL`. Network → `DELETE` and a warning that the CLI prints on stderr. A system where `statfs` cannot tell (any system but Linux today) is handled as a network filesystem, `DELETE` with a warning: `DELETE` is safe everywhere, `WAL` is not. `--journal-mode delete` (`store.WithJournalMode`) overrides a local `WAL`; `--journal-mode wal` on a network filesystem, or one that cannot be told, is refused before the database is opened. The override is part of the effective configuration, so it reaches `tool_runs` through `config_hash`, and the flag through `argv_shape`.
+- **Connections.** Each `Store` builds its own `modernc.org/sqlite` `Driver` with the read-back registered as its connection hook (`Driver.RegisterConnectionHook`) and opens the pool through a `driver.Connector` of its own (`sql.OpenDB`), so no `init()` and no process-wide hook is needed. The hook reads back every `_pragma` of the DSN (`foreign_keys`, `journal_mode`, `synchronous`, `busy_timeout`) and returns `store.PragmaError`, code `pragma_ineffective`, `fatal`, on a divergence; the connection is then refused. `_txlock=immediate` is a setting of the driver, not a PRAGMA, so it has nothing to read back.
+- **Contract tables.** Before anything is written, the shape of `tool_runs`, and of `result_inputs` and `input_signals` when Scribo has created them, is compared with the DDL of `CONTRACT.md` §3 the way Scribo compares it: `pragma_table_info` (position, name, type, `NOT NULL`, default, primary key), `pragma_foreign_key_list` and the `strict` column of `pragma_table_list`, against the same DDL executed in an in-memory database. A difference is `store.ContractError`, code `contract_mismatch`, `fatal`, and the database is left untouched. Then `tool_runs` is created with the contract's DDL when it is missing, and the migrations of §3 run. Colligo never creates `result_inputs` or `input_signals`.
+
 ---
 
 ## 3. SQLite schema
 
 ```sql
+CREATE TABLE schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE study_meta (
     key        TEXT PRIMARY KEY,
     value      BLOB NOT NULL,
@@ -300,7 +311,9 @@ CREATE TABLE tabular_samples (
 
 Schemas of `atacseq_samples`, `methylation_samples` and `wgs_samples` to be defined when each profile is implemented.
 
-`study_meta` holds: `schema_version`, `study_id`, `classification`, `salt`, `canary_hash`, `created_at`. The `salt` never leaves here.
+The schema is one embedded migration (`store/migrations/0001_schema.sql`), applied in a transaction together with its row in `schema_migrations` (CONVENTIONS, "A migration runs in a transaction"); a database whose `schema_migrations` holds a version newer than the tool knows is refused (`store.SchemaError`). `tool_runs` is not part of the migration: it is a contract table, created before it with the DDL of `CONTRACT.md` §3 (`store.ToolRunsDDL`), which a test compares with the document. A test runs the two SQL blocks of this section in an empty database and compares every table (columns, types, `NOT NULL`, defaults, keys, foreign keys, `STRICT`) and every index with the ones the migration creates. Session 3.6 fills `sources`, `experiments`, `samples`, `files`, `file_groups`, `file_events`, `facts`, `raw_responses` and `reference_assets`; the other tables exist and stay empty.
+
+`study_meta` holds: `study_id`, `classification`, `created_at`, written when the database is created; `salt` and `canary_hash` arrive with restricted mode and the canary (Slice 6). The schema version is in `schema_migrations`. The `salt` never leaves here. The classification never changes: opening a study with another classification is a `store.SchemaError`, and until restricted mode exists only `public` studies open.
 
 `argv_shape` holds the shape of the command with values removed (`fetch --config <path> --workers <int>`), never the values.
 

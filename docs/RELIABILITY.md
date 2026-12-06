@@ -161,6 +161,8 @@ Ctrl+C, three days pass, you come back and forgot that partial state was left.
 
 **Defence.** `tool_runs` records start, end and exit code. A run without an end record is an interrupted one. On opening the database, **without being asked**, Colligo reports: when it was, how many files were left outside `done`, and the exact command to resume.
 
+**What the store does (session 3.6).** `store.Open` reads the last row of `tool_runs` that Colligo wrote for a `fetch` or a `verify` (the command is in `step`). When it has no `ended_at`, because the process was killed, or ended with exit 4, because it was interrupted, and some file of the study is outside `done`, `Store.Interrupted` returns when that run started, whether it was killed or interrupted, how many files are outside `done` and the experiments they belong to. A `status` run in between does not hide it; the next `fetch` or `verify` that ends does. Tests: `TestAKilledFetchIsReportedOnTheNextOpening`, `TestAnInterruptedFetchIsReportedUntilAFetchEnds`, `TestNothingIsReportedWhenEveryFileIsDone`.
+
 ### M8 — Config changed between runs
 
 Half the collection acquired with one set of parameters, half with another. Silent and insidious.

@@ -1,0 +1,81 @@
+package store
+
+import (
+	"fmt"
+
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
+)
+
+// ContractError is a table of CONTRACT.md whose effective shape differs from
+// the contract: contract_mismatch. Nothing was written.
+type ContractError struct {
+	Table      string
+	Difference string
+}
+
+func (e *ContractError) Error() string {
+	return fmt.Sprintf("contract_mismatch: %s differs from CONTRACT.md: %s; the database was created by an incompatible tool or version, and nothing was written", e.Table, e.Difference)
+}
+
+func (*ContractError) Code() string { return "contract_mismatch" }
+
+func (*ContractError) Severity() model.Severity { return model.Fatal }
+
+// PragmaError is a PRAGMA of CONTRACT.md §2 that a new connection reports
+// with another value than the one the DSN asked for: pragma_ineffective.
+type PragmaError struct {
+	Pragma string
+	Want   string
+	Got    string
+}
+
+func (e *PragmaError) Error() string {
+	return fmt.Sprintf("pragma_ineffective: PRAGMA %s is %s on a new connection, expected %s", e.Pragma, e.Got, e.Want)
+}
+
+func (*PragmaError) Code() string { return "pragma_ineffective" }
+
+func (*PragmaError) Severity() model.Severity { return model.Fatal }
+
+// OpenError is a database that cannot be opened or created.
+type OpenError struct {
+	Name   secret.Name
+	Reason string
+	Err    error
+}
+
+func (e *OpenError) Error() string {
+	msg := fmt.Sprintf("database %s: %s", e.Name, e.Reason)
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
+	}
+	return msg
+}
+
+func (e *OpenError) Unwrap() error { return e.Err }
+
+func (*OpenError) Severity() model.Severity { return model.Fatal }
+
+// SchemaError is a database whose schema this version cannot use: a
+// migration newer than the ones it knows, or a study classification other
+// than the one the configuration declares.
+type SchemaError struct {
+	Reason string
+}
+
+func (e *SchemaError) Error() string { return "study database: " + e.Reason }
+
+func (*SchemaError) Severity() model.Severity { return model.Fatal }
+
+// WriteError is a write the writer goroutine could not commit. It ends the
+// run: every event after it gets the same error (SPEC §8).
+type WriteError struct {
+	Err error
+}
+
+func (e *WriteError) Error() string { return "study database: a write failed: " + e.Err.Error() }
+
+func (e *WriteError) Unwrap() error { return e.Err }
+
+func (*WriteError) Severity() model.Severity { return model.Fatal }

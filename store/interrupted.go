@@ -1,0 +1,68 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// Interruption is the last fetch or verify of the study when it never wrote
+// its end (the process was killed) or ended interrupted (exit 4), with files
+// still outside done: RELIABILITY.md M7. Experiments are the ones whose
+// files are not all done, for the command that resumes them.
+type Interruption struct {
+	RunID       int64
+	Step        string
+	StartedAt   string
+	Cancelled   bool
+	NotDone     int
+	Experiments []string
+}
+
+// Interrupted is what opening found about an earlier run, nil when the last
+// fetch or verify ended, or when every file is done.
+func (s *Store) Interrupted() *Interruption { return s.interrupted }
+
+func (s *Store) findInterruption(ctx context.Context) error {
+	var (
+		in    Interruption
+		step  sql.NullString
+		ended sql.NullString
+		code  sql.NullInt64
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT id, step, started_at, ended_at, exit_code FROM tool_runs
+		WHERE tool = 'colligo' AND step IN ('fetch', 'verify') ORDER BY id DESC LIMIT 1`).Scan(&in.RunID, &step, &in.StartedAt, &ended, &code)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return &OpenError{Name: s.name, Reason: "cannot read the earlier runs", Err: err}
+	}
+	in.Step = step.String
+	in.Cancelled = ended.Valid && code.Valid && code.Int64 == 4
+	if ended.Valid && !in.Cancelled {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT s.experiment_id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id
+		WHERE f.status <> 'done' GROUP BY s.experiment_id ORDER BY s.experiment_id`)
+	if err != nil {
+		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var experiment string
+		var n int
+		if err := rows.Scan(&experiment, &n); err != nil {
+			return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
+		}
+		in.Experiments = append(in.Experiments, experiment)
+		in.NotDone += n
+	}
+	if err := rows.Err(); err != nil {
+		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
+	}
+	if in.NotDone > 0 {
+		s.interrupted = &in
+	}
+	return nil
+}
