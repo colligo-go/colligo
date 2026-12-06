@@ -15,6 +15,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - `transport` carries data: a `ByteRange` sends `Range`, `If-Range` and `Accept-Encoding: identity` and streams the body with no size limit, the timeout applies to each read rather than the whole transfer, and the answers follow SPEC §5: a `200` from byte 0 is the whole file, a `200` to a resume is `RangeUnsupportedError`, and a `412` or a changed validator is `SupersededError`. `Response` gains `Start`, `Total` and `Validator` (the strong `ETag`, else `Last-Modified`). `WithObserver` receives each 429, 503, timeout and reset, and `Client.Domain` names the per-domain bucket of an endpoint.
 
+- `internal/fsaccess.FS`, the seam of every write of a download: `OS` (whose `Rename` never replaces a file, through `renameat2` with `RENAME_NOREPLACE` on Linux), `Mem` (a simulated disk that keeps, on `PowerLoss`, only what `Sync` and `SyncDir` made durable) and `Faulty` (numbers each operation and injects `ENOSPC`, `EIO`, a short write or a halt). `secret.Name.WithSuffix` names the `.part` and the state file next to a file without losing its classification.
+
 ### Changed
 
 - The `--debug` lines of `transport` say `http request` and `http response` instead of "metadata request", since the client now also carries data, and the request line gains `range`. `RangeNotImplementedError` is gone.

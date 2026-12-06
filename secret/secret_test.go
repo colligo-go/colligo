@@ -119,3 +119,15 @@ func TestEndpointRevealKeepsTheQueryThatStringDrops(t *testing.T) {
 		t.Fatal("zero Endpoint must reveal an empty string")
 	}
 }
+
+func TestWithSuffixKeepsTheClassification(t *testing.T) {
+	public := NewName("data/reads.fastq.gz").WithSuffix(".part")
+	if public.String() != "data/reads.fastq.gz.part" || fsaccess.Reveal(public.Raw) != "data/reads.fastq.gz.part" {
+		t.Fatalf("public %q", public)
+	}
+	restricted := RestrictedNameForTest("data/"+canary+".fastq.gz", "file-7").WithSuffix(".part")
+	assertNeverLeaks(t, "restricted with suffix", restricted)
+	if restricted.String() != "file-7.part" || fsaccess.Reveal(restricted.Raw) != "data/"+canary+".fastq.gz.part" {
+		t.Fatalf("restricted %q", restricted)
+	}
+}

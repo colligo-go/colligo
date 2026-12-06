@@ -1,0 +1,134 @@
+package fsaccess
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Path is how a secret.Name hands its real value to this package: pass
+// name.Raw, never the string.
+type Path = func(FSAccess) string
+
+// File is an open file of an FS. Every offset is explicit, so the writers
+// of several connections never share a cursor.
+type File interface {
+	io.ReaderAt
+	io.WriterAt
+	Sync() error
+	Truncate(size int64) error
+	Size() (int64, error)
+	Close() error
+}
+
+// FS is the seam of every write the downloader and its journal make: the
+// real disk in production, a simulated one or a faulty one in tests.
+type FS interface {
+	Open(p Path) (File, error)
+	// OpenWrite opens for reading and writing, creating the file when it is
+	// missing and never truncating it.
+	OpenWrite(p Path) (File, error)
+	Exists(p Path) (bool, error)
+	// Rename never replaces: when the target exists it fails with an error
+	// that matches fs.ErrExist, and both names keep their files.
+	Rename(from, to Path) error
+	// Replace renames over the target, as rename(2) does.
+	Replace(from, to Path) error
+	// SyncDir makes durable the directory that holds p: the names created,
+	// renamed and removed in it.
+	SyncDir(p Path) error
+	Remove(p Path) error
+}
+
+// OS is the real disk.
+type OS struct{}
+
+var _ FS = OS{}
+
+type osFile struct{ f *os.File }
+
+func (o osFile) ReadAt(p []byte, off int64) (int, error) {
+	n, err := o.f.ReadAt(p, off)
+	if err == io.EOF {
+		return n, err
+	}
+	return n, sanitize(err)
+}
+
+func (o osFile) WriteAt(p []byte, off int64) (int, error) {
+	n, err := o.f.WriteAt(p, off)
+	return n, sanitize(err)
+}
+
+func (o osFile) Sync() error               { return sanitize(o.f.Sync()) }
+func (o osFile) Truncate(size int64) error { return sanitize(o.f.Truncate(size)) }
+func (o osFile) Close() error              { return sanitize(o.f.Close()) }
+
+func (o osFile) Size() (int64, error) {
+	info, err := o.f.Stat()
+	if err != nil {
+		return 0, sanitize(err)
+	}
+	return info.Size(), nil
+}
+
+func (OS) Open(p Path) (File, error) {
+	f, err := os.Open(Reveal(p))
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	return osFile{f}, nil
+}
+
+func (OS) OpenWrite(p Path) (File, error) {
+	f, err := os.OpenFile(Reveal(p), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	return osFile{f}, nil
+}
+
+func (OS) Exists(p Path) (bool, error) {
+	_, err := os.Lstat(Reveal(p))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, sanitize(err)
+	}
+}
+
+func (OS) Rename(from, to Path) error {
+	return sanitize(renameNoReplace(Reveal(from), Reveal(to)))
+}
+
+func (OS) Replace(from, to Path) error {
+	return sanitize(os.Rename(Reveal(from), Reveal(to)))
+}
+
+func (OS) SyncDir(p Path) error {
+	dir, err := os.Open(filepath.Dir(Reveal(p)))
+	if err != nil {
+		return sanitize(err)
+	}
+	syncErr := dir.Sync()
+	closeErr := dir.Close()
+	return sanitize(errors.Join(syncErr, closeErr))
+}
+
+func (OS) Remove(p Path) error {
+	return sanitize(os.Remove(Reveal(p)))
+}
+
+func renameIfAbsent(from, to string) error {
+	if _, err := os.Lstat(to); err == nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Rename(from, to)
+}

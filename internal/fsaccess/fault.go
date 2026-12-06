@@ -1,0 +1,180 @@
+package fsaccess
+
+import (
+	"errors"
+	"path/filepath"
+	"sync"
+)
+
+type OpKind string
+
+const (
+	OpOpenWrite OpKind = "open-write"
+	OpWrite     OpKind = "write"
+	OpSync      OpKind = "sync"
+	OpTruncate  OpKind = "truncate"
+	OpRename    OpKind = "rename"
+	OpReplace   OpKind = "replace"
+	OpSyncDir   OpKind = "sync-dir"
+	OpRemove    OpKind = "remove"
+	OpRead      OpKind = "read"
+)
+
+// Op is one operation a Faulty filesystem is about to perform. Seq numbers
+// the operations that change the disk, from 1; a read has Seq 0. Base is the
+// last element of the path the operation touches.
+type Op struct {
+	Seq    int
+	Kind   OpKind
+	Base   string
+	Offset int64
+	Len    int
+}
+
+// ErrShortWrite, returned by a rule for a write, makes the write store half
+// of its bytes and report that count with no error, as a filesystem that
+// breaks the io.WriterAt contract would.
+var ErrShortWrite = errors.New("fault: short write without an error")
+
+// ErrHalted, returned by a rule, stands for a process that is gone: the
+// operation does nothing at all, a write included.
+var ErrHalted = errors.New("fault: the process is gone")
+
+// Faulty wraps an FS for tests. Before each operation it asks the rule, and
+// an error from the rule is what the operation returns: a write stores the
+// first half of its bytes first, as a disk that fills up mid-write does;
+// every other operation does nothing. It records every operation it saw.
+type Faulty struct {
+	inner FS
+	rule  func(Op) error
+	mu    sync.Mutex
+	seq   int
+	ops   []Op
+}
+
+var _ FS = (*Faulty)(nil)
+
+func NewFaulty(inner FS, rule func(Op) error) *Faulty {
+	if rule == nil {
+		rule = func(Op) error { return nil }
+	}
+	return &Faulty{inner: inner, rule: rule}
+}
+
+// Ops returns the operations seen so far, in order.
+func (f *Faulty) Ops() []Op {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Op(nil), f.ops...)
+}
+
+func (f *Faulty) check(kind OpKind, base string, offset int64, n int) error {
+	f.mu.Lock()
+	op := Op{Kind: kind, Base: base, Offset: offset, Len: n}
+	if kind != OpRead {
+		f.seq++
+		op.Seq = f.seq
+	}
+	f.ops = append(f.ops, op)
+	f.mu.Unlock()
+	return f.rule(op)
+}
+
+func baseOf(p Path) string { return filepath.Base(Reveal(p)) }
+
+func (f *Faulty) Open(p Path) (File, error) {
+	file, err := f.inner.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
+}
+
+func (f *Faulty) OpenWrite(p Path) (File, error) {
+	if err := f.check(OpOpenWrite, baseOf(p), 0, 0); err != nil {
+		return nil, err
+	}
+	file, err := f.inner.OpenWrite(p)
+	if err != nil {
+		return nil, err
+	}
+	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
+}
+
+func (f *Faulty) Exists(p Path) (bool, error) { return f.inner.Exists(p) }
+
+func (f *Faulty) Rename(from, to Path) error {
+	if err := f.check(OpRename, baseOf(to), 0, 0); err != nil {
+		return err
+	}
+	return f.inner.Rename(from, to)
+}
+
+func (f *Faulty) Replace(from, to Path) error {
+	if err := f.check(OpReplace, baseOf(to), 0, 0); err != nil {
+		return err
+	}
+	return f.inner.Replace(from, to)
+}
+
+func (f *Faulty) SyncDir(p Path) error {
+	if err := f.check(OpSyncDir, baseOf(p), 0, 0); err != nil {
+		return err
+	}
+	return f.inner.SyncDir(p)
+}
+
+func (f *Faulty) Remove(p Path) error {
+	if err := f.check(OpRemove, baseOf(p), 0, 0); err != nil {
+		return err
+	}
+	return f.inner.Remove(p)
+}
+
+type faultyFile struct {
+	fs    *Faulty
+	inner File
+	base  string
+}
+
+func (f *faultyFile) ReadAt(p []byte, off int64) (int, error) {
+	if err := f.fs.check(OpRead, f.base, off, len(p)); err != nil {
+		return 0, err
+	}
+	return f.inner.ReadAt(p, off)
+}
+
+func (f *faultyFile) WriteAt(p []byte, off int64) (int, error) {
+	err := f.fs.check(OpWrite, f.base, off, len(p))
+	if err == nil {
+		return f.inner.WriteAt(p, off)
+	}
+	if errors.Is(err, ErrHalted) {
+		return 0, err
+	}
+	n, werr := f.inner.WriteAt(p[:len(p)/2], off)
+	if werr != nil {
+		return n, werr
+	}
+	if errors.Is(err, ErrShortWrite) {
+		return n, nil
+	}
+	return n, err
+}
+
+func (f *faultyFile) Sync() error {
+	if err := f.fs.check(OpSync, f.base, 0, 0); err != nil {
+		return err
+	}
+	return f.inner.Sync()
+}
+
+func (f *faultyFile) Truncate(size int64) error {
+	if err := f.fs.check(OpTruncate, f.base, size, 0); err != nil {
+		return err
+	}
+	return f.inner.Truncate(size)
+}
+
+func (f *faultyFile) Size() (int64, error) { return f.inner.Size() }
+func (f *faultyFile) Close() error         { return f.inner.Close() }

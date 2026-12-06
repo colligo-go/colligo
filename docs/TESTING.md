@@ -178,6 +178,8 @@ FS wrapper injecting:
 
 This is where "partial data has value" is proven or revealed to be a slogan. The critical case: `ENOSPC` must write the safe offset before propagating.
 
+Every write of the downloader and of the state file of `get` goes through `fsaccess.FS`, whose methods take a `secret.Name`'s `Raw`, never a string. Three implementations: `fsaccess.OS`, the real disk, whose `Rename` never replaces a file (`renameat2` with `RENAME_NOREPLACE` on Linux, a check before the rename where the filesystem refuses the flag); `fsaccess.Mem`, a simulated disk with the two levels of the model, where a write reaches the durable level only through `Sync` of its file and a name only through `SyncDir` of its directory, and `PowerLoss` keeps only the durable level; and `fsaccess.Faulty`, which wraps either, numbers every operation that changes the disk, and asks a rule before each one. An error from the rule is what the operation returns: a write first stores half its bytes, as a disk that fills up mid-write does (`ENOSPC`, `EIO`); `ErrShortWrite` stores half and reports no error, as a filesystem that breaks the `io.WriterAt` contract would; `ErrHalted` does nothing at all, the process being gone. mtime and inode changes are not injected through it: the light door's read is checked for them with a real file (RELIABILITY M2).
+
 Environment: clock going backwards, loose permission on the database, a PRAGMA that does not take effect, `.part` and final on different filesystems.
 
 ---
