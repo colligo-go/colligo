@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 type FSAccess struct{}
@@ -43,6 +44,19 @@ func Within(dir func(FSAccess) string, base string) string {
 func Absolute(name func(FSAccess) string) (string, error) {
 	abs, err := filepath.Abs(Reveal(name))
 	return abs, sanitize(err)
+}
+
+// Rel returns target relative to the directory dir, ready to be stored; a
+// target outside dir is an error.
+func Rel(dir, target func(FSAccess) string) (string, error) {
+	rel, err := filepath.Rel(Reveal(dir), Reveal(target))
+	if err != nil {
+		return "", sanitize(err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("the path is outside the directory")
+	}
+	return filepath.ToSlash(rel), nil
 }
 
 // SamePath reports whether two names are the same path once cleaned. It

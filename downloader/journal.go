@@ -24,8 +24,9 @@ const (
 
 // Journal holds the progress of one file between runs: the diary of
 // spec/resume.tla. A commit is all or nothing: after any crash Load returns
-// the state before the call or the one it was given, never a mix. The state
-// file of get implements it; the store of fetch will.
+// the state before the call or the one it was given, never a mix. A commit
+// refuses a state that fails Validate or does not Succeed the last one. The
+// state file of get implements it, and so does the store of fetch.
 type Journal interface {
 	Load(ctx context.Context) (State, error)
 	Commit(ctx context.Context, s State, d Durability) error
@@ -125,7 +126,11 @@ func claimsEveryGroup(status model.Status) bool {
 	return status == model.StatusVerifying || status == model.StatusValidating || status == model.StatusDone
 }
 
-func (s State) check() error {
+// Validate checks that a state can be the one of a file: its events chain
+// from pending through the table of SPEC §4, its groups match its size, and
+// a status that claims every group has them all verified. A journal refuses
+// to commit, and to load, a state that fails it.
+func (s State) Validate() error {
 	from := model.StatusPending
 	for i, e := range s.Events {
 		if e.From != from || !model.CanTransition(e.From, e.To) {
@@ -151,4 +156,38 @@ func (s State) check() error {
 		}
 	}
 	return nil
+}
+
+// Succeeds reports whether s may follow prev in a journal. Events are only
+// appended: s must hold every event of prev, in order, and may add more. The
+// one exception is a new journal for a file that was done or invalid and
+// whose bytes are gone (Downloader.Get starts it with NewState): its events
+// start again from pending, and the journal keeps the earlier ones.
+func (s State) Succeeds(prev State) error {
+	if len(s.Events) >= len(prev.Events) && sameEvents(s.Events[:len(prev.Events)], prev.Events) {
+		return nil
+	}
+	if restartable(prev.Status()) && (len(s.Events) == 0 || s.Events[0].From == model.StatusPending) {
+		return nil
+	}
+	return fmt.Errorf("the state would rewrite the %d events already committed (last %s)", len(prev.Events), prev.Status())
+}
+
+// Restart reports whether s starts a new journal over prev rather than
+// continuing it.
+func (s State) Restart(prev State) bool {
+	return !(len(s.Events) >= len(prev.Events) && sameEvents(s.Events[:len(prev.Events)], prev.Events))
+}
+
+func restartable(status model.Status) bool {
+	return status == model.StatusDone || status == model.StatusInvalid
+}
+
+func sameEvents(a, b []Event) bool {
+	for i := range b {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

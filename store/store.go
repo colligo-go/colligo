@@ -191,3 +191,6 @@ func (s *Store) Filesystem() Filesystem { return s.filesystem }
 func (s *Store) Warnings() []string { return append([]string(nil), s.warnings...) }
 
 func (s *Store) timestamp() string { return s.now().UTC().Format(timeLayout) }
+
+func (s Store) String() string   { return "study database " + s.name.String() }
+func (s Store) GoString() string { return s.String() }

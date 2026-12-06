@@ -21,6 +21,7 @@ import (
 	jsonout "github.com/colligo-go/colligo/render/json"
 	"github.com/colligo-go/colligo/samplesheet"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -114,11 +115,30 @@ var domainTypes = map[string]reflect.Type{
 	"json.Download":                reflect.TypeOf(jsonout.Download{}),
 	"json.Excluded":                reflect.TypeOf(jsonout.Excluded{}),
 	"json.GetDocument":             reflect.TypeOf(jsonout.GetDocument{}),
+	"store.ContractError":          reflect.TypeOf(store.ContractError{}),
+	"store.Experiment":             reflect.TypeOf(store.Experiment{}),
+	"store.File":                   reflect.TypeOf(store.File{}),
+	"store.FileID":                 reflect.TypeOf(store.FileID("")),
+	"store.Filesystem":             reflect.TypeOf(store.Filesystem{}),
+	"store.Interruption":           reflect.TypeOf(store.Interruption{}),
+	"store.Journal":                reflect.TypeOf(store.Journal{}),
+	"store.JournalMode":            reflect.TypeOf(store.JournalMode("")),
+	"store.OpenError":              reflect.TypeOf(store.OpenError{}),
+	"store.Option":                 reflect.TypeOf(store.Option(nil)),
+	"store.PragmaError":            reflect.TypeOf(store.PragmaError{}),
+	"store.Run":                    reflect.TypeOf(store.Run{}),
+	"store.RunMeta":                reflect.TypeOf(store.RunMeta{}),
+	"store.Sample":                 reflect.TypeOf(store.Sample{}),
+	"store.SampleID":               reflect.TypeOf(store.SampleID("")),
+	"store.SchemaError":            reflect.TypeOf(store.SchemaError{}),
+	"store.Source":                 reflect.TypeOf(store.Source{}),
+	"store.Store":                  reflect.TypeOf(store.Store{}),
+	"store.WriteError":             reflect.TypeOf(store.WriteError{}),
 }
 
 func TestEveryExportedDomainTypeIsCovered(t *testing.T) {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: ".."}
-	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json")
+	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json", "./store")
 	if err != nil {
 		t.Fatal(err)
 	}

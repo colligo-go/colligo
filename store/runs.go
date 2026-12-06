@@ -111,3 +111,6 @@ func (r *Run) End(code int) error {
 	}
 	return drained
 }
+
+func (r Run) String() string   { return fmt.Sprintf("run %d", r.id) }
+func (r Run) GoString() string { return r.String() }
