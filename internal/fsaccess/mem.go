@@ -22,7 +22,10 @@ type Mem struct {
 type memNode struct {
 	cached  []byte
 	durable []byte
+	dirty   int
 }
+
+func (n *memNode) touch(off int) { n.dirty = min(n.dirty, off) }
 
 var _ FS = (*Mem)(nil)
 
@@ -129,10 +132,8 @@ func (m *Mem) PowerLoss() {
 	m.names = map[string]*memNode{}
 	for path, node := range m.durable {
 		node.cached = append([]byte(nil), node.durable...)
+		node.dirty = len(node.cached)
 		m.names[path] = node
-	}
-	for _, node := range m.names {
-		node.durable = append([]byte(nil), node.cached...)
 	}
 }
 
@@ -147,12 +148,24 @@ func (m *Mem) Content(p Path) ([]byte, bool) {
 	return append([]byte(nil), node.cached...), true
 }
 
+// View returns what a reader sees at p now, without a copy. The slice must
+// not be changed, and is valid only until the next write.
+func (m *Mem) View(p Path) ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	node, ok := m.names[filepath.Clean(Reveal(p))]
+	if !ok {
+		return nil, false
+	}
+	return node.cached, true
+}
+
 // Put creates a durable file at p, as if it had been there before the test.
 func (m *Mem) Put(p Path, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	path := filepath.Clean(Reveal(p))
-	node := &memNode{cached: append([]byte(nil), data...), durable: append([]byte(nil), data...)}
+	node := &memNode{cached: append([]byte(nil), data...), durable: append([]byte(nil), data...), dirty: len(data)}
 	m.names[path] = node
 	m.durable[path] = node
 }
@@ -167,6 +180,7 @@ func (m *Mem) Damage(p Path, offset int64) bool {
 		return false
 	}
 	node.cached[offset] ^= 0xff
+	node.touch(int(offset))
 	if offset < int64(len(node.durable)) {
 		node.durable[offset] ^= 0xff
 	}
@@ -183,6 +197,7 @@ func (m *Mem) Shorten(p Path, size int64) bool {
 	}
 	node.cached = node.cached[:size]
 	node.durable = node.durable[:min(size, int64(len(node.durable)))]
+	node.touch(int(size))
 	return true
 }
 
@@ -208,6 +223,11 @@ func (f *memFile) WriteAt(p []byte, off int64) (int, error) {
 	if f.closed || f.readOnly {
 		return 0, fmt.Errorf("write: %w", fs.ErrPermission)
 	}
+	f.node.touch(int(off))
+	if off == int64(len(f.node.cached)) {
+		f.node.cached = append(f.node.cached, p...)
+		return len(p), nil
+	}
 	if end := off + int64(len(p)); end > int64(len(f.node.cached)) {
 		f.node.cached = append(f.node.cached, make([]byte, end-int64(len(f.node.cached)))...)
 	}
@@ -220,7 +240,9 @@ func (f *memFile) Sync() error {
 	if f.closed {
 		return fmt.Errorf("sync: %w", fs.ErrClosed)
 	}
-	f.node.durable = append(f.node.durable[:0], f.node.cached...)
+	from := min(f.node.dirty, len(f.node.cached), len(f.node.durable))
+	f.node.durable = append(f.node.durable[:from], f.node.cached[from:]...)
+	f.node.dirty = len(f.node.cached)
 	return nil
 }
 
@@ -230,6 +252,7 @@ func (f *memFile) Truncate(size int64) error {
 	if f.closed || f.readOnly {
 		return fmt.Errorf("truncate: %w", fs.ErrPermission)
 	}
+	f.node.touch(int(size))
 	if size <= int64(len(f.node.cached)) {
 		f.node.cached = f.node.cached[:size]
 		return nil

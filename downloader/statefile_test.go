@@ -219,3 +219,32 @@ func TestJournalErrorNamesTheFile(t *testing.T) {
 		t.Fatalf("message %q", err)
 	}
 }
+
+func TestOnlyEveryGroupVerifiedMovesOnToVerifying(t *testing.T) {
+	st := NewState()
+	at := time.Unix(0, 0)
+	var err error
+	for _, to := range []model.Status{model.StatusQueued, model.StatusDownloading} {
+		if st, err = st.transition(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Size, st.Groups = 10, []string{""}
+	var refused *TransitionError
+	if _, err := st.transition(model.StatusVerifying, at); !errors.As(err, &refused) || !refused.Pending || !strings.Contains(err.Error(), "never verified") {
+		t.Fatalf("verifying with a pending group: %v", err)
+	}
+	forged := st.clone()
+	forged.Events = append(forged.Events, Event{From: model.StatusDownloading, To: model.StatusVerifying, At: "1970-01-01T00:00:00Z"})
+	if err := forged.check(); err == nil {
+		t.Fatal("a journal in verifying with a pending group passed the check")
+	}
+	st.Groups[0] = strings.Repeat("ab", 32)
+	next, err := st.transition(model.StatusVerifying, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.check(); err != nil {
+		t.Fatal(err)
+	}
+}

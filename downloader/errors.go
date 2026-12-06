@@ -29,12 +29,173 @@ func (*JournalError) Severity() model.Severity { return model.Fatal }
 // TransitionError is an event outside the table of SPEC §4: a bug, never a
 // state of the file.
 type TransitionError struct {
-	From model.Status
-	To   model.Status
+	From    model.Status
+	To      model.Status
+	Pending bool
 }
 
 func (e *TransitionError) Error() string {
+	if e.Pending {
+		return fmt.Sprintf("transition %s → %s with groups that were never verified", e.From, e.To)
+	}
 	return fmt.Sprintf("transition %s → %s is not in SPEC §4", e.From, e.To)
 }
 
 func (*TransitionError) Severity() model.Severity { return model.Fatal }
+
+// DiskError is an operation on the .part or the final name that failed.
+// Op says which: open, read, write, fsync, truncate, rename, stat or sync
+// the directory of. A failed fsync ends the session (RELIABILITY.md M20,
+// rule 3).
+type DiskError struct {
+	Name secret.Name
+	Op   string
+	Err  error
+}
+
+func (e *DiskError) Error() string { return fmt.Sprintf("%s: cannot %s: %v", e.Name, e.Op, e.Err) }
+
+func (e *DiskError) Unwrap() error { return e.Err }
+
+func (*DiskError) Severity() model.Severity { return model.Fatal }
+
+// DiskSpaceError is ENOSPC. Every synced group was committed before it was
+// returned (RELIABILITY.md M10).
+type DiskSpaceError struct {
+	Name secret.Name
+	Err  error
+}
+
+func (e *DiskSpaceError) Error() string {
+	return fmt.Sprintf("%s: the disk is full; the bytes already verified are kept for the next run", e.Name)
+}
+
+func (e *DiskSpaceError) Unwrap() error { return e.Err }
+
+func (*DiskSpaceError) Severity() model.Severity { return model.Fatal }
+
+// MagicError is a first group that does not start as the declared format
+// does, or that is an HTML page (RELIABILITY.md M3). The .part is kept for
+// inspection until the next run.
+type MagicError struct {
+	Name     secret.Name
+	Declared string
+	Observed string
+}
+
+func (e *MagicError) Error() string {
+	declared := e.Declared
+	if declared == "" {
+		declared = "data"
+	}
+	return fmt.Sprintf("%s: expected %s, the source sent %s", e.Name, declared, e.Observed)
+}
+
+func (*MagicError) Severity() model.Severity { return model.Fatal }
+
+// FinalExistsError is a file already at the final path that this download
+// did not put there. It is never overwritten, and its existence is never
+// taken for done.
+type FinalExistsError struct {
+	Name secret.Name
+}
+
+func (e *FinalExistsError) Error() string {
+	return fmt.Sprintf("%s: a file is already at the final path; move it away or check it with colligo check", e.Name)
+}
+
+func (*FinalExistsError) Severity() model.Severity { return model.Blocking }
+
+// IncompleteError is a body that ended before, or ran past, the size the
+// source declared.
+type IncompleteError struct {
+	Endpoint secret.Endpoint
+	Got      int64
+	Want     int64
+}
+
+func (e *IncompleteError) Error() string {
+	return fmt.Sprintf("%s: the body ended at byte %d of %d", e.Endpoint, e.Got, e.Want)
+}
+
+func (*IncompleteError) Severity() model.Severity { return model.Blocking }
+
+type SizeUnknownError struct {
+	Endpoint secret.Endpoint
+}
+
+func (e *SizeUnknownError) Error() string {
+	return fmt.Sprintf("%s: the source did not declare the size of the file", e.Endpoint)
+}
+
+func (*SizeUnknownError) Severity() model.Severity { return model.Blocking }
+
+// SizeChangedError is a size other than the one the verified bytes were
+// read under: the source replaced the file (RELIABILITY.md M2).
+type SizeChangedError struct {
+	Endpoint secret.Endpoint
+	Earlier  int64
+	Now      int64
+}
+
+func (e *SizeChangedError) Error() string {
+	return fmt.Sprintf("%s: the source replaced the file (size %d, earlier %d)", e.Endpoint, e.Now, e.Earlier)
+}
+
+func (*SizeChangedError) Severity() model.Severity { return model.Blocking }
+
+// ChecksumError is a checksum of the whole file other than the one the
+// source declares. Every group goes back to pending: a checksum of the whole
+// file does not say which group is wrong.
+type ChecksumError struct {
+	Name      secret.Name
+	Algorithm string
+	Declared  string
+	Observed  string
+}
+
+func (e *ChecksumError) Error() string {
+	return fmt.Sprintf("%s: %s %s, the source declares %s", e.Name, e.Algorithm, e.Observed, e.Declared)
+}
+
+func (*ChecksumError) Severity() model.Severity { return model.Blocking }
+
+// RootMismatchError is a file whose BLAKE3 root is not the one its verified
+// groups give.
+type RootMismatchError struct {
+	Name secret.Name
+}
+
+func (e *RootMismatchError) Error() string {
+	return fmt.Sprintf("%s: the content does not match the groups verified while it arrived", e.Name)
+}
+
+func (*RootMismatchError) Severity() model.Severity { return model.Blocking }
+
+type AbandonedError struct {
+	Name     secret.Name
+	Attempts int
+	Err      error
+}
+
+func (e *AbandonedError) Error() string {
+	return fmt.Sprintf("%s: abandoned after %d attempts: %v", e.Name, e.Attempts, e.Err)
+}
+
+func (e *AbandonedError) Unwrap() error { return e.Err }
+
+func (*AbandonedError) Severity() model.Severity { return model.Blocking }
+
+// StateError is a journal whose claim the disk or the protocol cannot
+// support, such as a file in validating with neither of its names.
+type StateError struct {
+	Name   secret.Name
+	Status model.Status
+	Reason string
+}
+
+func (e *StateError) Error() string {
+	return fmt.Sprintf("%s: %s %s", e.Name, e.Status, e.Reason)
+}
+
+func (*StateError) Severity() model.Severity { return model.Fatal }

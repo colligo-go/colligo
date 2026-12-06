@@ -71,6 +71,9 @@ func (s *StateFile) Load(ctx context.Context) (State, error) {
 	return st, nil
 }
 
+func (f StateFile) String() string   { return "state file " + f.name.String() }
+func (f StateFile) GoString() string { return f.String() }
+
 func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {

@@ -71,6 +71,9 @@ func (s State) transition(to model.Status, at time.Time) (State, error) {
 	if !model.CanTransition(from, to) {
 		return s, &TransitionError{From: from, To: to}
 	}
+	if claimsEveryGroup(to) && !s.allVerified() {
+		return s, &TransitionError{From: from, To: to, Pending: true}
+	}
 	out := s.clone()
 	out.Events = append(out.Events, Event{From: from, To: to, At: at.UTC().Format(time.RFC3339)})
 	return out, nil
@@ -102,6 +105,10 @@ func (s State) cvs() ([][32]byte, error) {
 	return out, nil
 }
 
+func claimsEveryGroup(status model.Status) bool {
+	return status == model.StatusVerifying || status == model.StatusValidating || status == model.StatusDone
+}
+
 func (s State) check() error {
 	from := model.StatusPending
 	for i, e := range s.Events {
@@ -119,6 +126,8 @@ func (s State) check() error {
 		return fmt.Errorf("%d groups for %d bytes", len(s.Groups), s.Size)
 	case s.Attempts < 0:
 		return fmt.Errorf("attempts %d", s.Attempts)
+	case claimsEveryGroup(s.Status()) && !s.allVerified():
+		return fmt.Errorf("%s with groups that were never verified", s.Status())
 	}
 	for g, h := range s.Groups {
 		if raw, err := hex.DecodeString(h); err != nil || (len(raw) != 0 && len(raw) != 32) {
