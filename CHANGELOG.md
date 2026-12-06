@@ -13,8 +13,11 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `colligo check --samplesheet <file.csv> --source ena[:<accession>]`: the files and pairs come from the samplesheet, the declaration from the source, linked by name or MD5 as with paths. `verifier.CheckSamplesheetAgainstSource`.
 - `--debug` for `check`, `validate` and `identify` (also before the command): a `log/slog` text log on stderr, built on the typed fields of `logf` (`logf.Logger`, `logf.Int`, `logf.Duration`). It records each metadata request, its endpoint without query, the status, duration, attempt, `Retry-After`, the size, media type and BLAKE3 of the response body and the parse result or error, and never a body or a response header. With `--json` stdout holds only the document.
 
+- `transport` carries data: a `ByteRange` sends `Range`, `If-Range` and `Accept-Encoding: identity` and streams the body with no size limit, the timeout applies to each read rather than the whole transfer, and the answers follow SPEC §5: a `200` from byte 0 is the whole file, a `200` to a resume is `RangeUnsupportedError`, and a `412` or a changed validator is `SupersededError`. `Response` gains `Start`, `Total` and `Validator` (the strong `ETag`, else `Last-Modified`). `WithObserver` receives each 429, 503, timeout and reset, and `Client.Domain` names the per-domain bucket of an endpoint.
+
 ### Changed
 
+- The `--debug` lines of `transport` say `http request` and `http response` instead of "metadata request", since the client now also carries data, and the request line gains `range`. `RangeNotImplementedError` is gone.
 - `check --source` and `--samplesheet` together are no longer a usage error.
 - When a samplesheet is compared with a source and only the samplesheet checks failed, the verdict names the samplesheet, not the runs.
 - CONFIDENTIALITY §5.5: no log writes a response body or header, at any level; the earlier text said debug prints bodies.

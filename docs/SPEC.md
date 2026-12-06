@@ -54,7 +54,7 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata only), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `source/ena` (metadata only), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
@@ -387,7 +387,7 @@ Input: a `File` with an existing `path_part` and `file_groups`.
 2. Re-read from disk the groups marked `verified` and recompute their CVs. Safe point: the end of the longest contiguous prefix of groups whose recomputed CV matches AND ≤ size on disk. Every group after the safe point goes back to `pending`, including one that another connection verified after a gap (§12), in one commit that is durable before step 3.
 3. Truncate the `.part` to the safe point.
 4. Request `Range: bytes=<safe_point>-`, or one range aligned to groups per connection (§12), with `If-Range` of the `etag` or `last_modified` when available.
-5. Response `200` with the same validator → `RangeUnsupportedError`, do not write.
+5. Response `200` with the same validator to a request from a safe point > 0 → `RangeUnsupportedError`, do not write. A request from byte 0 may receive a `200` with the whole body, which is written as if it were a `206` of the whole file: "requires `206`" holds for a resume, not for a first request.
 6. Response `412`, or a `200` or `206` with a divergent validator → file swapped at the origin: `downloading → superseded`, `blocking`, do not write.
 7. Response `206` → write from the safe point, computing the CV of each group. A group is marked `verified` only after an `fsync` of the `.part` that covers its bytes, and only once the directory holding the `.part` was synced in this session; the `etag` is committed with the first group or before it.
 8. On the first group written in the session, check the magic bytes of the declared format. Divergence → `fatal`, `.part` preserved.
@@ -559,14 +559,18 @@ type Transport interface {
 }
 
 type ByteRange struct {
-    Start int64
-    End   int64
+    Start   int64
+    End     int64
+    IfRange string
 }
 
 type Response struct {
     Status        int
     ContentType   string
     ContentLength int64
+    Start         int64
+    Total         int64
+    Validator     string
     Body          io.ReadCloser
 }
 
@@ -621,7 +625,7 @@ type Logger interface {
 }
 ```
 
-`transport.Client` is the HTTP implementation, for metadata only. `Get` accepts only a `nil` `ByteRange` until the resume slice and answers anything else with `RangeNotImplementedError`. `Response.Body` is bounded by a size limit (16 MiB by default) and a request has a timeout (30 s per attempt). A 2xx answer whose media type is not in the allowed list (text, TSV, CSV, JSON, XML by default) is a `ContentTypeError`, never a body: an HTML page served where a TSV was expected must not reach a parser. `Reveal` on `secret.Endpoint` is called only there.
+`transport.Client` is the HTTP implementation, for metadata and data. A `nil` `ByteRange` is a metadata request: `Response.Body` is bounded by a size limit (16 MiB by default), the request has a timeout (30 s per attempt, body included), and a 2xx answer whose media type is not in the allowed list (text, TSV, CSV, JSON, XML by default) is a `ContentTypeError`, never a body: an HTML page served where a TSV was expected must not reach a parser. A `ByteRange` makes a data request: `Range: bytes=<Start>-[<End>]` (a negative `End` leaves it open), `If-Range` with `IfRange` when it is set, and `Accept-Encoding: identity`, so a compressed file is never decompressed on the way; the body is streamed with no size limit and no media type check, and the 30 s timeout applies to the headers and then to each read of the body, never to the whole transfer. The answers follow §5, steps 4 to 6: a `206` whose `Content-Range` starts at `Start` is accepted; a `200` is accepted only when `Start` is 0 and is otherwise a `RangeUnsupportedError`; a `412`, a `200` under a validator other than `IfRange` (none included) and a `206` under another validator are a `SupersededError`; a `206` for any other range is a `RangeUnsupportedError`. `Response.Validator` is the strong `ETag`, else `Last-Modified`, else empty: a weak `ETag` cannot be sent in `If-Range`. `Response.Total` is the size of the whole file, from `Content-Range` or the `Content-Length` of a `200`, or -1. `Reveal` on `secret.Endpoint` is called only there.
 
 A `Sample` is one run. `Declared` holds the totals the source publishes for the whole run, summed over its files: `ReadCount` and `BaseCount` are not per file, and `Artifact` has no field for them. `Artifact.PairID` is the run accession when the file name carries a `_1` or `_2` mate suffix, and empty for a file without one. `Layout` is the source's own label, never verified by the adapter. `Fetch` fills `Raw` even when it also returns an error. An empty field does not drop the run: an empty `read_count` or `base_count` is `nil`, not declared, which is not zero, so a comparison against it is skipped rather than failed; an empty `library_layout`, `status` or count is an `advisory` `ValidationIssue`; and a run whose three file columns are all empty is kept with no artifacts and its status, which is how a suppressed run must reach the source checks (`RELIABILITY.md` M16). Only an empty `run_accession`, a malformed value, misaligned file lists or file columns that are only partly empty make a row defective: a blocking `ValidationIssue`, and the run is left out of `Samples`; a response that is not a table, lacks a column or lists no usable run is a `*model.SourceError`; an accession with no row is a `*model.NotFoundError`.
 
@@ -669,11 +673,10 @@ type ContentTypeError struct{ ... }
 type ResponseTooLargeError struct{ ... }
 type RetryAfterError struct{ ... }
 type RetryExhaustedError struct{ ... }
-type RangeNotImplementedError struct{ ... }
 type UnsupportedEndpointError struct{ ... }
 ```
 
-Inspectable via `errors.As`. On the light door, the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it. Today these exist: the self-tests `checksum.SelfTestError` and `identity.SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted); `model.SourceError` and `model.NotFoundError` (a source response that cannot be trusted, an accession with no run); the errors of `transport` (`NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeNotImplementedError`, `UnsupportedEndpointError`); `verifier.FetchError` (the source could not be queried, wrapping one of those); and the usage errors `request.UsageError` and `samplesheet.FormatError`. The others arrive with the `store` and the slices that use them. Every path, URL or credential field uses the types of `secret/`, including the planned `RangeUnsupportedError` and `ChecksumError`. Every error carries `Severity()`.
+Inspectable via `errors.As`. On the light door, the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it. Today these exist: the self-tests `checksum.SelfTestError` and `identity.SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted); `model.SourceError` and `model.NotFoundError` (a source response that cannot be trusted, an accession with no run); the errors of `transport` (`NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `UnsupportedEndpointError`); `verifier.FetchError` (the source could not be queried, wrapping one of those); and the usage errors `request.UsageError` and `samplesheet.FormatError`. The others arrive with the `store` and the slices that use them. Every path, URL or credential field uses the types of `secret/`, including `RangeUnsupportedError` and the planned `ChecksumError`. Every error carries `Severity()`.
 
 ---
 
@@ -692,7 +695,7 @@ Inspectable via `errors.As`. On the light door, the failure of a file is not one
 
 Backoff: `min(2^N, 300s) + jitter`. Rate limiter shared per API key.
 
-The metadata client applies the rows that concern a GET: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears.
+The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
 
 ---
 
@@ -1032,7 +1035,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 - The progress of a long read goes to stderr, only when stderr is a terminal and not with `--quiet`, and never into the report. A read shorter than 100 ms draws nothing.
 - Friendlier never means softer: a failure is stated as a failure, with its exit code, in the first line.
 
-**Debug log.** `--debug`, off by default, is taken by `check`, `validate` and `identify`, after the command or before it (`colligo --debug check …`). It writes to stderr through `logf.Logger`, a `log/slog` text handler, one line per event; stdout is unchanged, so with `--json` it holds only the document. The fields are the typed ones of `logf` (§9): a path, a URL or a credential can only be logged as `secret.Name`, `secret.Endpoint` or `secret.Secret`, and the analyzer `noleak` covers the logger and its callers. For each metadata request it records the request (`url` without query, user or fragment, `attempt` and `attempts`), the response (`status`, `elapsed`, `content_type`, `content_length`, `retry_after`), a network error, and a retry with its delay; then, once the adapter has the body, its `size`, `content_type` and BLAKE3, each row issue (`code`, `severity`, `subject`), and either the number of runs parsed or the parse error. It never records a response body or a response header, at any level (`CONFIDENTIALITY.md` §5.5). `identify` and `validate` make no request today, so they log nothing.
+**Debug log.** `--debug`, off by default, is taken by `check`, `validate` and `identify`, after the command or before it (`colligo --debug check …`). It writes to stderr through `logf.Logger`, a `log/slog` text handler, one line per event; stdout is unchanged, so with `--json` it holds only the document. The fields are the typed ones of `logf` (§9): a path, a URL or a credential can only be logged as `secret.Name`, `secret.Endpoint` or `secret.Secret`, and the analyzer `noleak` covers the logger and its callers. For each request it records the request (`http request`: `url` without query, user or fragment, `range`, which is `none` for metadata, `attempt` and `attempts`), the response (`status`, `elapsed`, `content_type`, `content_length`, `retry_after`), a network error, and a retry with its delay; then, once the adapter has the body, its `size`, `content_type` and BLAKE3, each row issue (`code`, `severity`, `subject`), and either the number of runs parsed or the parse error. It never records a response body or a response header, at any level (`CONFIDENTIALITY.md` §5.5). `identify` and `validate` make no request today, so they log nothing.
 
 **`colligo explain <id>`** prints the long explanation of a diagnosis: what it means, why it happens, what to do and how to confirm. It reads the `diagnoses/` catalogue, which has a long text for every entry (a test fails when one has none), and needs no network. An unknown id is a usage error (exit 1) that lists the similar ids. The report ends with the command for each failed assertion.
 

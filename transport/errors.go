@@ -101,13 +101,39 @@ func (e *RetryExhaustedError) Unwrap() error { return e.Err }
 
 func (*RetryExhaustedError) Severity() model.Severity { return model.Blocking }
 
-type RangeNotImplementedError struct{}
-
-func (*RangeNotImplementedError) Error() string {
-	return "byte ranges arrive with the resume slice; pass a nil range"
+// RangeUnsupportedError is a 200 answer to a request for the bytes from
+// Start > 0 on, under the same validator: the server ignored the range, and
+// its body is the whole file, never a continuation. Nothing is written.
+type RangeUnsupportedError struct {
+	Endpoint secret.Endpoint
+	Start    int64
 }
 
-func (*RangeNotImplementedError) Severity() model.Severity { return model.Fatal }
+func (e *RangeUnsupportedError) Error() string {
+	return fmt.Sprintf("%s: the server ignored the range from byte %d and sent the whole file", e.Endpoint, e.Start)
+}
+
+func (*RangeUnsupportedError) Severity() model.Severity { return model.Blocking }
+
+// SupersededError reports that the file at the endpoint is no longer the
+// one whose bytes were read before: a 412, or an answer under a validator
+// other than the one sent in If-Range (RELIABILITY.md M2).
+type SupersededError struct {
+	Endpoint secret.Endpoint
+	Status   int
+	Sent     string
+	Got      string
+}
+
+func (e *SupersededError) Error() string {
+	got := e.Got
+	if got == "" {
+		got = "none"
+	}
+	return fmt.Sprintf("%s: the source replaced the file (status %d, validator %s, earlier %s)", e.Endpoint, e.Status, got, e.Sent)
+}
+
+func (*SupersededError) Severity() model.Severity { return model.Blocking }
 
 type UnsupportedEndpointError struct {
 	Endpoint secret.Endpoint

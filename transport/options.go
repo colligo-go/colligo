@@ -143,3 +143,15 @@ func WithLogger(logger Logger) Option {
 		return nil
 	}
 }
+
+// WithObserver receives every sign of congestion the client sees before a
+// body: a 429 or 503, a timeout, a reset. It must not block.
+func WithObserver(observe func(Signal)) Option {
+	return func(c *Client) error {
+		if observe == nil {
+			return fmt.Errorf("transport: observer is required")
+		}
+		c.observe = observe
+		return nil
+	}
+}
