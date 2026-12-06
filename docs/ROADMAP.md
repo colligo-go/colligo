@@ -111,7 +111,7 @@ Scope:
 - `transport/` with `Range`, `If-Range`, retry and rate limit.
 - `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7).
 - Resume with reconciliation against the disk using the Bao outboard (done for the download in 3.6: the store journal keeps the chaining value of each 8 MiB group in `file_groups`, and a resume reads the `.part` against them before asking for the rest, SPEC §5; the outboard file itself, for `verify` and scrub, comes with Slice 4).
-- `cmd/colligo` with `fetch`, `verify` and `status`.
+- `cmd/colligo` with `fetch`, `verify` and `status` (`fetch` done in 3.6, for ENA and GENCODE; `verify` with the database and `status` move to session 3.6b, before 3.7).
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").
 - A `--debug` log through the typed fields of `logf`, so that a network or source failure can be investigated without leaking a path, a URL or a credential (done).
 - `check --source` together with `--samplesheet`, and `identify --files-from` (done).
