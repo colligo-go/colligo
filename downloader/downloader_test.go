@@ -609,3 +609,39 @@ func TestAGroupIsNeverCommittedBeforeTheDirectorySync(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestGroupThatDivergesWhileValidatingIsSentBackAndTheFileIsInvalid(t *testing.T) {
+	r := newRig(t, largeContent())
+	r.req.Expected.MD5 = ""
+	r.rule = func(op fsaccess.Op) error {
+		if op.Kind == fsaccess.OpRename {
+			return fsaccess.ErrHalted
+		}
+		return nil
+	}
+	_, _ = r.get()
+	if st := r.durableState(); st.Status() != model.StatusValidating {
+		t.Fatalf("status %s", st.Status())
+	}
+	part := r.req.Name.WithSuffix(".part")
+	swapped, _ := r.mem.Content(part.Raw)
+	record := facts.GroupSize + bytes.Index(swapped[facts.GroupSize:], []byte("\n@read"))
+	base := record + bytes.IndexByte(swapped[record+1:], '\n') + 2
+	swapped[base] = map[byte]byte{'A': 'C', 'C': 'G', 'G': 'T', 'T': 'A'}[swapped[base]]
+	r.mem.Put(part.Raw, swapped)
+	r.rule = nil
+	res, err := r.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := r.durableState()
+	if res.Status != model.StatusInvalid || st.Status() != model.StatusInvalid {
+		t.Fatalf("status %s, journal %s", res.Status, st.Status())
+	}
+	if st.verified(1) || !st.verified(0) || !st.verified(2) {
+		t.Fatalf("groups %v: only the damaged group goes back to pending", st.Groups)
+	}
+	if _, ok := r.final(); ok {
+		t.Fatal("a file with a diverging group got its final name")
+	}
+}

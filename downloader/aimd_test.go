@@ -187,7 +187,7 @@ func TestAIMDIdleWindowsDecideNothing(t *testing.T) {
 	growOnce(clock, l, 10<<20)
 	l.Release(false)
 	clock.advance(10 * aimdWindow)
-	if got := a.Connections("x.org"); got != 2 {
+	if got := len(acquireAll(a, "x.org")); got != 2 {
 		t.Fatalf("%d connections after an idle period", got)
 	}
 }
