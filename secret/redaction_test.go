@@ -96,6 +96,7 @@ var domainTypes = map[string]reflect.Type{
 	"downloader.RecheckError":      reflect.TypeOf(downloader.RecheckError{}),
 	"downloader.LowSpaceError":     reflect.TypeOf(downloader.LowSpaceError{}),
 	"downloader.SpaceGuard":        reflect.TypeOf(downloader.SpaceGuard{}),
+	"verifier.Computed":            reflect.TypeOf(verifier.Computed{}),
 }
 
 func TestEveryExportedDomainTypeIsCovered(t *testing.T) {

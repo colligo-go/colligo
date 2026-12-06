@@ -57,12 +57,12 @@ func pairable(r *FileReport) (mate, bool) {
 	if !ok {
 		return mate{}, false
 	}
-	order, ok := readOrderOf(r)
-	return mate{report: r, records: rec.Records, bases: rec.Bases, ends: ends, order: order}, ok
+	order, _ := readOrderOf(r)
+	return mate{report: r, records: rec.Records, bases: rec.Bases, ends: ends, order: order}, true
 }
 
 func matesAgree(a, b mate) bool {
-	return a.records == b.records && a.ends == b.ends && a.order == b.order
+	return a.records == b.records && a.ends == b.ends && a.order != "" && a.order == b.order
 }
 
 const orderDigits = 12
@@ -107,7 +107,9 @@ func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 			Declared: fmt.Sprintf("first=%s last=%s%s", m1.ends.First, m1.ends.Last, where1),
 			Observed: fmt.Sprintf("first=%s last=%s%s", m2.ends.First, m2.ends.Last, where2)}))
 	}
-	if m1.records == m2.records && m1.ends == m2.ends {
+	if m1.records == m2.records && m1.ends == m2.ends && (m1.order == "" || m2.order == "") {
+		out = append(out, skipped([]string{diagnoses.PairOrder}, NoReadOrder)...)
+	} else if m1.records == m2.records && m1.ends == m2.ends {
 		out = append(out, newAssertion(diagnoses.PairOrder, m1.order == m2.order, diagnoses.Values{
 			Declared: m1.order[:min(len(m1.order), orderDigits)] + where1,
 			Observed: m2.order[:min(len(m2.order), orderDigits)] + where2}))
@@ -118,7 +120,9 @@ func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 // EvaluatePairs forms pairs by file-name suffix and confirms them by the
 // records, read_ends and read_order facts. The order of the reads is compared
 // only when the counts and the ends agree, so that one cause gives one
-// diagnosis. A pair whose reads do not match is blocking
+// diagnosis. Facts taken by an extractor older than fastq-5 carry no
+// read_order: the order is then skipped with NoReadOrder, never passed, and
+// the pair is not confirmed. A pair whose reads do not match is blocking
 // on both files. A mate whose other half is not among reports gets the
 // advisory pair_missing, but only when reports holds more than one file.
 func EvaluatePairs(reports []*FileReport) {

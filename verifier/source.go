@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/diagnoses"
+	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -16,6 +17,7 @@ import (
 const (
 	NotDeclared   = "not_declared"
 	NoFilesListed = "no_files_listed"
+	NoReadOrder   = "no_read_order"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"
@@ -283,6 +285,31 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 	}
 	EvaluatePairs(reports)
 	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
+}
+
+// Computed is a file whose facts were already taken by the single read that
+// brought it to disk, such as the download of get (SPEC §7, "Single read").
+type Computed struct {
+	Name   secret.Name
+	Result facts.Result
+}
+
+// CheckComputedAgainstSource is CheckAgainstSource over facts that were
+// already computed: no file is opened or read again. The facts must be those
+// of the whole file, read in one pass; each file is held to what the source
+// declares exactly as CheckAgainstSource holds a file it read.
+func CheckComputedAgainstSource(files []Computed, decl Declaration, opts Options) Report {
+	names := make([]secret.Name, len(files))
+	for i, f := range files {
+		names[i] = f.Name
+	}
+	links, expected := linkToSource(names, decl)
+	reports := make([]*FileReport, len(files))
+	for i, f := range files {
+		reports[i] = reportFromFacts(newReport(f.Name, StatusVerified), f.Result, expected[i], opts)
+	}
+	EvaluatePairs(reports)
+	return Report{Files: reports, Source: links.compare(reports, decl)}
 }
 
 type sourceLinks struct {
