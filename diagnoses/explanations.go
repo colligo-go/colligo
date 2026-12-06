@@ -63,6 +63,12 @@ var explanations = map[string]Explanation{
 		Do:      "Download or copy the file again. Do not analyse the damaged one.",
 		Confirm: "For a gzip file, 'gzip -t file.gz' prints an error such as 'unexpected end of file' when it is cut. For FASTQ, the number of lines must be a multiple of 4: 'zcat file.gz | wc -l'.",
 	},
+	BGZFEOFMissing: {
+		Means:   "The file is BGZF, a gzip made of independent blocks. Every block is whole up to the last byte, but the 28-byte end-of-file block that BGZF writers usually add is missing.",
+		Why:     "The end-of-file block is the only mark inside a BGZF file that it ends where its writer meant it to. Without it, a copy that stopped exactly between two blocks still decompresses cleanly, and when the writer closes a block at the end of a read, as some sequencer outputs do, the reads inside look complete too. Some programs never write the block, so its absence alone does not mean the file was cut.",
+		Do:      "Compare the file with what its source publishes: 'colligo check --source <accession>' for a public archive, or '--expected md5=<checksum>' or '--expected size=<bytes>' with what the provider sent. A match shows the file is complete. If the source publishes nothing, ask the provider for a checksum.",
+		Confirm: "Print the last 28 bytes: 'tail -c 28 file.fastq.gz | od -An -tx1'. With the block they are 1f 8b 08 04 00 00 00 00 00 ff 06 00 42 43 02 00 1b 00 03 00 00 00 00 00 00 00 00 00; anything else means it is missing.",
+	},
 	FormatUnknown: {
 		Means:   "Colligo could not tell what kind of data the file holds.",
 		Why:     "The file is not FASTQ, FASTA or GTF, which are the formats this version understands, or it is empty, or it is damaged at its start.",

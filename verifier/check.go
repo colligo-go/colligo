@@ -220,8 +220,8 @@ func checkQuick(ctx context.Context, name secret.Name, opts Options) (*FileRepor
 		}
 	}
 	if res.Container == format.ContainerBgzf && info.Size() >= 28 {
-		tail := make([]byte, 28)
-		if _, err := f.ReadAt(tail, info.Size()-28); err != nil {
+		tail := make([]byte, min(info.Size(), format.BGZFMaxBlock))
+		if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
 			return unreadable(rep, err), nil
 		}
 		res.Facts = append(res.Facts, bgzfTailFact(tail))

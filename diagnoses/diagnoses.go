@@ -18,6 +18,7 @@ const (
 	ChecksumMismatch   = "checksum_mismatch"
 	SizeMismatch       = "size_mismatch"
 	StructureInvalid   = "structure_invalid"
+	BGZFEOFMissing     = "bgzf_eof_missing"
 	FormatUnknown      = "format_unknown"
 	FormatDeclared     = "format_declared"
 	InputSRA           = "input_sra"
@@ -116,6 +117,12 @@ var catalogue = []Entry{
 		Observation: "The {detail} structure is broken: {observed}.",
 		Cause:       "The file ends before it should or contains damaged data, as a cut-off download or a failed write does.",
 		Action:      "Download the file again; tools downstream may accept it silently and produce plausible but wrong numbers.",
+	},
+	{
+		ID: BGZFEOFMissing, Mode: "M4", Severity: model.Advisory,
+		Observation: "The BGZF file has no end-of-file block. Its blocks are whole up to the last byte, so nothing in the file shows a cut, and nothing in it shows that it is complete either.",
+		Cause:       "The program that wrote the file did not add the end-of-file block, which the BGZF specification recommends but does not require; some sequencer and demultiplexer outputs leave it out. A copy cut exactly at a block boundary looks the same.",
+		Action:      "Compare the file with the checksum or the size its source publishes (--source, or --expected md5=… or size=…): a match shows it is complete.",
 	},
 	{
 		ID: FormatUnknown, Mode: "M4", Severity: model.Blocking,

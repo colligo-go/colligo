@@ -146,6 +146,7 @@ func Generate() []Fixture {
 	truncatedGz := gz(randomReads(7, "TRUNC", "", 2000, 100, 100).text.Bytes())
 
 	bgz := randomReads(8, "BGZF", "", 500, 90, 90)
+	bgzNoEOF := bgzf(bgz.text.Bytes(), false)
 
 	lengths := &reads{}
 	for i := 0; i < 4096+200; i++ {
@@ -173,13 +174,14 @@ func Generate() []Fixture {
 		valid("crlf.fastq", "FASTQ with CRLF line endings; \\r is not a base", crlf.text.Bytes(), crlf),
 		valid("trailing-blank.fastq", "complete FASTQ followed by two blank lines", blankData, blank, "trailing_blank_lines"),
 		valid("bgzf.fastq.bgz", "FASTQ in BGZF with the EOF block", bgzf(bgz.text.Bytes(), true), bgz),
+		valid("bgzf-no-eof.fastq.bgz", "BGZF without the EOF block: every block is whole, so nothing shows a cut and nothing confirms the end", bgzNoEOF, bgz, "bgzf_eof_missing"),
 		valid("many-lengths.fastq.gz", "more distinct read lengths than the histogram keeps", gz(lengths.text.Bytes()), lengths),
 		{Label: "genome.fa", Description: "two-sequence FASTA", Data: []byte(genome),
 			Expect: Expect{Records: count(2), Bases: count(24), Failed: []string{}}},
 		{Label: "annotation.gtf", Description: "GTF with a pragma and three features", Data: []byte(annotation),
 			Expect: Expect{Records: &annotationRecords, Failed: []string{}}},
 		broken("truncated.fastq.gz", "gzip cut at two thirds of its length", truncatedGz[:len(truncatedGz)*2/3], "structure_invalid"),
-		broken("bgzf-no-eof.fastq.bgz", "BGZF without the EOF block", bgzf(bgz.text.Bytes(), false), "structure_invalid"),
+		broken("bgzf-cut.fastq.bgz", "BGZF without the EOF block, cut 100 bytes before the end of its last block", bgzNoEOF[:len(bgzNoEOF)-100], "structure_invalid"),
 		broken("bgzf-bad-bsize.fastq.bgz", "BGZF whose first block claims five bytes more than it has", withBlockSizeOff(bgzf(bgz.text.Bytes(), true), 5), "structure_invalid"),
 		broken("bom.gtf", "valid GTF behind a UTF-8 byte order mark", append([]byte("\xef\xbb\xbf"), annotation...), "structure_invalid"),
 		broken("html.gtf.gz", "an error page saved under a data name", []byte("<!DOCTYPE html><html><body>503 Service Unavailable</body></html>\n"), "html_body"),

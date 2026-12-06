@@ -106,6 +106,26 @@ func TestDifferentChunkNumbersAreNotPaired(t *testing.T) {
 	}
 }
 
+func TestMatesNamedWithADotBeforeR1AndR2ArePaired(t *testing.T) {
+	dir := t.TempDir()
+	short := run(t, Options{},
+		write(t, dir, "run_00_SA508.R1.fastq", fastqWithHeaders(numbered(10, "")...)),
+		write(t, dir, "run_00_SA508.R2.fastq", fastqWithHeaders(numbered(7, "")...)))
+	for _, f := range short.Files {
+		if !has(failed(f), diagnoses.PairCount) {
+			t.Fatalf("%s: a mate that lost reads was not caught: %v", f.Name, failed(f))
+		}
+	}
+	chunked := run(t, Options{},
+		write(t, dir, "S1.R1_001.fastq", fastqWithHeaders(numbered(10, "")...)),
+		write(t, dir, "S1.R2_001.fastq", fastqWithHeaders(numbered(10, "")...)))
+	for _, f := range chunked.Files {
+		if got := pairAssertions(f); len(got) == 0 || len(failed(f)) != 0 {
+			t.Fatalf("%s: pair assertions %v, failed %v", f.Name, got, failed(f))
+		}
+	}
+}
+
 func TestMateSuffixStylesInReadIDs(t *testing.T) {
 	cases := []struct {
 		name       string

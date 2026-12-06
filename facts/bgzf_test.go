@@ -47,8 +47,11 @@ func TestBGZFEndToEnd(t *testing.T) {
 		if res.Container != "bgzf" || res.Content != "fastq" {
 			t.Fatalf("container %s content %s", res.Container, res.Content)
 		}
-		if got := allValid(t, res); got != withEOF {
-			t.Fatalf("withEOF=%v: valid=%v %+v", withEOF, got, structures(t, res))
+		if !allValid(t, res) {
+			t.Fatalf("withEOF=%v: whole blocks must be valid: %+v", withEOF, structures(t, res))
+		}
+		if eof := structureOf(t, res, format.ContainerBgzf).EOFBlock; eof == nil || *eof != withEOF {
+			t.Fatalf("withEOF=%v: eof_block = %v", withEOF, eof)
 		}
 	}
 }

@@ -72,9 +72,10 @@ func factValue[T any](t *testing.T, r Result, kind string) T {
 }
 
 type structure struct {
-	Format string `json:"format"`
-	Valid  bool   `json:"valid"`
-	Reason string `json:"reason"`
+	Format   string `json:"format"`
+	Valid    bool   `json:"valid"`
+	Reason   string `json:"reason"`
+	EOFBlock *bool  `json:"eof_block"`
 }
 
 func structures(t *testing.T, r Result) []structure {

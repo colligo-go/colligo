@@ -473,7 +473,7 @@ Before any verification: known hash vectors and the study canary. See `RELIABILI
 
 ### Discovery and diagnosis
 
-`check .` and `get` classify each file by the magic bytes and the first line, never by the extension alone; a divergence between extension and content is `advisory`. Pairs are formed by suffix (`_R1`/`_R2`, `_1`/`_2`, `.1`/`.2`, with the chunk number `_001` when there is one, which must be equal in both) and confirmed by the `records`, `read_ends` and `read_order` facts; a pair whose suffix matches but whose IDs do not is `blocking`.
+`check .` and `get` classify each file by the magic bytes and the first line, never by the extension alone; a divergence between extension and content is `advisory`. Pairs are formed by suffix (`_R1`/`_R2`, `.R1`/`.R2`, `_1`/`_2`, `.1`/`.2`, with the chunk number `_001` when there is one, which must be equal in both) and confirmed by the `records`, `read_ends` and `read_order` facts; a pair whose suffix matches but whose IDs do not is `blocking`.
 
 The FASTQ extractor (`fastq-5`) computes `read_order` in the same read: it strips the mate suffix of each ID exactly as `read_ends` does (`/1`, `/2`, a Casava comment, an archive rewrite), appends `\n` and feeds an 8 KiB buffer that goes to BLAKE3 when full, so there is no allocation per record. The fact exists only for a structurally valid FASTQ read whole, never with `--quick`. The hash was chosen by benchmark among BLAKE3, CRC32C, CRC64, FNV-1a, MD5 and SHA-256: buffered BLAKE3 was the fastest (≈1.4 GB/s of IDs on the reference machine) and a collision-resistant digest costs nothing more. The three pair assertions run in order and each only when the previous one passed, so one cause gives one diagnosis: `pair_count`, then `pair_ids` (first and last read), then `pair_order` (`blocking`, M5), which catches mates with the same count and the same ends whose reads in between are in a different order. `declared` and `observed` show the first 12 hex digits of each digest.
 
@@ -742,7 +742,7 @@ Order of cost, from largest to smallest: network, decompression, parser, hash, d
 - The ceiling is the per-domain limit of this section, configurable. The defaults stop being a fixed value and become a ceiling.
 - Each decision is recorded in a `debug` log with the observed throughput; the per-domain summary goes to `tool_runs`.
 
-**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (the BGZF EOF block; in plain text, whether the last byte is a newline) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
+**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (for BGZF the last 64 KiB: the EOF block, or else whether the last block is whole, which separates the advisory `bgzf_eof_missing` from a cut; in plain text, whether the last byte is a newline) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
 
 ---
 

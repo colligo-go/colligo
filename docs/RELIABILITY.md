@@ -94,12 +94,12 @@ The worst mode. A cut `.gz` decompresses partially. Many downstream tools accept
 
 **Defence.** Structural validation of the format at the end of every download, **after** the checksum and **before** the rename to the final name. The goal is to verify that the file ends where it should end.
 
-Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, and the verification is cheap. For plain gzip and FASTQ there is none — ISIZE only checks by decompressing everything, and counting lines too. In these formats the validation is a full read of the decompressed content. That is why it happens **once per hash root and validator version** (`DESIGN.md`, "Facts and assertions"), and the same read extracts the counts and IDs used by M5 and M15.
+Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the writer adds it, and the verification is cheap. For plain gzip and FASTQ there is none — ISIZE only checks by decompressing everything, and counting lines too. In these formats the validation is a full read of the decompressed content. That is why it happens **once per hash root and validator version** (`DESIGN.md`, "Facts and assertions"), and the same read extracts the counts and IDs used by M5 and M15.
 
 | Format      | Prefix          | End-of-file verification                                                                                                                    |
 | ----------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip        | `1f 8b`         | last member closes; ISIZE matches the decompressed size mod 2^32                                                                            |
-| bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; EOF block present                                                                                     |
+| bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; a missing EOF block is the `advisory` `bgzf_eof_missing`                                              |
 | bam         | `BAM\1` in bgzf | bgzf EOF block present                                                                                                                      |
 | cram        | `CRAM`          | EOF container present                                                                                                                       |
 | fastq / .gz | `@`             | line count a multiple of 4; last line complete; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
@@ -115,6 +115,8 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, and the v
 The declared format comes from the profile or the TOML. Inferred from the extension → `confidence = inferred` and `advisory`.
 
 Structural validation failure → status `invalid`, severity `blocking`. The file never reaches `done`, therefore never counts toward completeness, therefore never leaks into the pipeline as if it were good.
+
+**A BGZF without its end-of-file block is not a structural failure.** The SAM specification says the 28-byte EOF block *should* be written, not that it must, and real writers leave it out: the submitted files of two ENA runs measured for M5 (`VALIDATION.md`, "Mate IDs") have whole blocks up to the last byte, no EOF block, an MD5 equal to the published one, and every block closed at the end of a read. Calling them `invalid` with "download again" was wrong twice: nothing was broken, and a new download gives the same bytes. So the BGZF fact records `eof_block`, and its absence is the `advisory` `bgzf_eof_missing` (M4, exit 0). The cost is stated as it is: when blocks close at read boundaries, a copy cut exactly between two blocks leaves a file whose blocks and reads are all whole, and only the EOF block, or a reference from outside the file, can show the cut. That reference settles it: when a checksum of the whole file (`--expected` or the source's MD5) or the size the source declares matches, `bgzf_eof_missing` passes. A cut anywhere else is still `structure_invalid`: a BSIZE that runs past the end, or a last block whose deflate data, CRC or length does not close. `check --quick` reads the last 64 KiB, the largest a BGZF block can be, and tells the same two cases apart: a last block that inflates whole to its CRC and length is the advisory, any other ending without the EOF block is `structure_invalid`.
 
 **If I had to choose a single defence in this document, it would be this one.**
 
@@ -132,7 +134,7 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 
 **Measured before it blocks.** `pair_order` is `blocking` because the normalisation was measured on 35 real pairs of 26 runs (DRR, ERR and SRR, ENA's FASTQ and the submitted files) read by read: zero mismatches between the normalised IDs of the mates, across four header forms (`VALIDATION.md`, "Mate IDs"). A header form that broke it would have made it `advisory` with the cause.
 
-**How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), none of the three receives a pair assertion. A mate in gzip and the other in plain text pair normally.
+**How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2`, `.R1`/`.R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. The dot before `R1` came from the measurement of the mate IDs: 2 of the 9 paired submissions measured were named `sample.R1.fastq.gz` or `sample.R1_001.fq.gz` (`VALIDATION.md`, "Mate IDs"). If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), none of the three receives a pair assertion. A mate in gzip and the other in plain text pair normally.
 
 **Missing mate.** A file with a mate suffix (`_R1`, `_2`, `.1`...) whose other mate is not among the files verified receives `pair_missing`, `advisory`, mode M5, with the name of the expected mate. It only fires when the run has more than one file. It also applies to mates in different directories and to `_R1_001` with `_R2_002`, which do not pair.
 

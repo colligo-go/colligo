@@ -15,10 +15,13 @@ func quickStructureFact(version, label string, valid bool, reason string, offset
 
 func bgzfTailFact(tail []byte) model.Fact {
 	v, _ := format.Lookup(format.ContainerBgzf)
-	if bytes.Equal(tail, format.BGZFEOFBlock()) {
-		return quickStructureFact(v.Version(), format.ContainerBgzf, true, "", 0)
+	eof := bytes.HasSuffix(tail, format.BGZFEOFBlock())
+	s := structureFact{Format: format.ContainerBgzf, Valid: true, EOFBlock: &eof}
+	if !eof && !format.EndsOnBGZFBlock(tail) {
+		s.Valid, s.Reason = false, "the file ends inside a BGZF block"
 	}
-	return quickStructureFact(v.Version(), format.ContainerBgzf, false, "missing BGZF EOF block", 0)
+	raw, _ := json.Marshal(s)
+	return model.Fact{Kind: "structure", ExtractorVersion: v.Version(), Value: raw}
 }
 
 func textTailFact(content string, last byte) model.Fact {

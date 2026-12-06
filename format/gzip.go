@@ -27,7 +27,7 @@ func (v gzipValidator) NewExtractor() Extractor {
 type bgzfValidator struct{}
 
 func (bgzfValidator) Format() string      { return ContainerBgzf }
-func (bgzfValidator) Version() string     { return "bgzf-2" }
+func (bgzfValidator) Version() string     { return "bgzf-3" }
 func (bgzfValidator) MagicPrefix() []byte { return append([]byte(nil), gzipMagic...) }
 func (bgzfValidator) Compressed() bool    { return true }
 func (v bgzfValidator) NewExtractor() Extractor {
@@ -74,17 +74,20 @@ func (c *containerExtractor) ReportPayload(consumed, decompressed int64, err err
 type containerValue struct {
 	structureValue
 	Uncompressed int64 `json:"uncompressed_bytes"`
+	EOFBlock     *bool `json:"eof_block,omitempty"`
 }
 
 func (c *containerExtractor) Finish() ([]model.Fact, error) {
 	v := containerValue{structureValue: structureValue{Format: c.label, Valid: true}, Uncompressed: c.decompressed}
+	if c.blocks != nil {
+		eof := bytes.Equal(c.tail[:c.tailLen], bgzfEOF)
+		v.EOFBlock = &eof
+	}
 	switch {
 	case c.reported && c.payloadErr != nil:
 		v.Valid, v.Reason, v.Offset = false, c.payloadErr.Error(), c.consumed
 	case c.blocks != nil && c.blocks.finish() != nil:
 		v.Valid, v.Reason, v.Offset = false, c.blocks.bad.reason, c.blocks.bad.offset
-	case c.blocks != nil && !bytes.Equal(c.tail[:c.tailLen], bgzfEOF):
-		v.Valid, v.Reason, v.Offset = false, "missing BGZF EOF block", c.size
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {

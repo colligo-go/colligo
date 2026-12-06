@@ -1,12 +1,14 @@
 {
   "generator": "internal/corpus",
-  "description": "BGZF without the EOF block",
+  "description": "BGZF without the EOF block: every block is whole, so nothing shows a cut and nothing confirms the end",
   "size": 20734,
   "sha256": "2fa461b51b9dae5b663e5d5a9366b0f13de550ff01590966588124aa3d80965c",
   "recorded_at": "2026-12-03T21:35:19Z",
   "expect": {
+    "records": 500,
+    "bases": 45000,
     "failed": [
-      "structure_invalid"
+      "bgzf_eof_missing"
     ]
   }
 }

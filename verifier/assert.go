@@ -27,7 +27,7 @@ type Expected struct {
 func AssertionIDs() []string {
 	return []string{
 		diagnoses.ReadFailed, diagnoses.ChangedDuringRead, diagnoses.HTMLBody, diagnoses.MagicMismatch,
-		diagnoses.ChecksumMismatch, diagnoses.SizeMismatch, diagnoses.StructureInvalid,
+		diagnoses.ChecksumMismatch, diagnoses.SizeMismatch, diagnoses.StructureInvalid, diagnoses.BGZFEOFMissing,
 		diagnoses.FormatUnknown, diagnoses.FormatDeclared, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive, diagnoses.CountMismatch,
 		diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairMissing, diagnoses.MateCollapsed, diagnoses.ExtensionMismatch, diagnoses.TrailingBlankLines,
 		diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
@@ -83,15 +83,17 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 			wantContent = declared
 		}
 	}
+	var out []model.Assertion
 	stages := []stage{
 		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
 		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
-		{ids: []string{diagnoses.StructureInvalid, diagnoses.TrailingBlankLines}, run: func() []model.Assertion { return structureStage(res) }},
+		{ids: []string{diagnoses.StructureInvalid, diagnoses.BGZFEOFMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
+			return structureStage(res, wholeFileConfirmedBy(out))
+		}},
 		{ids: []string{diagnoses.FormatUnknown, diagnoses.FormatDeclared}, run: func() []model.Assertion { return formatStage(res, declared) }},
 		{ids: []string{diagnoses.CountMismatch}, run: func() []model.Assertion { return countStage(res, exp) }},
 		{ids: []string{diagnoses.ExtensionMismatch}, run: func() []model.Assertion { return extensionStage(res, wantContainer, wantContent) }},
 	}
-	var out []model.Assertion
 	for _, st := range stages {
 		if by := failedAtOrAbove(out, model.Blocking); by != "" {
 			out = append(out, skipped(st.ids, by)...)
@@ -142,11 +144,12 @@ func integrityStage(res facts.Result, exp Expected, withHashes bool) []model.Ass
 }
 
 type structureFact struct {
-	Format string `json:"format"`
-	Valid  bool   `json:"valid"`
-	Reason string `json:"reason"`
-	Offset int64  `json:"offset"`
-	Blank  int64  `json:"trailing_blank_lines"`
+	Format   string `json:"format"`
+	Valid    bool   `json:"valid"`
+	Reason   string `json:"reason"`
+	Offset   int64  `json:"offset"`
+	Blank    int64  `json:"trailing_blank_lines"`
+	EOFBlock *bool  `json:"eof_block,omitempty"`
 }
 
 func structureFacts(res facts.Result) (container, content *structureFact) {
@@ -167,7 +170,30 @@ func structureFacts(res facts.Result) (container, content *structureFact) {
 	return container, content
 }
 
-func structureStage(res facts.Result) []model.Assertion {
+func wholeFileConfirmedBy(as []model.Assertion) string {
+	for _, a := range as {
+		if a.Passed && !a.Skipped && (a.ID == diagnoses.ChecksumMismatch || a.ID == diagnoses.SizeMismatch) {
+			return a.ID
+		}
+	}
+	return ""
+}
+
+func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
+	observed, passed := "present", present
+	switch {
+	case present:
+	case confirmedBy == diagnoses.ChecksumMismatch:
+		observed, passed = "absent; the whole file matches its checksum", true
+	case confirmedBy == diagnoses.SizeMismatch:
+		observed, passed = "absent; the file has the declared size", true
+	default:
+		observed = "absent"
+	}
+	return newAssertion(diagnoses.BGZFEOFMissing, passed, diagnoses.Values{Declared: "end-of-file block", Observed: observed})
+}
+
+func structureStage(res facts.Result, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
 	var out []model.Assertion
 	for _, s := range []*structureFact{container, content} {
@@ -182,6 +208,9 @@ func structureStage(res facts.Result) []model.Assertion {
 		if !s.Valid {
 			return out
 		}
+	}
+	if container != nil && container.EOFBlock != nil {
+		out = append(out, eofBlockAssertion(*container.EOFBlock, confirmedBy))
 	}
 	if content != nil && content.Format == format.ContentFastq {
 		out = append(out, newAssertion(diagnoses.TrailingBlankLines, content.Blank == 0, diagnoses.Values{

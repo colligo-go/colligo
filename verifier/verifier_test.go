@@ -261,18 +261,69 @@ func TestQuickIsNeverVerified(t *testing.T) {
 	}
 }
 
-func TestQuickBGZFNeedsEOFBlock(t *testing.T) {
-	header := []byte{0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 'B', 'C', 2, 0, 0x1b, 0}
-	body := bytes.Repeat([]byte{7}, 200)
+func withoutEOFBlock(data []byte) []byte {
+	return data[:len(data)-len(format.BGZFEOFBlock())]
+}
+
+func TestQuickBGZFTellsAMissingEOFBlockFromACut(t *testing.T) {
 	dir := t.TempDir()
-	withEOF := write(t, dir, "a.bgz", append(append(append([]byte{}, header...), body...), format.BGZFEOFBlock()...))
-	without := write(t, dir, "b.bgz", append(append([]byte{}, header...), body...))
-	rep := run(t, Options{Quick: true}, withEOF, without)
-	if has(failed(rep.Files[0]), diagnoses.StructureInvalid) {
-		t.Fatalf("EOF block present but rejected: %v", failed(rep.Files[0]))
+	withEOF := bgzfOf(t, fastqText("SRR1", 50, "ACGTACGT"))
+	whole := withoutEOFBlock(withEOF)
+	header := []byte{0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 'B', 'C', 2, 0, 0x1b, 0}
+	rep := run(t, Options{Quick: true},
+		write(t, dir, "a.fastq.bgz", withEOF),
+		write(t, dir, "b.fastq.bgz", whole),
+		write(t, dir, "c.fastq.bgz", whole[:len(whole)-5]),
+		write(t, dir, "d.bgz", append(append([]byte{}, header...), bytes.Repeat([]byte{7}, 200)...)))
+	a, b, c, d := rep.Files[0], rep.Files[1], rep.Files[2], rep.Files[3]
+	if len(failed(a)) != 0 {
+		t.Fatalf("EOF block present: %v", failed(a))
 	}
-	if !has(failed(rep.Files[1]), diagnoses.StructureInvalid) {
-		t.Fatalf("missing EOF block not detected: %v", failed(rep.Files[1]))
+	if got := failed(b); !has(got, diagnoses.BGZFEOFMissing) || has(got, diagnoses.StructureInvalid) || b.Status != StatusQuick {
+		t.Fatalf("a whole last block without the EOF block must be the advisory: %s %v", b.Status, got)
+	}
+	for _, f := range []*FileReport{c, d} {
+		if !has(failed(f), diagnoses.StructureInvalid) {
+			t.Fatalf("%s: a file that ends inside a block must stay invalid: %v", f.Name, failed(f))
+		}
+	}
+}
+
+func TestAChecksumOrSizeOfTheWholeFileSettlesAMissingEOFBlock(t *testing.T) {
+	dir := t.TempDir()
+	data := withoutEOFBlock(bgzfOf(t, fastqText("SRR1", 50, "ACGTACGT")))
+	name := write(t, dir, "s.fastq.bgz", data)
+	sum := md5.Sum(data)
+	size := int64(len(data))
+	cases := []struct {
+		label    string
+		expected Expected
+		passed   bool
+		observed string
+	}{
+		{"nothing to compare", Expected{}, false, "absent"},
+		{"md5", Expected{MD5: hex.EncodeToString(sum[:])}, true, "absent; the whole file matches its checksum"},
+		{"size", Expected{Size: &size}, true, "absent; the file has the declared size"},
+	}
+	for _, tc := range cases {
+		f := run(t, Options{Expected: tc.expected}, name).Files[0]
+		var eof *model.Assertion
+		for i := range f.Assertions {
+			if f.Assertions[i].ID == diagnoses.BGZFEOFMissing {
+				eof = &f.Assertions[i]
+			}
+		}
+		if eof == nil || eof.Passed != tc.passed || eof.Observed != tc.observed {
+			t.Fatalf("%s: %+v", tc.label, eof)
+		}
+		if f.Status != StatusVerified {
+			t.Fatalf("%s: an advisory must not fail the file: %s %v", tc.label, f.Status, failed(f))
+		}
+	}
+	wrong := strings.Repeat("0", 32)
+	f := run(t, Options{Expected: Expected{MD5: wrong}}, name).Files[0]
+	if !has(failed(f), diagnoses.ChecksumMismatch) || has(failed(f), diagnoses.BGZFEOFMissing) {
+		t.Fatalf("a checksum that does not match is the failure, and the structure checks are skipped: %v", failed(f))
 	}
 }
 

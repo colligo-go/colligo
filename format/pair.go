@@ -8,7 +8,7 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
-var pairSuffix = regexp.MustCompile(`^(.*?)(_R|_|\.)([12])(_\d{3})?$`)
+var pairSuffix = regexp.MustCompile(`^(.*?)(_R|\.R|_|\.)([12])(_\d{3})?$`)
 
 func splitMate(base string) (match []string, extensions string) {
 	lower := strings.ToLower(base)
