@@ -95,8 +95,27 @@ func TestARecordedReleaseDeclaresTheAnnotationAndTheGenome(t *testing.T) {
 	if s.Artifacts[0].Format != "gtf" || s.Artifacts[1].Format != "fasta" {
 		t.Fatalf("formats %s %s", s.Artifacts[0].Format, s.Artifacts[1].Format)
 	}
-	if AssemblyOf(s.Artifacts) != "GRCh38" {
-		t.Fatalf("assembly %q", AssemblyOf(s.Artifacts))
+	if AssemblyOf(fetched) != "GRCh38" {
+		t.Fatalf("assembly %q", AssemblyOf(fetched))
+	}
+}
+
+func TestTheAssemblyComesFromMD5SUMSWhenTheGenomeIsNotAsked(t *testing.T) {
+	fetched, err := New(WithTransport(serving(t, human44, "human_44.MD5SUMS")), WithAssets(KindGTF, KindTranscripts)).Fetch(context.Background(), "44")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := AssemblyOf(fetched); got != "GRCh38" {
+		t.Fatalf("assembly %q without the genome among the declared files", got)
+	}
+	release, _ := ParseRelease("44")
+	for _, a := range fetched.Samples[0].Artifacts {
+		if _, ok := AssetOf(a.Name.String(), release, AssemblyOf(fetched)); !ok {
+			t.Fatalf("%s is not an asset of the release", a.Name)
+		}
+	}
+	if got := AssemblyOf(source.Fetched{}); got != "" {
+		t.Fatalf("assembly %q of nothing", got)
 	}
 }
 
@@ -133,7 +152,7 @@ func TestAMouseReleaseHasItsOwnDirectoryAndGenome(t *testing.T) {
 		t.Fatalf("fetched %+v", fetched)
 	}
 	release, _ := ParseRelease("M33")
-	asset, ok := AssetOf("gencode.vM33.annotation.gtf.gz", release, AssemblyOf(arts))
+	asset, ok := AssetOf("gencode.vM33.annotation.gtf.gz", release, AssemblyOf(fetched))
 	if !ok || asset != (Asset{Kind: KindGTF, Assembly: "GRCm39", Release: release}) || release.Organism() != "mouse" {
 		t.Fatalf("asset %+v", asset)
 	}

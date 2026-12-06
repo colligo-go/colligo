@@ -294,6 +294,36 @@ func TestAReferenceWhoseReleaseNothingConfirmsIsBlocking(t *testing.T) {
 	}
 }
 
+func TestAReferenceAskedWithoutItsGenomeTakesTheAssemblyFromMD5SUMS(t *testing.T) {
+	s := newStudy(t)
+	srv := httptest.NewServer(release{files: map[string][]byte{
+		"gencode.v44.annotation.gtf.gz":        gz(t, "##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
+		"gencode.v44.transcripts.fa.gz":        gz(t, ">ENST00000456328.2|ENSG00000290825.1|\nACGT\n"),
+		"GRCh38.primary_assembly.genome.fa.gz": gz(t, ">chr1\nACGT\n"),
+	}})
+	defer srv.Close()
+	base, err := secret.NewEndpoint(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.net = client(t, srv.Client())
+	adapter := gencode.New(gencode.WithTransport(s.net), gencode.WithBaseURL(base), gencode.WithAssets(gencode.KindGTF, gencode.KindTranscripts))
+	res, err := s.run(Request{Source: adapter, Accession: "44", Classification: "public"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 2 || len(res.Assets) != 2 {
+		t.Fatalf("files %d assets %+v", len(res.Files), res.Assets)
+	}
+	kinds := map[string]string{}
+	for _, a := range res.Assets {
+		kinds[a.Kind] = a.Assembly
+	}
+	if kinds[gencode.KindGTF] != "GRCh38" || kinds[gencode.KindTranscripts] != "GRCh38" {
+		t.Fatalf("assets %+v", res.Assets)
+	}
+}
+
 func TestTheOfficialChecksumOfTheFileConfirmsItsRelease(t *testing.T) {
 	r44, _ := gencode.ParseRelease("44")
 	if !confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", r44) {

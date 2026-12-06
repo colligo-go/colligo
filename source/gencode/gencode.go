@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -230,11 +231,27 @@ func AssetOf(file string, release Release, assembly string) (Asset, bool) {
 	return Asset{}, false
 }
 
-// AssemblyOf returns the assembly of the primary genome among the files of
-// a release.
-func AssemblyOf(artifacts []model.Artifact) string {
-	for _, a := range artifacts {
-		if m := genomePattern.FindStringSubmatch(a.Name.String()); m != nil {
+// AssemblyOf returns the assembly of the primary genome of a release: from
+// its declared files, or, when the genome was not asked for, from the
+// MD5SUMS that Fetch read, which lists it.
+func AssemblyOf(fetched source.Fetched) string {
+	var names []string
+	for _, s := range fetched.Samples {
+		for _, a := range s.Artifacts {
+			names = append(names, a.Name.String())
+		}
+	}
+	for _, raw := range fetched.Raw {
+		sums, _ := parseSums(raw.Body)
+		listed := make([]string, 0, len(sums))
+		for name := range sums {
+			listed = append(listed, name)
+		}
+		sort.Strings(listed)
+		names = append(names, listed...)
+	}
+	for _, name := range names {
+		if m := genomePattern.FindStringSubmatch(name); m != nil {
 			return m[1]
 		}
 	}

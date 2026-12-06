@@ -253,11 +253,7 @@ func pairedOf(s model.Sample) *bool {
 
 func recordAsset(ctx context.Context, run *store.Run, experiment string, file store.File, f *acquire.File, fetched source.Fetched) (Asset, error) {
 	release, _ := gencode.ParseRelease(experiment)
-	var artifacts []model.Artifact
-	for _, s := range fetched.Samples {
-		artifacts = append(artifacts, s.Artifacts...)
-	}
-	described, ok := gencode.AssetOf(f.Declared.Name.String(), release, gencode.AssemblyOf(artifacts))
+	described, ok := gencode.AssetOf(f.Declared.Name.String(), release, gencode.AssemblyOf(fetched))
 	if !ok {
 		return Asset{}, fmt.Errorf("%s is not a file this release declares", f.Declared.Name)
 	}
