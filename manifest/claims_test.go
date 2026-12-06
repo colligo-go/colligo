@@ -2,13 +2,20 @@ package manifest
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/md5"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/diagnoses"
+	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/internal/exttool"
 	"github.com/colligo-go/colligo/verifier"
 )
@@ -190,5 +197,66 @@ func TestIndependentVerifierListsWhatItDidNotRecompute(t *testing.T) {
 	_, out = exitCode(t, exe, fq)
 	if strings.Contains(out, "UNCHECKED fact records") || strings.Contains(out, "UNCHECKED fact digests") || strings.Contains(out, "UNCHECKED fact read_order") {
 		t.Errorf("recomputed facts listed as unchecked:\n%s", out)
+	}
+}
+
+func bgzfBlockOf(t *testing.T, payload []byte, withEOF bool) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	w.Extra = []byte{'B', 'C', 2, 0, 0, 0}
+	if _, err := w.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw := b.Bytes()
+	binary.LittleEndian.PutUint16(raw[16:], uint16(len(raw)-1))
+	if withEOF {
+		raw = append(raw, format.BGZFEOFBlock()...)
+	}
+	return raw
+}
+
+func TestIndependentVerifierChecksTheBGZFEndOfFileBlock(t *testing.T) {
+	exe := exttool.Python(t)
+	dir := t.TempDir()
+	reads := fastq("S", 50, 6)
+	noEOF := bgzfBlockOf(t, reads, false)
+	sum := md5.Sum(noEOF)
+	settled := verifier.Options{Expected: verifier.Expected{MD5: hex.EncodeToString(sum[:])}}
+	cases := []struct {
+		name string
+		data []byte
+		opts verifier.Options
+		edit func(map[string]any)
+	}{
+		{"missing, claimed present", noEOF, verifier.Options{}, func(a map[string]any) { a["passed"] = true }},
+		{"present, claimed missing", bgzfBlockOf(t, reads, true), verifier.Options{}, func(a map[string]any) { a["passed"] = false }},
+		{"missing and settled by the checksum, claimed unsettled", noEOF, settled, func(a map[string]any) { a["passed"] = false }},
+	}
+	for i, c := range cases {
+		cert := certifyWith(t, dir, fmt.Sprintf("eof%d.fastq.bgz", i), c.data, c.opts)
+		data := strings.TrimSuffix(cert, CertificateSuffix)
+		if code, out := exitCode(t, exe, cert, data); code != 0 {
+			t.Fatalf("%s: the honest certificate must agree, exit %d\n%s", c.name, code, out)
+		}
+		tampered := mutate(t, cert, func(d map[string]any) { c.edit(assertionOf(t, d, diagnoses.BGZFEOFMissing)) })
+		if code, out := exitCode(t, exe, tampered, data); code != 1 {
+			t.Errorf("%s: tampered exit %d, want 1\n%s", c.name, code, out)
+		}
+	}
+	cert := certifyWith(t, dir, "fact.fastq.bgz", noEOF, verifier.Options{})
+	tampered := mutate(t, cert, func(d map[string]any) {
+		for _, f := range d["facts"].([]any) {
+			fact := f.(map[string]any)
+			if fact["kind"] == "structure" && strings.HasPrefix(fact["extractor_version"].(string), "bgzf") {
+				fact["value"].(map[string]any)["eof_block"] = true
+			}
+		}
+	})
+	if code, out := exitCode(t, exe, tampered, strings.TrimSuffix(cert, CertificateSuffix)); code != 1 {
+		t.Errorf("an end-of-file block claimed on a file without one: exit %d, want 1\n%s", code, out)
 	}
 }

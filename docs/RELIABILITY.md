@@ -94,12 +94,12 @@ The worst mode. A cut `.gz` decompresses partially. Many downstream tools accept
 
 **Defence.** Structural validation of the format at the end of every download, **after** the checksum and **before** the rename to the final name. The goal is to verify that the file ends where it should end.
 
-Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, and the verification is cheap. For plain gzip and FASTQ there is none — ISIZE only checks by decompressing everything, and counting lines too. In these formats the validation is a full read of the decompressed content. That is why it happens **once per hash root and validator version** (`DESIGN.md`, "Facts and assertions"), and the same read extracts the counts and IDs used by M5 and M15.
+Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the writer adds it, and the verification is cheap. For plain gzip and FASTQ there is none — ISIZE only checks by decompressing everything, and counting lines too. In these formats the validation is a full read of the decompressed content. That is why it happens **once per hash root and validator version** (`DESIGN.md`, "Facts and assertions"), and the same read extracts the counts and IDs used by M5 and M15.
 
 | Format      | Prefix          | End-of-file verification                                                                                                                    |
 | ----------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip        | `1f 8b`         | last member closes; ISIZE matches the decompressed size mod 2^32                                                                            |
-| bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; EOF block present                                                                                     |
+| bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; a missing EOF block is the `advisory` `bgzf_eof_missing`                                              |
 | bam         | `BAM\1` in bgzf | bgzf EOF block present                                                                                                                      |
 | cram        | `CRAM`          | EOF container present                                                                                                                       |
 | fastq / .gz | `@`             | line count a multiple of 4; last line complete; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
@@ -115,6 +115,8 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, and the v
 The declared format comes from the profile or the TOML. Inferred from the extension → `confidence = inferred` and `advisory`.
 
 Structural validation failure → status `invalid`, severity `blocking`. The file never reaches `done`, therefore never counts toward completeness, therefore never leaks into the pipeline as if it were good.
+
+**A BGZF without its end-of-file block is not a structural failure.** The SAM specification says the 28-byte EOF block *should* be written, not that it must, and real writers leave it out: the submitted files of two ENA runs measured for M5 (`VALIDATION.md`, "Mate IDs") have whole blocks up to the last byte, no EOF block, an MD5 equal to the published one, and every block closed at the end of a read. Calling them `invalid` with "download again" was wrong twice: nothing was broken, and a new download gives the same bytes. So the BGZF fact records `eof_block`, and its absence is the `advisory` `bgzf_eof_missing` (M4, exit 0). The cost is stated as it is: when blocks close at read boundaries, a copy cut exactly between two blocks leaves a file whose blocks and reads are all whole, and only the EOF block, or a reference from outside the file, can show the cut. That reference settles it: when a checksum of the whole file (`--expected` or the source's MD5) or the size the source declares matches, `bgzf_eof_missing` passes. A cut anywhere else is still `structure_invalid`: a BSIZE that runs past the end, or a last block whose deflate data, CRC or length does not close. `check --quick` reads the last 64 KiB, the largest a BGZF block can be, and tells the same two cases apart: a last block that inflates whole to its CRC and length is the advisory, any other ending without the EOF block is `structure_invalid`.
 
 **If I had to choose a single defence in this document, it would be this one.**
 

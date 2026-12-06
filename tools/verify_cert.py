@@ -241,12 +241,29 @@ def verify(cert, path):
             chained = decompresses and has_bgzf_chain(path)
             verdicts["bgzf"] = chained
             expect("bgzf structure.valid", fact["value"]["valid"], chained)
+            eof_block = ends_with_bgzf_eof(path)
+            expect("bgzf structure.eof_block", fact["value"].get("eof_block"), eof_block)
 
+    whole_file_confirmed = any(
+        a["id"] in ("checksum_mismatch", "size_mismatch") and a["passed"] and not a.get("skipped")
+        for a in cert["assertions"]
+    )
     for a in cert["assertions"]:
         if a.get("skipped"):
             continue
         problems.extend(check_assertion(a, size, recomputed, parsed, verdicts, structure_formats))
+        if a["id"] == "bgzf_eof_missing":
+            problems.extend(check_eof_block(a, path, whole_file_confirmed))
     return problems
+
+
+def check_eof_block(a, path, whole_file_confirmed):
+    if not is_gzip(path):
+        return ["assertion bgzf_eof_missing on a file that is not gzip"]
+    settled = ends_with_bgzf_eof(path) or whole_file_confirmed
+    if a["passed"] != settled:
+        return ["assertion bgzf_eof_missing: result disagrees with the end of the file and the checks of the whole file"]
+    return []
 
 
 def check_assertion(a, size, recomputed, parsed, verdicts, structure_formats):
@@ -282,7 +299,7 @@ RECALCULATED_FACTS = {
     "read_ends": ("fastq",),
     "read_order": ("fastq",),
 }
-RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid"}
+RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid", "bgzf_eof_missing"}
 
 
 def unchecked(cert):
@@ -336,16 +353,22 @@ def bgzf_block_size(f, offset, file_size):
 
 def has_bgzf_chain(path):
     file_size = os.path.getsize(path)
-    offset, last = 0, None
+    offset = 0
     with open(path, "rb") as f:
         while offset < file_size:
             size = bgzf_block_size(f, offset, file_size)
             if size is None:
                 return False
-            offset, last = offset + size, offset
-        if last is None or file_size - last != len(BGZF_EOF):
+            offset += size
+    return file_size > 0
+
+
+def ends_with_bgzf_eof(path):
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        if f.tell() < len(BGZF_EOF):
             return False
-        f.seek(last)
+        f.seek(-len(BGZF_EOF), os.SEEK_END)
         return f.read() == BGZF_EOF
 
 

@@ -203,7 +203,7 @@ func bgzfBlocks(t testing.TB, n int) []byte {
 	return out
 }
 
-func TestContainerBgzfEOFBlock(t *testing.T) {
+func TestContainerBgzfRecordsTheEOFBlockWithoutRequiringIt(t *testing.T) {
 	v := bgzfValidator{}
 	for _, withEOF := range []bool{true, false} {
 		e := v.NewExtractor()
@@ -215,13 +215,25 @@ func TestContainerBgzfEOFBlock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var s structureValue
+		var s containerValue
 		if err := json.Unmarshal(facts[0].Value, &s); err != nil {
 			t.Fatal(err)
 		}
-		if s.Valid != withEOF {
-			t.Errorf("withEOF=%v: %+v", withEOF, s)
+		if !s.Valid || s.EOFBlock == nil || *s.EOFBlock != withEOF {
+			t.Errorf("withEOF=%v: %s", withEOF, facts[0].Value)
 		}
+	}
+}
+
+func TestPlainGzipCarriesNoEOFBlockField(t *testing.T) {
+	e := gzipValidator{}.NewExtractor()
+	e.Write([]byte{0x1f, 0x8b})
+	facts, err := e.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(facts[0].Value), "eof_block") {
+		t.Errorf("a plain gzip has no BGZF end-of-file block to report: %s", facts[0].Value)
 	}
 }
 
@@ -333,7 +345,7 @@ func TestRegistry(t *testing.T) {
 func TestBGZFTailIsFoundWhateverTheWriteSplit(t *testing.T) {
 	body := bgzfBlocks(t, 4)
 	full := append(append([]byte{}, body...), BGZFEOFBlock()...)
-	valid := func(parts ...[]byte) bool {
+	eofBlock := func(parts ...[]byte) bool {
 		e := bgzfValidator{}.NewExtractor()
 		for _, p := range parts {
 			e.Write(p)
@@ -342,24 +354,63 @@ func TestBGZFTailIsFoundWhateverTheWriteSplit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var s structureValue
+		var s containerValue
 		if err := json.Unmarshal(facts[0].Value, &s); err != nil {
 			t.Fatal(err)
 		}
-		return s.Valid
+		if !s.Valid || s.EOFBlock == nil {
+			t.Fatalf("whole blocks must be valid and say whether the EOF block is there: %s", facts[0].Value)
+		}
+		return *s.EOFBlock
 	}
 	for i := 0; i <= len(full); i++ {
 		for j := i; j <= len(full); j += 7 {
-			if !valid(full[:i], full[i:j], full[j:]) {
+			if !eofBlock(full[:i], full[i:j], full[j:]) {
 				t.Fatalf("EOF block lost when split at %d and %d", i, j)
 			}
 		}
 	}
 	for i := 0; i <= len(body); i += 5 {
-		if valid(body[:i], body[i:]) {
-			t.Fatalf("a file without the EOF block was accepted (split %d)", i)
+		if eofBlock(body[:i], body[i:]) {
+			t.Fatalf("an EOF block was seen where there is none (split %d)", i)
 		}
 	}
+}
+
+func TestEndsOnBGZFBlockTellsAWholeLastBlockFromACutOne(t *testing.T) {
+	body := bgzfBlocks(t, 4)
+	last := bgzfBlock(t, bytes.Repeat([]byte("ACGT"), 300))
+	whole := append(append([]byte{}, body...), last...)
+	cases := []struct {
+		name string
+		tail []byte
+		want bool
+	}{
+		{"EOF block at the end", append(append([]byte{}, whole...), BGZFEOFBlock()...), true},
+		{"whole last block, no EOF block", whole, true},
+		{"only the last block", last, true},
+		{"cut inside the last block", whole[:len(whole)-5], false},
+		{"cut inside the last header", whole[:len(body)+7], false},
+		{"last block with a wrong CRC", withByteFlipped(whole, len(whole)-8), false},
+		{"last block with a wrong length", withByteFlipped(whole, len(whole)-1), false},
+		{"no block at all", bytes.Repeat([]byte{7}, 300), false},
+		{"empty", nil, false},
+	}
+	for _, tc := range cases {
+		if got := EndsOnBGZFBlock(tc.tail); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	big := append(bytes.Repeat([]byte{9}, 3*BGZFMaxBlock), whole...)
+	if !EndsOnBGZFBlock(big[len(big)-BGZFMaxBlock:]) {
+		t.Error("the last BGZFMaxBlock bytes must be enough")
+	}
+}
+
+func withByteFlipped(data []byte, at int) []byte {
+	out := bytes.Clone(data)
+	out[at] ^= 0xff
+	return out
 }
 
 func TestFastqCRLFCountsBasesWithoutTheCarriageReturn(t *testing.T) {

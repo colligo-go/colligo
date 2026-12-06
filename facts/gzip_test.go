@@ -133,20 +133,23 @@ func TestBGZFStructure(t *testing.T) {
 	for half > 0 && raw[half-1] != '\n' {
 		half++
 	}
+	noEOF := bgzf(t, raw, false)
 	cases := []struct {
 		name  string
 		data  []byte
 		valid bool
+		eof   bool
 	}{
-		{"well formed", bgzf(t, raw, true), true},
-		{"BSIZE larger than the block", lieAboutFirstBlockSize(bgzf(t, raw, true), 5), false},
-		{"BSIZE smaller than the block", lieAboutFirstBlockSize(bgzf(t, raw, true), -5), false},
+		{"well formed", bgzf(t, raw, true), true, true},
+		{"BSIZE larger than the block", lieAboutFirstBlockSize(bgzf(t, raw, true), 5), false, true},
+		{"BSIZE smaller than the block", lieAboutFirstBlockSize(bgzf(t, raw, true), -5), false, true},
 		{"EOF block in the middle and none at the end",
-			bytes.Join([][]byte{bgzf(t, raw[:half], false), eof, bgzf(t, raw[half:], false)}, nil), false},
+			bytes.Join([][]byte{bgzf(t, raw[:half], false), eof, bgzf(t, raw[half:], false)}, nil), true, false},
 		{"EOF block in the middle and at the end",
-			bytes.Join([][]byte{bgzf(t, raw[:half], false), eof, bgzf(t, raw[half:], true)}, nil), true},
-		{"two EOF blocks at the end", append(bgzf(t, raw, true), eof...), true},
-		{"no EOF block", bgzf(t, raw, false), false},
+			bytes.Join([][]byte{bgzf(t, raw[:half], false), eof, bgzf(t, raw[half:], true)}, nil), true, true},
+		{"two EOF blocks at the end", append(bgzf(t, raw, true), eof...), true, true},
+		{"no EOF block", noEOF, true, false},
+		{"no EOF block and cut inside the last block", noEOF[:len(noEOF)-5], false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,6 +159,10 @@ func TestBGZFStructure(t *testing.T) {
 			}
 			if got := allValid(t, res); got != tc.valid {
 				t.Fatalf("valid = %v, want %v: %+v", got, tc.valid, structures(t, res))
+			}
+			container := structureOf(t, res, format.ContainerBgzf)
+			if container.EOFBlock == nil || *container.EOFBlock != tc.eof {
+				t.Fatalf("eof_block = %v, want %v", container.EOFBlock, tc.eof)
 			}
 		})
 	}

@@ -1,14 +1,56 @@
 package format
 
 import (
+	"bytes"
+	"compress/flate"
 	"encoding/binary"
 	"fmt"
+	"hash/crc32"
+	"io"
 )
 
 const (
 	gzipFixedHeader = 12
 	gzipTrailer     = 8
 )
+
+// BGZFMaxBlock is the largest a BGZF block can be, compressed or not: BSIZE
+// and ISIZE are bounded by 64 KiB. The last block of a file therefore starts
+// within its last BGZFMaxBlock bytes.
+const BGZFMaxBlock = 64 << 10
+
+// EndsOnBGZFBlock reports whether tail, the end of a BGZF file, finishes with
+// a whole block: one whose BSIZE reaches exactly the last byte and whose
+// deflate data inflates to the length and CRC-32 of its trailer. A file cut
+// inside its last block does not; a file without the EOF block, whose last
+// data block is whole, does. tail needs at most the last BGZFMaxBlock bytes.
+func EndsOnBGZFBlock(tail []byte) bool {
+	for start := max(0, len(tail)-BGZFMaxBlock); start+gzipFixedHeader <= len(tail); start++ {
+		h := tail[start:]
+		if h[0] != gzipMagic[0] || h[1] != gzipMagic[1] || h[2] != 8 || h[3]&0x04 == 0 {
+			continue
+		}
+		header := gzipFixedHeader + int(binary.LittleEndian.Uint16(h[10:]))
+		if header > len(h) {
+			continue
+		}
+		size, ok := blockSize(h[gzipFixedHeader:header])
+		if ok && size == int64(len(h)) && size >= int64(header+gzipTrailer) && wholeBlock(h, header) {
+			return true
+		}
+	}
+	return false
+}
+
+func wholeBlock(block []byte, header int) bool {
+	trailer := block[len(block)-gzipTrailer:]
+	inflated := flate.NewReader(bytes.NewReader(block[header : len(block)-gzipTrailer]))
+	defer inflated.Close()
+	sum := crc32.NewIEEE()
+	n, err := io.Copy(sum, io.LimitReader(inflated, BGZFMaxBlock+1))
+	return err == nil && n <= BGZFMaxBlock &&
+		sum.Sum32() == binary.LittleEndian.Uint32(trailer) && uint32(n) == binary.LittleEndian.Uint32(trailer[4:])
+}
 
 type blockWalker struct {
 	head  []byte

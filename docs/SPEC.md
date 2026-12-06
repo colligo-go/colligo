@@ -742,7 +742,7 @@ Order of cost, from largest to smallest: network, decompression, parser, hash, d
 - The ceiling is the per-domain limit of this section, configurable. The defaults stop being a fixed value and become a ceiling.
 - Each decision is recorded in a `debug` log with the observed throughput; the per-domain summary goes to `tool_runs`.
 
-**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (the BGZF EOF block; in plain text, whether the last byte is a newline) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
+**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (for BGZF the last 64 KiB: the EOF block, or else whether the last block is whole, which separates the advisory `bgzf_eof_missing` from a cut; in plain text, whether the last byte is a newline) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
 
 ---
 

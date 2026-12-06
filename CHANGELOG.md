@@ -19,6 +19,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - When a samplesheet is compared with a source and only the samplesheet checks failed, the verdict names the samplesheet, not the runs.
 - CONFIDENTIALITY §5.5: no log writes a response body or header, at any level; the earlier text said debug prints bodies.
 - The FASTQ extractor version is `fastq-5`; facts of `fastq-4` are recomputed.
+- The BGZF validator version is `bgzf-3`: its structure fact records `eof_block`, and facts of `bgzf-2` are recomputed.
 - The bioconda recipe draft pins the `v0.2.0` release tarball by its `sha256` and the commit of the tag; `conda-build` passes against the real GitHub tarball.
 - SPEC §4 gains `downloading → superseded`, which the resume contract already required when the validator changes during a download.
 - SPEC §5, §8 and RELIABILITY M20 state the order of writes the model derived and the premises the code must guarantee: the directory of a new `.part` synced before its first group is `verified`; a failed `fsync` ends the session; a group after the safe point, even one verified after a gap, goes back to `pending` in a durable commit before the truncation; `verifying → validating` is durable before the rename; a checksum that does not match sends every group back to `pending`; a restart that finds the final name in place validates the file under it before the `fsync` of the directory and `done`.
@@ -26,6 +27,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Fixed
 
 - A dot before `R1`/`R2` is a mate suffix: `sample.R1.fastq.gz` and `sample.R2.fastq.gz`, or `sample.R1_001.fq.gz` and `sample.R2_001.fq.gz`, pair by name. Before, they were checked as unpaired files; 2 of the 9 paired submissions measured for `pair_order` were named this way.
+- A BGZF file without its end-of-file block, but whose blocks are whole up to the last byte, is the `advisory` `bgzf_eof_missing` (M4, exit 0), no longer `structure_invalid` with "download again". The block is recommended, not required, and the submitted files of two ENA runs, with the archive's MD5, lacked it. A matching checksum or size of the whole file (`--expected`, or the source's MD5 or size) makes the assertion pass; a BSIZE that runs past the end, or a last block that does not inflate whole, is still `structure_invalid`. `check --quick` reads the last 64 KiB to tell the two apart, and `tools/verify_cert.py` checks `eof_block` and the assertion. Synthetic fixture `bgzf-cut.fastq.bgz`; `bgzf-no-eof.fastq.bgz` now expects the advisory.
 
 ## [0.2.0] - 2026-11-01
 

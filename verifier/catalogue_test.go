@@ -44,6 +44,9 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 		diagnoses.StructureInvalid: func() Report {
 			return run(t, Options{}, write(t, dir, "cut.fastq", reads(5)[:40]))
 		},
+		diagnoses.BGZFEOFMissing: func() Report {
+			return run(t, Options{}, write(t, dir, "noeof.fastq.bgz", withoutEOFBlock(bgzfOf(t, reads(5)))))
+		},
 		diagnoses.FormatUnknown: func() Report {
 			return run(t, Options{}, write(t, dir, "mystery.dat", []byte{0, 1, 2, 3, 4, 5}))
 		},

@@ -88,7 +88,7 @@ Header forms seen:
 
 Then `colligo check` itself was run on each pair. `pair_order` passed on 32 of them, and on a 33rd when it was paired by a samplesheet: ERR13890016 submitted is named `….R1_001.fq.gz`, and a dot before `R1` is not a mate suffix, so the names do not pair. The two remaining pairs, the submitted files of ERR16088584 and ERR17365802, never reached the pair checks: they carry BGZF block headers and no BGZF end-of-file block, so they are `structure_invalid` although their MD5 equals the published one and `gzip -t` accepts them. Both findings belong to earlier rules (pair names, M4) and were left as they are; see `ROADMAP.md`.
 
-Fixed afterwards: a dot before `R1`/`R2` is now a mate suffix. Beside ERR13890016, the submitted files of ERR17365802 use it (`….R1.fastq.gz`), which the count above missed because those files stopped at the BGZF check first: 2 of the 9 paired submissions.
+Fixed afterwards: a dot before `R1`/`R2` is now a mate suffix. Beside ERR13890016, the submitted files of ERR17365802 use it (`….R1.fastq.gz`), which the count above missed because those files stopped at the BGZF check first: 2 of the 9 paired submissions. And a BGZF without its end-of-file block is now the `advisory` `bgzf_eof_missing`: each of the four submitted BGZF files has whole blocks up to the last byte and every block closed at the end of a read. Run again, the submitted pairs of ERR16088584, ERR17365802 and ERR13890016 are `verified`, the first two with that advisory, and all three pair by name and pass `pair_count`, `pair_ids` and `pair_order`.
 
 ## Real uses
 

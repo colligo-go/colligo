@@ -1,0 +1,12 @@
+{
+  "generator": "internal/corpus",
+  "description": "BGZF without the EOF block, cut 100 bytes before the end of its last block",
+  "size": 20634,
+  "sha256": "192a301533cbf3b063d3cb9487078658cfed244694a9e2997c75c5b122ee4ccf",
+  "recorded_at": "2026-12-06T00:13:49Z",
+  "expect": {
+    "failed": [
+      "structure_invalid"
+    ]
+  }
+}
