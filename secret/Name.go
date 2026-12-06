@@ -34,3 +34,13 @@ func (n Name) Raw(fs fsaccess.FSAccess) string {
 	_ = fs
 	return n.raw
 }
+
+// WithSuffix names the file next to n whose name adds suffix, such as the
+// .part of a download. The classification of n carries over.
+func (n Name) WithSuffix(suffix string) Name {
+	out := Name{raw: n.raw + suffix, restricted: n.restricted}
+	if n.restricted {
+		out.opaque = n.opaque + suffix
+	}
+	return out
+}

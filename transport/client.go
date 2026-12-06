@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"mime"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/buildinfo"
@@ -48,9 +50,10 @@ var defaultContentTypes = []string{
 	"text/xml",
 }
 
-// Client is a Transport for metadata: GET only, rate limited per domain,
-// retrying what is transient, bounded in time and in size. It is safe for
-// concurrent use.
+// Client is a Transport for metadata and data: GET only, rate limited per
+// domain, retrying what is transient before the body, bounded in time. A
+// metadata body is bounded in size and media type; a data body, asked for
+// with a ByteRange, is streamed. It is safe for concurrent use.
 type Client struct {
 	http           *http.Client
 	userAgent      string
@@ -65,6 +68,7 @@ type Client struct {
 	clock          Clock
 	jitter         func(time.Duration) time.Duration
 	logger         Logger
+	observe        func(Signal)
 	spacing        *spacer
 }
 
@@ -85,6 +89,7 @@ func New(opts ...Option) (*Client, error) {
 		clock:          systemClock{},
 		jitter:         boundedJitter,
 		logger:         silentLogger{},
+		observe:        func(Signal) {},
 		spacing:        newSpacer(),
 	}
 	for domain, perSecond := range defaultRates {
@@ -101,13 +106,30 @@ func New(opts ...Option) (*Client, error) {
 	return c, nil
 }
 
-func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRange) (*Response, error) {
-	if rng != nil {
-		return nil, &RangeNotImplementedError{}
+// Domain names the per-domain bucket an endpoint falls in: the longest
+// configured domain that matches its host, or the host itself. It is empty
+// for an endpoint the client cannot fetch.
+func (c *Client) Domain(endpoint secret.Endpoint) string {
+	target, err := parseTarget(endpoint)
+	if err != nil {
+		return ""
 	}
+	domain, _ := c.rateFor(strings.ToLower(target.Hostname()))
+	return domain
+}
+
+func parseTarget(endpoint secret.Endpoint) (*url.URL, error) {
 	target, err := url.Parse(endpoint.Reveal())
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Hostname() == "" {
 		return nil, &UnsupportedEndpointError{Endpoint: endpoint}
+	}
+	return target, nil
+}
+
+func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRange) (*Response, error) {
+	target, err := parseTarget(endpoint)
+	if err != nil {
+		return nil, err
 	}
 	domain, perSecond := c.rateFor(strings.ToLower(target.Hostname()))
 	interval := time.Second / time.Duration(perSecond)
@@ -117,13 +139,17 @@ func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRan
 		if err := c.awaitSlot(ctx, domain, interval); err != nil {
 			return nil, err
 		}
-		c.logger.Debug("metadata request",
+		c.logger.Debug("http request",
 			logf.Endpoint("url", endpoint),
+			logf.Str("range", rangeHeader(rng)),
 			logf.Int("attempt", int64(attempt+1)),
 			logf.Int("attempts", int64(c.maxAttempts)))
-		resp, fail := c.attempt(ctx, endpoint, target)
+		resp, fail := c.attempt(ctx, endpoint, target, rng)
 		if fail == nil {
 			return resp, nil
+		}
+		if fail.signal != "" {
+			c.observe(Signal{Domain: domain, Kind: fail.signal, RetryAfter: fail.retryAfter})
 		}
 		if !fail.retryable {
 			return nil, fail.err
@@ -136,7 +162,7 @@ func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRan
 			break
 		}
 		delay := max(c.backoff(attempt), fail.retryAfter)
-		c.logger.Warn("metadata request will be retried",
+		c.logger.Warn("http request will be retried",
 			logf.Endpoint("url", endpoint),
 			logf.Str("delay", delay.String()),
 			logf.Err(last))
@@ -151,16 +177,24 @@ type failure struct {
 	err        error
 	retryable  bool
 	retryAfter time.Duration
+	signal     SignalKind
 }
 
-func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *url.URL) (*Response, *failure) {
-	attemptCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
+func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *url.URL, rng *ByteRange) (*Response, *failure) {
+	attemptCtx, cancel, guard := c.attemptContext(ctx, rng != nil)
 	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		cancel()
 		return nil, &failure{err: &UnsupportedEndpointError{Endpoint: endpoint}}
 	}
 	req.Header.Set("User-Agent", c.userAgent)
+	if rng != nil {
+		req.Header.Set("Range", rangeHeader(rng))
+		req.Header.Set("Accept-Encoding", "identity")
+		if rng.IfRange != "" {
+			req.Header.Set("If-Range", rng.IfRange)
+		}
+	}
 
 	started := c.clock.Now()
 	resp, err := c.http.Do(req)
@@ -169,15 +203,20 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 		if ctx.Err() != nil {
 			return nil, &failure{err: ctx.Err()}
 		}
-		c.logger.Debug("metadata request failed",
+		err = guard.explain(withoutURL(err))
+		c.logger.Debug("http request failed",
 			logf.Endpoint("url", endpoint),
 			logf.Duration("elapsed", c.clock.Now().Sub(started)),
-			logf.Err(withoutURL(err)))
-		return nil, &failure{err: withoutURL(err), retryable: true}
+			logf.Err(err))
+		signal := Reset
+		if errors.Is(err, context.DeadlineExceeded) {
+			signal = TimedOut
+		}
+		return nil, &failure{err: err, retryable: true, signal: signal}
 	}
 
 	status := resp.StatusCode
-	c.logger.Debug("metadata response",
+	c.logger.Debug("http response",
 		logf.Endpoint("url", endpoint),
 		logf.Int("status", int64(status)),
 		logf.Duration("elapsed", c.clock.Now().Sub(started)),
@@ -185,30 +224,134 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 		logf.Int("content_length", resp.ContentLength),
 		logf.Duration("retry_after", c.parseRetryAfter(resp.Header.Get("Retry-After"))))
 	switch {
+	case rng != nil && (status == http.StatusOK || status == http.StatusPartialContent || status == http.StatusPreconditionFailed):
+		return c.acceptData(endpoint, resp, rng, cancel, guard)
 	case status >= 200 && status < 300:
-		accepted, fail := c.accept(endpoint, resp, cancel)
-		return accepted, fail
+		return c.accept(endpoint, resp, cancel)
 	case status == http.StatusNotFound || status == http.StatusGone:
 		drain(resp, cancel)
 		return nil, &failure{err: &NotFoundError{Endpoint: endpoint, Status: status}}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		drain(resp, cancel)
-		c.logger.Warn("metadata source refused access", logf.Endpoint("url", endpoint), logf.Str("status", strconv.Itoa(status)))
+		c.logger.Warn("source refused access", logf.Endpoint("url", endpoint), logf.Str("status", strconv.Itoa(status)))
 		return nil, &failure{err: &AuthError{Endpoint: endpoint, Status: status}}
 	case status == http.StatusTooManyRequests || status >= 500:
 		retryAfter := c.parseRetryAfter(resp.Header.Get("Retry-After"))
 		contentType := mediaType(resp.Header.Get("Content-Type"))
 		drain(resp, cancel)
+		signal := SignalKind("")
+		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+			signal = Throttled
+		}
 		return nil, &failure{
 			err:        &StatusError{Endpoint: endpoint, Status: status, ContentType: contentType},
 			retryable:  true,
 			retryAfter: retryAfter,
+			signal:     signal,
 		}
 	default:
 		contentType := mediaType(resp.Header.Get("Content-Type"))
 		drain(resp, cancel)
 		return nil, &failure{err: &StatusError{Endpoint: endpoint, Status: status, ContentType: contentType}}
 	}
+}
+
+func (c *Client) attemptContext(ctx context.Context, data bool) (context.Context, context.CancelFunc, *watchdog) {
+	if !data {
+		attemptCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
+		return attemptCtx, cancel, nil
+	}
+	attemptCtx, cancel := context.WithCancel(ctx)
+	guard := &watchdog{limit: c.attemptTimeout}
+	guard.timer = time.AfterFunc(c.attemptTimeout, func() {
+		guard.fired.Store(true)
+		cancel()
+	})
+	return attemptCtx, func() { guard.timer.Stop(); cancel() }, guard
+}
+
+func (c *Client) acceptData(endpoint secret.Endpoint, resp *http.Response, rng *ByteRange, cancel context.CancelFunc, guard *watchdog) (*Response, *failure) {
+	status := resp.StatusCode
+	validator := validatorOf(resp.Header)
+	superseded := &SupersededError{Endpoint: endpoint, Status: status, Sent: rng.IfRange, Got: validator}
+	if status == http.StatusPreconditionFailed {
+		drain(resp, cancel)
+		return nil, &failure{err: superseded}
+	}
+	if rng.IfRange != "" && validator != rng.IfRange && (status == http.StatusOK || validator != "") {
+		drain(resp, cancel)
+		return nil, &failure{err: superseded}
+	}
+	out := &Response{
+		Status:        status,
+		ContentType:   resp.Header.Get("Content-Type"),
+		ContentLength: resp.ContentLength,
+		Total:         -1,
+		Validator:     validator,
+		Body:          &idleBody{rc: resp.Body, guard: guard, cancel: cancel},
+	}
+	switch status {
+	case http.StatusOK:
+		if rng.Start > 0 {
+			drain(resp, cancel)
+			return nil, &failure{err: &RangeUnsupportedError{Endpoint: endpoint, Start: rng.Start}}
+		}
+		out.Total = resp.ContentLength
+	default:
+		start, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if !ok || start != rng.Start {
+			drain(resp, cancel)
+			return nil, &failure{err: &RangeUnsupportedError{Endpoint: endpoint, Start: rng.Start}}
+		}
+		out.Start, out.Total = start, total
+	}
+	return out, nil
+}
+
+func rangeHeader(rng *ByteRange) string {
+	switch {
+	case rng == nil:
+		return "none"
+	case rng.End < 0:
+		return "bytes=" + strconv.FormatInt(rng.Start, 10) + "-"
+	default:
+		return "bytes=" + strconv.FormatInt(rng.Start, 10) + "-" + strconv.FormatInt(rng.End, 10)
+	}
+}
+
+func validatorOf(h http.Header) string {
+	if etag := strings.TrimSpace(h.Get("ETag")); etag != "" && !strings.HasPrefix(etag, "W/") {
+		return etag
+	}
+	return strings.TrimSpace(h.Get("Last-Modified"))
+}
+
+func parseContentRange(value string) (start, total int64, ok bool) {
+	spec, found := strings.CutPrefix(strings.TrimSpace(value), "bytes ")
+	if !found {
+		return 0, 0, false
+	}
+	span, size, found := strings.Cut(spec, "/")
+	if !found {
+		return 0, 0, false
+	}
+	first, last, found := strings.Cut(span, "-")
+	if !found {
+		return 0, 0, false
+	}
+	start, err1 := strconv.ParseInt(first, 10, 64)
+	end, err2 := strconv.ParseInt(last, 10, 64)
+	if err1 != nil || err2 != nil || start < 0 || end < start {
+		return 0, 0, false
+	}
+	if size == "*" {
+		return start, -1, true
+	}
+	total, err := strconv.ParseInt(size, 10, 64)
+	if err != nil || total <= end {
+		return 0, 0, false
+	}
+	return start, total, true
 }
 
 func (c *Client) accept(endpoint secret.Endpoint, resp *http.Response, cancel context.CancelFunc) (*Response, *failure) {
@@ -227,6 +370,7 @@ func (c *Client) accept(endpoint secret.Endpoint, resp *http.Response, cancel co
 		Status:        resp.StatusCode,
 		ContentType:   resp.Header.Get("Content-Type"),
 		ContentLength: resp.ContentLength,
+		Total:         resp.ContentLength,
 		Body:          body,
 	}, nil
 }
@@ -329,6 +473,42 @@ func (b *boundedBody) Read(p []byte) (int, error) {
 		return n - int(b.read-b.limit), b.exceeded
 	}
 	return n, err
+}
+
+type watchdog struct {
+	timer *time.Timer
+	limit time.Duration
+	fired atomic.Bool
+}
+
+func (w *watchdog) explain(err error) error {
+	if w == nil || !w.fired.Load() {
+		return err
+	}
+	return fmt.Errorf("no data for %s: %w", w.limit, context.DeadlineExceeded)
+}
+
+type idleBody struct {
+	rc     io.ReadCloser
+	guard  *watchdog
+	cancel context.CancelFunc
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if err != nil && err != io.EOF {
+		return n, b.guard.explain(err)
+	}
+	if !b.guard.fired.Load() {
+		b.guard.timer.Reset(b.guard.limit)
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	err := b.rc.Close()
+	b.cancel()
+	return err
 }
 
 func (b *boundedBody) Close() error {

@@ -42,3 +42,11 @@ func statFailure(err error) error {
 	}
 	return err
 }
+
+func readFailure(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("%s: %w", pe.Op, pe.Err)
+	}
+	return err
+}

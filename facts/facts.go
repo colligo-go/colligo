@@ -33,6 +33,10 @@ type Options struct {
 	// MD5 computes the MD5 of the file without the rest of Hashes, for the
 	// comparison with the checksums a source publishes.
 	MD5 bool
+	// Sinks receive every byte of the read, in order, each in its own
+	// goroutine beside the hashes and extractors: the .part writer of a
+	// download is one. An error from a sink ends the read and is returned.
+	Sinks []io.Writer
 }
 
 type Result struct {
@@ -97,6 +101,9 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 	if opts.Hashes || opts.MD5 {
 		consumers = append(consumers, sink(md5h))
+	}
+	for _, w := range opts.Sinks {
+		consumers = append(consumers, sink(w))
 	}
 	switch {
 	case contnr != nil:

@@ -81,6 +81,13 @@ func TestLightDoorDoesNotImportStore(t *testing.T) {
 	}
 }
 
+func TestDownloaderKeepsItsJournalOutsideTheStore(t *testing.T) {
+	all := load(t)
+	if hits := reaches(all, module+"/downloader", module+"/store"); len(hits) > 0 {
+		t.Errorf("downloader imports %v", hits)
+	}
+}
+
 func TestRequestKnowsNothingOfTheChecksTheStoreOrTheNetwork(t *testing.T) {
 	all := load(t)
 	for _, forbidden := range []string{"verifier", "facts", "store", "transport", "source", "render"} {

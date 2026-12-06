@@ -83,7 +83,7 @@ func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Option
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return unreadable(rep, err), nil
+		return unreadable(rep, readFailure(err)), nil
 	}
 	observed, err := observedChange(rep.Name, f, before)
 	if err != nil {

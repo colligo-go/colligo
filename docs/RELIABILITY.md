@@ -326,6 +326,17 @@ Every other commit may stay lazy. Losing a commit that adds a claim (a group `ve
 
 Inside these premises the diary never claims what the disk does not hold, so the reconciliation of rule 5 finds nothing to withdraw: the model checked with no damage between runs passes with it turned off. It exists for what lies outside them: a `.part` damaged or truncated between runs, a database restored from a backup, a disk that loses a flushed write.
 
+**What each premise became in `get` (`downloader/`, `internal/fsaccess/`).** Session 3.6 fills in the same list for `fetch`.
+
+- **Atomic diary commit.** `downloader.StateFile` writes `<name>.colligo.json.tmp`, checks for a short write, syncs it, renames it over the old file with `fsaccess.FS.Replace`, and syncs the directory. `Load` reads strict JSON (no unknown field, nothing after the object, every event a transition of SPEC §4), so a state file that does not parse is a fatal `JournalError`, never a fresh start. `TestStateFileCommitIsAtomicAtEveryCrashPoint` kills each step of a commit and reads back the old state or the new one.
+- **Durable commits where the order asks for them.** Every commit of the state file is durable, so `Lazy` and `Durable` (the `downloader.Durability` passed to `Journal.Commit`) behave the same in `get`. The distinction is kept in the interface for the database of 3.6.
+- **Atomic rename on one filesystem.** The `.part` sits next to the final name (`<name>.part`), so both are on one filesystem by construction. The directory is synced after the `.part` is opened, once per session (rule 1, `session.download`), and after the rename (rule 9).
+- **The final name holds only what the protocol renamed there.** `get` never writes over a file it did not rename. A final path that already exists when the download is still `pending` ends with `FinalExistsError` (blocking) before any request. The rename is `fsaccess.FS.Rename`, which refuses to replace (`renameat2(RENAME_NOREPLACE)` on Linux, a check and then `rename(2)` elsewhere), so a file that appears at the final path during the download also ends with `FinalExistsError`, and the journal stays `validating`. A file that only exists under the final name is never taken for `done`: rule 10 reads it again.
+- **`fsync` semantics.** `partWriter.closeGroup` syncs the `.part` and then commits the group. A failed sync returns a fatal `DiskError` that ends the session, and the session commits the groups synced before it as the safe offset. Nothing in `get` can detect a write cache that lies; reconciliation limits the damage.
+- **A checksum, or a validator that changes with the content.** A strong `ETag`, or else `Last-Modified`, is the validator. A weak `ETag` never is. A source with neither a checksum nor a validator is never resumed: reconciliation drops every group, truncates the `.part` to zero, and the download starts again from byte 0. Each group is still `fsync`ed and committed, so a crash leaves a state that does not lie, but no group of an earlier session is trusted.
+
+The `downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsaccess.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
+
 ---
 
 ## 3. Visible custody

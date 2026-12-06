@@ -481,16 +481,6 @@ func TestHTMLErrorPageBehindA500IsReportedAsContentType(t *testing.T) {
 	}
 }
 
-func TestRangeIsRefusedWithoutARequest(t *testing.T) {
-	srv, calls := serve(t, ok("never"))
-	c := newClient(t, newFakeClock())
-	_, err := c.Get(context.Background(), endpointOf(t, srv.URL), &transport.ByteRange{Start: 0, End: 9})
-	var refused *transport.RangeNotImplementedError
-	if !errors.As(err, &refused) || calls.Load() != 0 {
-		t.Fatalf("error %v calls %d", err, calls.Load())
-	}
-}
-
 func TestNonHTTPEndpointsAreRefused(t *testing.T) {
 	c := newClient(t, newFakeClock())
 	for _, raw := range []string{"ftp://ftp.sra.ebi.ac.uk/vol1/x.fastq.gz", "file:///etc/hosts", "/relative/path", "http://"} {
@@ -534,7 +524,8 @@ func TestEveryErrorCarriesASeverity(t *testing.T) {
 	errs := []interface{ Severity() model.Severity }{
 		&transport.NotFoundError{}, &transport.AuthError{}, &transport.StatusError{},
 		&transport.ContentTypeError{}, &transport.ResponseTooLargeError{}, &transport.RetryAfterError{},
-		&transport.RetryExhaustedError{}, &transport.RangeNotImplementedError{}, &transport.UnsupportedEndpointError{},
+		&transport.RetryExhaustedError{}, &transport.RangeUnsupportedError{}, &transport.SupersededError{},
+		&transport.UnsupportedEndpointError{},
 	}
 	for _, e := range errs {
 		if e.Severity() == "" {
@@ -725,10 +716,10 @@ func TestDebugRecordsEachAttemptWithoutTheQueryTheBodyOrTheHeaders(t *testing.T)
 		}
 	}
 	for _, want := range []string{
-		"metadata request url=" + srv.URL + "/filereport attempt=1 attempts=4",
-		"metadata response url=" + srv.URL + "/filereport status=503",
+		"http request url=" + srv.URL + "/filereport range=none attempt=1 attempts=4",
+		"http response url=" + srv.URL + "/filereport status=503",
 		"retry_after=2s",
-		"metadata request url=" + srv.URL + "/filereport attempt=2",
+		"http request url=" + srv.URL + "/filereport range=none attempt=2",
 		"status=200",
 		"content_type=text/plain",
 		"content_length=18",

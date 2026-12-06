@@ -85,8 +85,8 @@ func TestDebugLogsEachMetadataRequestAndLeaksNoPathURLCredentialOrBody(t *testin
 		t.Fatalf("with --debug, stdout must stay one JSON document: %v\n%s", err, out.String())
 	}
 	for _, want := range []string{
-		"msg=\"metadata request\"", "url=https://www.ebi.ac.uk/ena/portal/api/filereport", "attempt=1",
-		"msg=\"metadata response\"", "status=200", "elapsed=", "content_type=text/plain", "retry_after=0s",
+		"msg=\"http request\"", "url=https://www.ebi.ac.uk/ena/portal/api/filereport", "range=none", "attempt=1",
+		"msg=\"http response\"", "status=200", "elapsed=", "content_type=text/plain", "retry_after=0s",
 		"msg=\"source response body\"", "size=", "blake3=",
 		"msg=\"source response parsed\"", "runs=1",
 	} {

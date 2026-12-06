@@ -178,6 +178,8 @@ FS wrapper injecting:
 
 This is where "partial data has value" is proven or revealed to be a slogan. The critical case: `ENOSPC` must write the safe offset before propagating.
 
+Every write of the downloader and of the state file of `get` goes through `fsaccess.FS`, whose methods take a `secret.Name`'s `Raw`, never a string. Three implementations: `fsaccess.OS`, the real disk, whose `Rename` never replaces a file (`renameat2` with `RENAME_NOREPLACE` on Linux, a check before the rename where the filesystem refuses the flag); `fsaccess.Mem`, a simulated disk with the two levels of the model, where a write reaches the durable level only through `Sync` of its file and a name only through `SyncDir` of its directory, and `PowerLoss` keeps only the durable level; and `fsaccess.Faulty`, which wraps either, numbers every operation that changes the disk, and asks a rule before each one. An error from the rule is what the operation returns: a write first stores half its bytes, as a disk that fills up mid-write does (`ENOSPC`, `EIO`); `ErrShortWrite` stores half and reports no error, as a filesystem that breaks the `io.WriterAt` contract would; `ErrHalted` does nothing at all, the process being gone. mtime and inode changes are not injected through it: the light door's read is checked for them with a real file (RELIABILITY M2).
+
 Environment: clock going backwards, loose permission on the database, a PRAGMA that does not take effect, `.part` and final on different filesystems.
 
 ---
@@ -192,6 +194,10 @@ The FS wrapper numbers each write, `fsync`, `rename` and database commit of a re
 - The final file, when finished, is identical to that of the run without failure.
 
 High cost: runs in the full weekly job and on a random sample of points in every PR.
+
+In `get` this is `downloader/crash_test.go`, on `fsaccess.Mem` behind `fsaccess.Faulty`. A reference run numbers every operation that changes the disk, the state file's included. The suite then halts the run at operation N: from N on, every operation does nothing (`ErrHalted`), as with a killed process. It runs every point once as a killed process, and once more followed by `Mem.PowerLoss`, which drops what never reached `fsync` and every name whose directory was not synced. After the crash and again after the resume it checks the invariants of `spec/resume.tla`: `FinalNameOnlyAfterAssertions`, `VerifiedGroupsMatchDisk` (each `verified` group is hashed again from what is on disk), `DiaryClaimsSustained` and `FinalFileIsSourceContent`. The resume must reach `done` with the source's bytes. The variants are a fresh download, a download that resumes after a cut body, a source with no checksum, a source with neither checksum nor validator, and a journal in another directory than the `.part`. In a PR each variant crashes at the first and the last operation, at every `fsync`, directory `fsync` and truncate of the `.part`, at every rename and the operation right after it, and at a few random points, capped at 6 for the slower variants. With `COLLIGO_SLOW=1` (the weekly job) it crashes at every operation. A property test kills three downloads in a row at random offsets, with or without a power loss, and the resume always ends with the source's checksum. Three tests damage the `.part` between runs. One flips a byte inside a verified group before a resume: reconciliation withdraws that group and every one after it. One flips a byte while the journal is in `verifying` for a source without a checksum: the root from the chaining values catches it, every group goes back to `pending`, and the next attempt ends in `done`. One swaps a single base while the journal is in `validating`, leaving the FASTQ valid: only the comparison of the groups with the journal catches it, and the file is `invalid` with that group alone back to `pending`.
+
+`downloader/fault_test.go` has one test for each fault of `CONVENTIONS.md`, at a fixed offset inside a later group: a short write, a failed `fsync`, `ENOSPC`, a failed rename and a failed truncate. Each checks that no group past the fault is `verified`, that the safe offset was committed where the list asks for it, and that the next run ends in `done`. A fault on a read of the light door goes through the same idea without the seam. `verifier/readfailure_test.go` gives `facts.Compute` a reader that fails halfway, checks that `check` and `identify` report `unreadable`, and checks that the path never appears in the detail.
 
 ## 6.2 Formal model
 
@@ -225,7 +231,7 @@ spec/check.sh /tmp/tla2tools.jar
 
 To explore one configuration by hand: `java -cp /tmp/tla2tools.jar tlc2.TLC -workers auto -config resume.cfg resume.tla` inside `spec/`.
 
-The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. TLC reads only `spec/`: on a change to `downloader/`, `store/` or `verifier/` that leaves the model alone, it would repeat the result of `main`. What ties the code to the model is the crash test of §6.1 and, from session 3.6 on, a Go test that compares the store's map of transitions with `Transitions`. The job always runs and reports a status, and skips TLC when neither path changed.
+The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` that touches `spec/` or `ci.yml`, with `tla2tools.jar` pinned by version and SHA-256. TLC reads only `spec/`: on a change to `downloader/`, `store/` or `verifier/` that leaves the model alone, it would repeat the result of `main`. What ties the code to the model is the crash test of §6.1 and `TestTransitionsAreTheOnesTheModelChecks` in `model`, which parses `Transitions` and `Statuses` out of `spec/resume.tla` and compares them with the table of SPEC §4 that the journal enforces; a change on either side alone fails `go test`. The job always runs and reports a status, and skips TLC when neither path changed.
 
 ## 6.3 Certificate and independent verifier
 
@@ -234,6 +240,8 @@ For every file of the synthetic corpus and of the mutants, `check --certificate`
 ## 6.4 Adaptive concurrency
 
 A fake server with configurable capacity, latency and 429 above a connection limit. Adaptive concurrency must converge to near the capacity, never exceed the configured ceiling, honour `Retry-After` and finish without a permanent error. Fake, deterministic clock.
+
+`downloader/aimd_test.go` has three levels. Unit tests cover each rule: the start at 1, additive growth up to the ceiling, holding while throughput is flat, halving on a drop above 20% and on each signal down to 1, a body cut by a reset, a `Retry-After` that holds back every new connection and that a shorter one never shortens, idle windows that decide nothing, and the debug line of each decision. A deterministic simulation drives 120 jobs through a server that answers 429 with `Retry-After` above 4 connections, under a ceiling of 6, on the fake clock. The limit must reach the capacity, keep a mean of at least half of it, never pass the ceiling, and finish every job. An integration test runs 16 `get`s in parallel through a real `httptest` server that throttles above one request in flight. They share one `AIMD`, reach `done`, and never have more requests in flight than the ceiling.
 
 ---
 
