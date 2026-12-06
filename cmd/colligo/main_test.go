@@ -257,3 +257,10 @@ func fastqOfLength(prefix string, reads, length int) []byte {
 	}
 	return b.Bytes()
 }
+
+func TestTheHeavyCommandsAreDispatchedFromRun(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"fetch", "-h"}, &stdout, &stderr); code != verifier.ExitOK || !strings.Contains(stderr.String(), "usage: colligo fetch") {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+}

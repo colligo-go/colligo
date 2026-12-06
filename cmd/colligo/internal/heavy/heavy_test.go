@@ -217,3 +217,26 @@ func TestTheWorstOutcomeDecidesTheExitCode(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugLogsTheRequestsAndQuietKeepsTheVerdict(t *testing.T) {
+	c := newCLI(t, publicENA)
+	code, stdout, stderr := c.fetch("--config", c.conf, "--debug", "--quiet", "--journal-mode", "delete", "ena:SRR0000001")
+	if code != verifier.ExitOK || !strings.Contains(stderr, "msg=\"download state\"") || !strings.Contains(stderr, "journal mode delete, as asked") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "2 of 2 files done") || lines[1] != verdict(verifier.ExitOK) {
+		t.Fatalf("quiet output %q", stdout)
+	}
+}
+
+func TestAnAccessionTheSourceDoesNotUnderstandIsAUsageError(t *testing.T) {
+	c := newCLI(t, publicENA)
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:not-an-accession")
+	if code != verifier.ExitUsage || !strings.Contains(stdout, verdict(verifier.ExitUsage)) {
+		t.Fatalf("exit %d: %s", code, stdout)
+	}
+	code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB9999")
+	if code != verifier.ExitFatal || !strings.Contains(stdout, "PRJEB9999") {
+		t.Fatalf("exit %d: %s", code, stdout)
+	}
+}
