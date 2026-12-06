@@ -105,6 +105,22 @@ Fixed afterwards: a dot before `R1`/`R2` is now a mate suffix. Beside ERR1389001
 | `--samplesheet` with 3 correct pairs / with two R2 swapped | exit 0 / `pair_count` and `sheet_mates_swapped`, exit 3 |
 | `--debug check --json --source ena:DRR021374` against the real ENA | one request logged (endpoint without query, status 200, 820 ms, `text/plain`, 342 bytes, BLAKE3 of the body, 1 run parsed); stdout is the JSON document alone |
 
+## `colligo get`
+
+On 2026-12-06, `colligo get PRJDB2953` against the real ENA: a study of 11 paired Illumina runs, 22 files, 26,045,733 bytes. All 22 files `done`, the 11 runs match the ENA (bases equal to `base_count`, reads explained by `read_count`), `samplesheet.csv` with 11 lines and `colligo.lock` with 22 entries, exit 0, in 2 min 46 s at the speed of the connection (about 150 KB/s; the AIMD climbed to 4 connections and halved once on a drop of throughput, each decision in the `--debug` log). The criterion of the session holds on real data: `colligo check --samplesheet samplesheet.csv --source ena:PRJDB2953` on what `get` wrote is `VERIFIED`, exit 0.
+
+Independent count: `zcat | awk` over each file, sharing no code with Colligo. On all 22 files its reads and bases equal the `reads=` and `bases=` of the lock, 0 differences. Its total, 417,686 reads and 52,355,966 bases, is twice the sum of `read_count` (208,843, which ENA counts per spot) and exactly the sum of `base_count`.
+
+| Use | Result |
+|---|---|
+| second `get` of the same study | 2.4 s: one metadata request, no file request, every file read again (rule 4 of the session), exit 0 |
+| Ctrl-C 25 s into a `get` in a new directory | exit 4, 1 file done and 4 `.part` with their state files |
+| `get` again in that directory | the 21 missing files completed, exit 0. Every file of this study is smaller than one 8 MiB group, so no `.part` held a verified group and each resumed from byte 0, as SPEC §5 says |
+
+A file larger than a group, `colligo get DRR035769` (one single-end Illumina run, 34,363,073 bytes), from the same machine on 2026-12-06: exit 0 in 20 min 33 s, after one connection cut at 3 min 23 s that resumed from the verified groups (8 events in the state file, 1 failed attempt). MD5 equal to the `fastq_md5` of the ENA; `zcat | awk` counts 1,093,545 reads and 44,835,345 bases, equal to `read_count`, `base_count` and the lock. A plain `curl` of the same URL just before died with exit 56 (connection reset) after 29,775,748 bytes in about 8 minutes, and an earlier `curl` of another file did the same after 12 MB.
+
+What `ftp.sra.ebi.ac.uk` does over HTTPS, measured in the review of session 3.4 and confirmed here on `DRR021370_1.fastq.gz` with three requests spaced 2 s apart: the `ETag` is the one Apache builds from size and modification time, `"84802-507f9af3fd300"`, whose first part is the size (0x84802 = 542,722 bytes); it was the same across 5 `HEAD`s. A `Range` with a matching `If-Range` is answered `206`; with any other value, `200` and the whole file, which the transport treats as `superseded` (SPEC §11), so a file replaced at the source is never resumed onto old bytes. In the review, a connection was refused after 5 `HEAD`s in about 5 s: the server limits the rate of connections, which is one more reason the per-domain ceiling of SPEC §12 starts at 1 connection and grows only with measured throughput.
+
 ## GENCODE
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.

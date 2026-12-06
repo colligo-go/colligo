@@ -305,7 +305,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
 | Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | no; depends on the `stat` gate (Slice 4)        |
 | Allocations per record in the FASTQ parser | —                                                            | 0                            | yes, `testing.AllocsPerRun` in `format`         |
-| `get` with full verification               | plain `curl`, same file and local server                     | ≤ 105% of the floor          | no; `get` is Slice 3                            |
+| `get` with full verification               | plain `curl`, same file and local server                     | ≤ 105% of the floor          | yes, `TestPerformanceGetAgainstCurl`; see below |
 
 The reference machine and the baseline live in `testdata/perf/<machine>/`: `machine.md` (hardware, governor, power), `baseline.json` (three recorded runs per test) and the CPU and memory profiles `cpu.pprof` and `mem.pprof`. The profiles are built with `-trimpath` and scrubbed of the binary path, and nothing with a user name or a directory is committed.
 
@@ -316,6 +316,16 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
 The switch from `compress/gzip` to `klauspost/compress/gzip` only enters with the result of this benchmark showing a gain.
+
+**`get` against `curl`.** `TestPerformanceGetAgainstCurl` (in `acquire`, opt-in with `COLLIGO_PERF=1`) serves `perf_1024mb.fastq.gz` from `COLLIGO_PERF_DIR` (1 GiB of FASTQ, 433 MiB gzipped) on a local `httptest` server with an `ETag`, and alternates `curl -sS -o` with `acquire.Get` of one declared run, `--jobs 1`, for `COLLIGO_PERF_ROUNDS` rounds (default 3); it logs the medians and the ratio and fails only if a download fails. `COLLIGO_PERF_RATE_MB` throttles the server, so the network is the bottleneck as with a real source: the goal of 105% holds there. Unthrottled, the test reports the ceiling instead, which is the speed of the verification that `curl` does not do. Measured in session 3.5 on the laptop of `testdata/perf/i5-8250u-sata-btrfs`, not under its recorded conditions (turbo on, desktop open), with go1.26.3, medians of 3 rounds:
+
+| Server | `curl` | `get` | `get` / `curl` |
+| --- | --- | --- | --- |
+| 20 MiB/s | 21.66 s | 21.68 s | 100.1% |
+| 24 MiB/s | 18.05 s | 18.36 s | 101.7% |
+| no limit | 0.51 s | 17.61 s | ceiling: about 25 MiB/s of gzip, 58 MiB/s of FASTQ |
+
+The verification runs while the bytes arrive, so below its ceiling `get` costs what the network costs. No group-level fsync batching was needed. A real ENA file of 1 GB could not be the floor from this machine: the link gives 30 to 150 KB/s per connection and `curl` died with a reset on two of three tries (VALIDATION, "`colligo get`").
 
 ---
 
