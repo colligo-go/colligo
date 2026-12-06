@@ -84,7 +84,7 @@ func TestTheExampleOfTheSpecIsRead(t *testing.T) {
 	if cfg.Download != (Download{Workers: 4, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" || cfg.Upstream.RecheckWindow != "7d" {
 		t.Fatalf("download %+v verify %+v", cfg.Download, cfg.Verify)
 	}
-	if cfg.Reference != (Reference{Assembly: "GRCh38", Release: "GENCODE 44"}) {
+	if cfg.Reference.Assembly != "GRCh38" || cfg.Reference.Release != "GENCODE 44" || cfg.Reference.Assets != nil {
 		t.Fatalf("reference %+v", cfg.Reference)
 	}
 	if !reflect.DeepEqual(cfg.Results.Fields, []string{"Mapped_Reads", "Alignment_Rate", "Assigned_Reads"}) || cfg.Experiments["PRJEB1"] != (Experiment{Type: "rnaseq", Source: "ena"}) {
@@ -165,6 +165,8 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"empty header":       {"[]\n", 1},
 		"header junk":        {"[study] x\n", 1},
 		"unknown key source": {"[sources.x]\nclassification = \"public\"\nmirror = \"y\"\n", 3},
+		"unknown asset":      {"[reference]\nassets = [\"gff3\"]\n", 2},
+		"asset twice":        {"[reference]\nassets = [\"gtf\", \"gtf\"]\n", 2},
 	}
 	for label, c := range cases {
 		t.Run(label, func(t *testing.T) {
@@ -323,6 +325,7 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 		func(c *Config) { c.Experiments["PRJEB2"] = Experiment{Type: "rnaseq", Source: "ena"} },
 		func(c *Config) { c.Cache.RawResponseTTL = "1d" },
 		func(c *Config) { c.Download.Resume = false },
+		func(c *Config) { c.Reference.Assets = []string{"transcripts"} },
 	}
 	for i, change := range differ {
 		b := parse(t, full)

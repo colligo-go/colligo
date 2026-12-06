@@ -74,10 +74,13 @@ type Cache struct {
 }
 
 // Reference is the [reference] section: the assembly and the release of
-// the reference the study uses, such as GRCh38 and "GENCODE 44".
+// the reference the study uses, such as GRCh38 and "GENCODE 44", and the
+// assets fetch downloads for it (gtf, fasta, transcripts); none means the
+// annotation GTF and the primary assembly FASTA.
 type Reference struct {
 	Assembly string
 	Release  string
+	Assets   []string
 }
 
 // Results is the optional [results] section that Scribo reads (CONTRACT.md
@@ -224,6 +227,20 @@ func nonEmpty(v value) string {
 	return ""
 }
 
+func assetKinds(v value) string {
+	seen := map[string]bool{}
+	for _, kind := range v.list {
+		if kind != "gtf" && kind != "fasta" && kind != "transcripts" {
+			return fmt.Sprintf("%q is none of gtf, fasta, transcripts", kind)
+		}
+		if seen[kind] {
+			return fmt.Sprintf("%q is listed twice", kind)
+		}
+		seen[kind] = true
+	}
+	return ""
+}
+
 func environmentName(v value) string {
 	if !envName.MatchString(v.text) {
 		return fmt.Sprintf("%q is not the name of an environment variable", v.text)
@@ -268,6 +285,7 @@ var schema = map[string]map[string]field{
 	"reference": {
 		"assembly": {kindString, nonEmpty},
 		"release":  {kindString, nonEmpty},
+		"assets":   {kindStrings, assetKinds},
 	},
 	"results": {
 		"table":  {kindString, nonEmpty},
@@ -413,6 +431,9 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 	case "reference":
 		text("assembly", &cfg.Reference.Assembly)
 		text("release", &cfg.Reference.Release)
+		if v, ok := k["assets"]; ok {
+			cfg.Reference.Assets = v.list
+		}
 	case "results":
 		text("table", &cfg.Results.Table)
 		if v, ok := k["fields"]; ok {
