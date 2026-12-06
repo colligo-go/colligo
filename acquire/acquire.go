@@ -58,7 +58,8 @@ type Options struct {
 // File is where one declared file stands after the run. Err is what ended
 // it in this run, nil when it is done and read again without a problem or
 // invalid with its assertions in Assertions. Facts are those of the single
-// read of a done file.
+// read of a done file, or of the bytes an invalid file kept, so that the
+// report says why it failed.
 type File struct {
 	Run        string
 	Declared   model.Artifact
@@ -157,7 +158,7 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 		g.Go(func() error {
 			res, err := d.Get(ctx, p.request, downloader.NewStateFile(opts.FS, downloader.StateFileFor(p.file.Name)))
 			p.file.Status, p.file.Err, p.file.Assertions = res.Status, err, res.Assertions
-			if res.Status == model.StatusDone && err == nil {
+			if (res.Status == model.StatusDone || res.Status == model.StatusInvalid) && err == nil {
 				result := res.Facts
 				p.file.Facts = &result
 			}
@@ -359,7 +360,10 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 
 func notDone(files []File, reports map[string]*verifier.FileReport) string {
 	for _, f := range files {
-		if f.Status != model.StatusDone || f.Err != nil || reports[f.Name.String()] == nil {
+		switch {
+		case f.Status == model.StatusInvalid && f.Err == nil:
+			return fmt.Sprintf("%s fails its checks", f.Declared.Name)
+		case f.Status != model.StatusDone || f.Err != nil || reports[f.Name.String()] == nil:
 			return fmt.Sprintf("%s is not done", f.Declared.Name)
 		}
 	}
@@ -421,7 +425,7 @@ func writeOutputs(opts Options, r *Result) error {
 	var locked []manifest.LockEntry
 	for _, f := range r.Files {
 		rep := reports[f.Name.String()]
-		if f.Facts == nil || rep == nil || rep.Status == verifier.StatusInvalid {
+		if f.Status != model.StatusDone || f.Facts == nil || rep == nil || rep.Status == verifier.StatusInvalid {
 			continue
 		}
 		locked = append(locked, manifest.LockEntryFor(f.Declared.Name, rep))

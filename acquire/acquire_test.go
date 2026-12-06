@@ -384,25 +384,69 @@ func TestRunOfTwoPairsHasNoLineInTheSamplesheet(t *testing.T) {
 	}
 }
 
+func TestInvalidDownloadIsReportedByItsFailedCheckInEveryRun(t *testing.T) {
+	s := newStudy(t)
+	s.pairedRun("SRR0000001", 20)
+	plain := enafake.FASTQ("SRR0000003", 20, 50, 'A')
+	s.ena.AddRun("PRJEB0001", "SRR0000003", "SINGLE", enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, plain[:len(plain)-30])})
+	for run := 1; run <= 2; run++ {
+		requests := len(s.ena.Requests())
+		res := s.get(true)
+		var invalid *verifier.FileReport
+		for _, f := range res.Report.Files {
+			if strings.HasSuffix(f.Name.String(), "SRR0000003.fastq.gz") {
+				invalid = f
+			}
+		}
+		if invalid == nil || invalid.Status != verifier.StatusInvalid || !failedAssertion(invalid.Assertions, diagnoses.StructureInvalid) {
+			t.Fatalf("run %d: report of the invalid file %+v", run, invalid)
+		}
+		if failedRun(res.Report, "SRR0000003", diagnoses.SourceFileMissing) {
+			t.Fatalf("run %d: a downloaded invalid file is reported as missing", run)
+		}
+		if len(res.Excluded) != 1 || !strings.Contains(res.Excluded[0].Reason, "fails its checks") {
+			t.Fatalf("run %d: excluded %+v", run, res.Excluded)
+		}
+		if lock, _ := s.file("colligo.lock"); strings.Contains(lock, "SRR0000003") || !strings.Contains(lock, "SRR0000001_1") {
+			t.Fatalf("run %d: lock:\n%s", run, lock)
+		}
+		if run == 2 && len(s.ena.Requests()) != requests {
+			t.Fatal("the second run requested a file again")
+		}
+	}
+}
+
+func failedAssertion(as []model.Assertion, id string) bool {
+	for _, a := range as {
+		if a.ID == id && !a.Passed && !a.Skipped {
+			return true
+		}
+	}
+	return false
+}
+
 func TestInvalidFileNeverEntersTheLock(t *testing.T) {
 	mem := fsaccess.NewMem()
 	root := strings.Repeat("ab", 32)
 	good, bad := secret.NewName("/study/good.fastq.gz"), secret.NewName("/study/bad.fastq.gz")
+	diverged := secret.NewName("/study/diverged.fastq.gz")
 	r := Result{
 		Files: []File{
 			{Declared: model.Artifact{Name: secret.NewName("good.fastq.gz")}, Name: good, Status: model.StatusDone, Facts: &facts.Result{}},
 			{Declared: model.Artifact{Name: secret.NewName("bad.fastq.gz")}, Name: bad, Status: model.StatusDone, Facts: &facts.Result{}},
+			{Declared: model.Artifact{Name: secret.NewName("diverged.fastq.gz")}, Name: diverged, Status: model.StatusInvalid, Facts: &facts.Result{}},
 		},
 		Report: verifier.Report{Files: []*verifier.FileReport{
 			{Name: good, Status: verifier.StatusVerified, BLAKE3: root},
 			{Name: bad, Status: verifier.StatusInvalid, BLAKE3: root},
+			{Name: diverged, Status: verifier.StatusVerified, BLAKE3: root},
 		}},
 	}
 	if err := writeOutputs(Options{Dir: secret.NewName("/study"), FS: mem}, &r); err != nil {
 		t.Fatal(err)
 	}
 	lock, _ := mem.View(fsaccess.Path(secret.NewName("/study/colligo.lock").Raw))
-	if !strings.Contains(string(lock), "good.fastq.gz") || strings.Contains(string(lock), "bad.fastq.gz") {
+	if !strings.Contains(string(lock), "good.fastq.gz") || strings.Contains(string(lock), "bad.fastq.gz") || strings.Contains(string(lock), "diverged") {
 		t.Fatalf("lock:\n%s", lock)
 	}
 }

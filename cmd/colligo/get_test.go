@@ -156,6 +156,34 @@ func TestGetServerThatIgnoresRangesEndsAbandonedAndNeverCutsThePart(t *testing.T
 	}
 }
 
+func TestGetInvalidFileSaysWhyAndThatARunAgainWillNotHelp(t *testing.T) {
+	server, net := enaStudy(t)
+	plain := enafake.FASTQ("SRR0000003", 20, 50, 'A')
+	server.AddRun("PRJEB0003", "SRR0000003", "SINGLE", enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, plain[:len(plain)-30])})
+	dir := t.TempDir()
+	part := filepath.Join(dir, "SRR0000003.fastq.gz.part")
+	for run := 1; run <= 2; run++ {
+		code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0003")
+		if code != verifier.ExitIncomplete {
+			t.Fatalf("run %d: exit %d\n%s", run, code, out)
+		}
+		for _, want := range []string{"structure_invalid", "fails its checks", "remove " + part, "running colligo get again will not change that"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("run %d: no %q in:\n%s", run, want, out)
+			}
+		}
+		for _, unwanted := range []string{"source_file_missing", "again to resume"} {
+			if strings.Contains(out, unwanted) {
+				t.Fatalf("run %d: %q in:\n%s", run, unwanted, out)
+			}
+		}
+	}
+	server.Fail("SRR0000001", "SRR0000001_1.fastq.gz", 404)
+	if code, out, _ := get(t, net, "--dir", t.TempDir(), "--color", "never", "PRJEB0001"); code != verifier.ExitIncomplete || !strings.Contains(out, "run colligo get again to resume") {
+		t.Fatalf("a file the server failed: exit %d\n%s", code, out)
+	}
+}
+
 func TestGetRefusesWhatIsNotOneAccession(t *testing.T) {
 	_, net := enaStudy(t)
 	for _, args := range [][]string{{}, {"a", "b"}, {"ena"}, {"geo:GSE1"}, {"--jobs", "0", "PRJEB0001"}} {
@@ -183,6 +211,7 @@ func TestEveryWayOutNamesWhatToRemoveOrToDo(t *testing.T) {
 		{acquire.File{Name: name, Status: model.StatusDownloading, Err: &downloader.DiskSpaceError{Name: name}}, "free some space"},
 		{acquire.File{Name: name, Status: model.StatusAbandoned, Err: &downloader.AbandonedError{Name: name, Attempts: 3}}, "run colligo get again"},
 		{acquire.File{Name: name, Status: model.StatusSuperseded}, "kept in /study/r.fastq.gz.part"},
+		{acquire.File{Name: name, Status: model.StatusInvalid}, "remove /study/r.fastq.gz.part and /study/r.fastq.gz.colligo.json"},
 	}
 	for _, c := range cases {
 		if got := actionFor(c.file); !strings.Contains(got, c.want) {

@@ -183,7 +183,10 @@ func (d *Downloader) retryDelay(attempt int) time.Duration {
 // already done is never taken at its word: the file under the final name is
 // read again and checked against its groups, the declared checksums and the
 // assertions (RecheckError when it no longer matches), and a file that is
-// gone is downloaded again under a new journal.
+// gone is downloaded again under a new journal. A journal already invalid
+// stays invalid, and the bytes it kept are read again so that Result carries
+// the assertions that failed: a StateError when they now pass every check,
+// a new download under a new journal when they are gone.
 func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Result, error) {
 	st, err := journal.Load(ctx)
 	if err != nil {
@@ -198,8 +201,11 @@ func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Res
 		validator: st.Validator,
 		reviving:  st.Status() == model.StatusAbandoned,
 	}
-	if st.Status() == model.StatusDone {
+	switch st.Status() {
+	case model.StatusDone:
 		return s.recheck(ctx)
+	case model.StatusInvalid:
+		return s.reexamine(ctx)
 	}
 	return s.run(ctx)
 }

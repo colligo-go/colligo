@@ -670,3 +670,38 @@ func (s *session) recheck(ctx context.Context) (Result, error) {
 	}
 	return s.outcome(), nil
 }
+
+func (s *session) reexamine(ctx context.Context) (Result, error) {
+	target, err := s.keptBytes()
+	if err != nil {
+		return s.outcome(), err
+	}
+	if target == (secret.Name{}) {
+		s.d.logger.Warn("file recorded as invalid has no bytes left; downloading it again", logf.Name("file", s.req.Name))
+		s.state, s.validator = NewState(), ""
+		return s.run(ctx)
+	}
+	res, err := s.factsOf(ctx, target)
+	if err != nil {
+		return s.outcome(), err
+	}
+	s.result = Result{Facts: res, Assertions: verifier.Evaluate(s.req.Name, res, s.req.Expected, s.req.Format, true)}
+	s.log("file recorded as invalid read again", logf.Int("bytes", res.Size))
+	if !blocking(s.result.Assertions) {
+		return s.outcome(), &StateError{Name: s.req.Name, Status: model.StatusInvalid, Reason: "is recorded, but the bytes kept for it pass every check now"}
+	}
+	return s.outcome(), nil
+}
+
+func (s *session) keptBytes() (secret.Name, error) {
+	for _, name := range []secret.Name{s.part, s.req.Name} {
+		there, err := s.d.fs.Exists(name.Raw)
+		if err != nil {
+			return secret.Name{}, &DiskError{Name: name, Op: "stat", Err: err}
+		}
+		if there {
+			return name, nil
+		}
+	}
+	return secret.Name{}, nil
+}

@@ -502,6 +502,90 @@ func TestInvalidContentNeverGetsItsFinalName(t *testing.T) {
 	}
 }
 
+func TestInvalidFileIsReadAgainOnTheNextGetAndStaysInvalid(t *testing.T) {
+	cut := smallContent()
+	cut = cut[:len(cut)-40]
+	r := newRig(t, cut)
+	if res, err := r.get(); err != nil || res.Status != model.StatusInvalid {
+		t.Fatalf("status %s, error %v", res.Status, err)
+	}
+	events := len(r.durableState().Events)
+	requests := len(r.origin.seenRanges())
+	res, err := r.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != model.StatusInvalid || !failed(res.Assertions, diagnoses.StructureInvalid) || res.Facts.Size != int64(len(cut)) {
+		t.Fatalf("status %s, %d bytes, assertions %+v", res.Status, res.Facts.Size, res.Assertions)
+	}
+	if n := len(r.origin.seenRanges()); n != requests {
+		t.Fatalf("%d requests after the reread, %d before", n, requests)
+	}
+	if st := r.durableState(); len(st.Events) != events || st.Status() != model.StatusInvalid {
+		t.Fatalf("journal %s with %d events, %d before", st.Status(), len(st.Events), events)
+	}
+	if _, ok := r.part(); !ok {
+		t.Fatal("the .part of an invalid file is gone")
+	}
+}
+
+func TestInvalidFileKeptOnlyUnderItsFinalNameIsReadThere(t *testing.T) {
+	cut := smallContent()
+	cut = cut[:len(cut)-40]
+	r := newRig(t, cut)
+	if res, err := r.get(); err != nil || res.Status != model.StatusInvalid {
+		t.Fatalf("status %s, error %v", res.Status, err)
+	}
+	part := r.req.Name.WithSuffix(".part")
+	kept, _ := r.mem.Content(part.Raw)
+	r.mem.Put(r.req.Name.Raw, kept)
+	if err := r.mem.Remove(part.Raw); err != nil {
+		t.Fatal(err)
+	}
+	requests := len(r.origin.seenRanges())
+	res, err := r.get()
+	if err != nil || res.Status != model.StatusInvalid || !failed(res.Assertions, diagnoses.StructureInvalid) {
+		t.Fatalf("status %s, error %v, assertions %+v", res.Status, err, res.Assertions)
+	}
+	if n := len(r.origin.seenRanges()); n != requests {
+		t.Fatalf("%d requests, %d before", n, requests)
+	}
+}
+
+func TestInvalidFileWithoutItsBytesIsDownloadedAgain(t *testing.T) {
+	cut := smallContent()
+	cut = cut[:len(cut)-40]
+	r := newRig(t, cut)
+	if res, err := r.get(); err != nil || res.Status != model.StatusInvalid {
+		t.Fatalf("status %s, error %v", res.Status, err)
+	}
+	if err := r.mem.Remove(r.req.Name.WithSuffix(".part").Raw); err != nil {
+		t.Fatal(err)
+	}
+	r.origin.replace(smallContent(), `"v2"`)
+	r.req.Expected.MD5 = md5Hex(r.origin.content)
+	r.expectDone(r.get())
+	if st := r.durableState(); st.Events[0].From != model.StatusPending {
+		t.Fatalf("first event %+v: the old journal was kept", st.Events[0])
+	}
+}
+
+func TestInvalidFileWhoseKeptBytesPassNowIsAStateError(t *testing.T) {
+	cut := smallContent()
+	cut = cut[:len(cut)-40]
+	r := newRig(t, cut)
+	if res, err := r.get(); err != nil || res.Status != model.StatusInvalid {
+		t.Fatalf("status %s, error %v", res.Status, err)
+	}
+	r.mem.Put(r.req.Name.WithSuffix(".part").Raw, smallContent())
+	r.req.Expected.MD5 = md5Hex(smallContent())
+	res, err := r.get()
+	var state *StateError
+	if !errors.As(err, &state) || state.Status != model.StatusInvalid || res.Status != model.StatusInvalid {
+		t.Fatalf("status %s, error %v", res.Status, err)
+	}
+}
+
 func failed(as []model.Assertion, id string) bool {
 	for _, a := range as {
 		if a.ID == id && !a.Passed && !a.Skipped {

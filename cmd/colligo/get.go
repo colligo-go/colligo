@@ -253,6 +253,8 @@ func actionFor(f acquire.File) string {
 	switch {
 	case f.Status == model.StatusSuperseded:
 		return fmt.Sprintf("the source replaced the file after the download began; the bytes of the old one are kept in %s and nothing was deleted; to download the new file, remove %s and %s", part, part, journal)
+	case f.Status == model.StatusInvalid && f.Err == nil:
+		return fmt.Sprintf("the file the source serves fails its checks (see the report below), and running colligo get again gives the same bytes; they are kept in %s; to download it again, remove %s and %s", part, part, journal)
 	case errors.As(f.Err, &unsupported):
 		return fmt.Sprintf("the server does not resume downloads, and colligo get never cuts a .part on its own; to start over, remove %s and %s", part, journal)
 	case errors.As(f.Err, &state):
@@ -267,11 +269,30 @@ func actionFor(f acquire.File) string {
 	return ""
 }
 
+func resumable(f acquire.File) bool {
+	var (
+		unsupported *transport.RangeUnsupportedError
+		state       *downloader.StateError
+		recheck     *downloader.RecheckError
+		exists      *downloader.FinalExistsError
+		name        *acquire.NameError
+	)
+	switch {
+	case f.Status == model.StatusDone, f.Status == model.StatusInvalid, f.Status == model.StatusSuperseded:
+		return false
+	case errors.As(f.Err, &unsupported), errors.As(f.Err, &state), errors.As(f.Err, &recheck),
+		errors.As(f.Err, &exists), errors.As(f.Err, &name):
+		return false
+	}
+	return true
+}
+
 func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o text.Options) error {
 	t := o.Theme
-	done := 0
+	done, resumes := 0, false
 	var lines []string
 	for _, f := range res.Files {
+		resumes = resumes || resumable(f)
 		if f.Status == model.StatusDone && f.Err == nil {
 			done++
 			continue
@@ -303,7 +324,10 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 		out = append(out, fmt.Sprintf("  removed %s: it described an earlier run that no longer holds", r))
 	}
 	if !res.Complete {
-		note := "the study is incomplete, so no samplesheet.csv or colligo.lock was written; run colligo get again to resume"
+		note := "the study is incomplete, so no samplesheet.csv or colligo.lock was written; running colligo get again will not change that: see what to do above and in the report"
+		if resumes {
+			note = "the study is incomplete, so no samplesheet.csv or colligo.lock was written; run colligo get again to resume"
+		}
 		if doc.Samplesheet != nil || doc.Lock != nil {
 			note = "the study is incomplete: samplesheet.csv and colligo.lock hold only what is done (--permissive)"
 		}
