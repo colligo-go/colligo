@@ -13,6 +13,8 @@ import (
 	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/sourcetest"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -287,4 +289,14 @@ func TestResolveReturnsTheFilesOfTheRelease(t *testing.T) {
 	if src.ID() != "gencode" {
 		t.Fatal("id")
 	}
+}
+
+func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
+	sourcetest.Run(t, sourcetest.Case{
+		New:          func(tr transport.Transport) source.Source { return New(WithTransport(tr)) },
+		Found:        "GENCODE 44",
+		FoundBody:    fixture(t, "human_44.MD5SUMS"),
+		NotFound:     "GENCODE 44",
+		NotFoundBody: []byte("\n"),
+	})
 }

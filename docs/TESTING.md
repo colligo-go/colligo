@@ -270,6 +270,8 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `config/config_test.go` reads the TOML block of SPEC §14 and requires it to load, covers every construct outside the subset with the line of its error, a credential key in any section (the message holds the key and the line and never the value), a source without classification, the precedence of defaults, TOML, environment and flags, and a hash that ignores the order of keys and what is about this machine, and changes with each setting that changes the data. `FuzzParse` requires every error to be one of the four types and to carry its line, and every accepted source to be `public` or `restricted`.
 
+`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
+
 ## 7. Mutants: benchmark of silent failures
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
