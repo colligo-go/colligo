@@ -89,6 +89,33 @@ func TestFailedFsyncEndsTheSessionAndItsGroupIsNeverVerified(t *testing.T) {
 	r.expectDone(r.get())
 }
 
+func TestPartGoneWhileVerifyingSendsEveryGroupBackAndDownloadsAgain(t *testing.T) {
+	r := newRig(t, largeContent())
+	r.rule = func(op fsaccess.Op) error {
+		if op.Kind == fsaccess.OpReplace {
+			if st, err := r.journal().Load(context.Background()); err == nil && st.Status() == model.StatusVerifying {
+				return fsaccess.ErrHalted
+			}
+		}
+		return nil
+	}
+	_, _ = r.get()
+	if st := r.durableState(); st.Status() != model.StatusVerifying {
+		t.Fatalf("status %s", st.Status())
+	}
+	if err := r.mem.Remove(r.req.Name.WithSuffix(".part").Raw); err != nil {
+		t.Fatal(err)
+	}
+	r.rule = nil
+	r.expectDone(r.get())
+	if st := r.durableState(); st.Attempts != 1 {
+		t.Fatalf("attempts %d", st.Attempts)
+	}
+	if ranges := r.origin.seenRanges(); ranges[len(ranges)-1] != "bytes=0-" {
+		t.Fatalf("ranges %v", ranges)
+	}
+}
+
 func TestShortWriteWithoutAnErrorIsCaught(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.rule = once(writeAt(3<<20), fsaccess.ErrShortWrite)

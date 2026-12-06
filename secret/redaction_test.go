@@ -88,6 +88,7 @@ var domainTypes = map[string]reflect.Type{
 	"downloader.IncompleteError":   reflect.TypeOf(downloader.IncompleteError{}),
 	"downloader.SizeUnknownError":  reflect.TypeOf(downloader.SizeUnknownError{}),
 	"downloader.SizeChangedError":  reflect.TypeOf(downloader.SizeChangedError{}),
+	"downloader.DeclaredSizeError": reflect.TypeOf(downloader.DeclaredSizeError{}),
 	"downloader.ChecksumError":     reflect.TypeOf(downloader.ChecksumError{}),
 	"downloader.RootMismatchError": reflect.TypeOf(downloader.RootMismatchError{}),
 	"downloader.AbandonedError":    reflect.TypeOf(downloader.AbandonedError{}),

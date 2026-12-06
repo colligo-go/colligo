@@ -181,6 +181,27 @@ func TestRangeIgnoredOnResumeFailsWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestAbandonedDownloadNamesTheFailureOfAnEarlierRun(t *testing.T) {
+	r := newRig(t, largeContent())
+	r.origin.cutAt[1] = facts.GroupSize + facts.GroupSize/2
+	r.origin.ignoreRange = true
+	var res Result
+	var err error
+	for run := 0; run < 6 && res.Status != model.StatusAbandoned; run++ {
+		res, err = r.get()
+	}
+	var abandoned *AbandonedError
+	if res.Status != model.StatusAbandoned || !errors.As(err, &abandoned) {
+		t.Fatalf("status %s error %v", res.Status, err)
+	}
+	if !strings.Contains(err.Error(), "ignored the range") {
+		t.Fatalf("the abandoned download does not name its last failure: %v", err)
+	}
+	if got := (&AbandonedError{Name: r.req.Name, Attempts: 3}).Error(); got != "/study/reads.fastq: abandoned after 3 attempts" {
+		t.Fatalf("message %q", got)
+	}
+}
+
 func TestPreconditionFailedOnResumeIsSuperseded(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.origin.cutAt[1] = facts.GroupSize + 10
@@ -236,6 +257,31 @@ func TestSizeChangedUnderTheSameValidatorIsSuperseded(t *testing.T) {
 	if !errors.As(err, &resized) || res.Status != model.StatusSuperseded {
 		t.Fatalf("status %s error %v", res.Status, err)
 	}
+}
+
+func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T) {
+	r := newRig(t, smallContent())
+	served := int64(len(r.origin.content))
+	declared := served + 313
+	r.req.Expected.Size = &declared
+	res, err := r.get()
+	var size *DeclaredSizeError
+	if !errors.As(err, &size) || size.Declared != declared || size.Served != served || size.Severity() != model.Blocking {
+		t.Fatalf("error %v", err)
+	}
+	if res.Status != model.StatusSuperseded || r.durableState().Status() != model.StatusSuperseded {
+		t.Fatalf("status %s, journal %s", res.Status, r.durableState().Status())
+	}
+	if part, _ := r.part(); len(part) != 0 {
+		t.Fatalf("%d bytes were written to the .part", len(part))
+	}
+	if n := r.origin.requestCount(); n != 1 {
+		t.Fatalf("%d requests for a file the source does not describe", n)
+	}
+
+	same := newRig(t, smallContent())
+	same.req.Expected.Size = &served
+	same.expectDone(same.get())
 }
 
 func TestThrottlingIsRetriedUntilDone(t *testing.T) {

@@ -122,15 +122,29 @@ func (s *session) begin(ctx context.Context) error {
 
 func (s *session) retryOrGiveUp(ctx context.Context) error {
 	if s.state.Attempts >= s.d.maxAttempts {
-		s.cause = &AbandonedError{Name: s.req.Name, Attempts: s.state.Attempts, Err: s.lastErr}
+		s.cause = &AbandonedError{Name: s.req.Name, Attempts: s.state.Attempts, Err: s.lastFailure()}
 		return s.moveTo(ctx, model.StatusAbandoned, Lazy, nil)
 	}
 	delay := s.d.retryDelay(s.state.Attempts)
-	s.d.logger.Warn("download will be retried", logf.Name("file", s.req.Name), logf.Str("delay", delay.String()), logf.Err(s.lastErr))
+	s.d.logger.Warn("download will be retried", logf.Name("file", s.req.Name), logf.Str("delay", delay.String()), logf.Err(s.lastFailure()))
 	if err := s.d.clock.Sleep(ctx, delay); err != nil {
 		return err
 	}
 	return s.moveTo(ctx, model.StatusRetrying, Lazy, func(st *State) { st.Attempts++ })
+}
+
+func (s *session) lastFailure() error {
+	if s.lastErr == nil && s.state.LastError != "" {
+		return errors.New(s.state.LastError)
+	}
+	return s.lastErr
+}
+
+func (s *session) failedWith(cause error) func(*State) {
+	return func(st *State) {
+		st.Validator = s.validator
+		st.LastError = cause.Error()
+	}
 }
 
 func (s *session) download(ctx context.Context) error {
@@ -278,6 +292,9 @@ func (s *session) adopt(resp *transport.Response) error {
 	if resp.Total < 0 {
 		return &SizeUnknownError{Endpoint: s.req.URL}
 	}
+	if declared := s.req.Expected.Size; declared != nil && resp.Total != *declared {
+		return &DeclaredSizeError{Endpoint: s.req.URL, Declared: *declared, Served: resp.Total}
+	}
 	if s.state.Size >= 0 && resp.Total != s.state.Size {
 		return &SizeChangedError{Endpoint: s.req.URL, Earlier: s.state.Size, Now: resp.Total}
 	}
@@ -318,18 +335,19 @@ func (s *session) fail(ctx context.Context, err error) error {
 		s.cause = err
 		return s.moveTo(ctx, model.StatusSuperseded, Lazy, s.withValidator)
 	case errors.As(err, &magic), permanent(err):
-		return errors.Join(err, s.moveTo(ctx, model.StatusFailed, Lazy, s.withValidator))
+		return errors.Join(err, s.moveTo(ctx, model.StatusFailed, Lazy, s.failedWith(err)))
 	default:
 		s.lastErr = err
 		s.d.logger.Warn("download failed", logf.Name("file", s.req.Name), logf.Err(err))
-		return s.moveTo(ctx, model.StatusFailed, Lazy, s.withValidator)
+		return s.moveTo(ctx, model.StatusFailed, Lazy, s.failedWith(err))
 	}
 }
 
 func superseded(err error) bool {
 	var swapped *transport.SupersededError
 	var resized *SizeChangedError
-	return errors.As(err, &swapped) || errors.As(err, &resized)
+	var declared *DeclaredSizeError
+	return errors.As(err, &swapped) || errors.As(err, &resized) || errors.As(err, &declared)
 }
 
 func permanent(err error) bool {
@@ -375,6 +393,9 @@ func (s *session) factsOf(ctx context.Context, name secret.Name) (facts.Result, 
 
 func (s *session) verify(ctx context.Context) error {
 	res, err := s.factsOf(ctx, s.part)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s.sendBack(ctx, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -390,10 +411,15 @@ func (s *session) verify(ctx context.Context) error {
 		s.facts = &res
 		return s.moveTo(ctx, model.StatusValidating, Durable, nil)
 	}
+	return s.sendBack(ctx, cause)
+}
+
+func (s *session) sendBack(ctx context.Context, cause error) error {
 	s.facts = nil
 	s.lastErr = cause
 	s.d.logger.Warn("download failed verification", logf.Name("file", s.req.Name), logf.Err(cause))
 	return s.moveTo(ctx, model.StatusFailed, Durable, func(st *State) {
+		st.LastError = cause.Error()
 		for g := range st.Groups {
 			st.Groups[g] = ""
 		}

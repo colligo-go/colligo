@@ -41,13 +41,16 @@ type Event struct {
 // State is what a journal holds for one file. Size is -1 until an answer of
 // the source declares it, and then Groups has one entry per 8 MiB group: the
 // hex chaining value of a verified group, empty for a pending one. Validator
-// is the one the verified bytes were read under.
+// is the one the verified bytes were read under. LastError is the text of
+// the last failure, so that a run that gives up names it even when the
+// failure happened in an earlier run.
 type State struct {
 	Events    []Event  `json:"events"`
 	Size      int64    `json:"size"`
 	Validator string   `json:"validator,omitempty"`
 	Groups    []string `json:"groups"`
 	Attempts  int      `json:"attempts"`
+	LastError string   `json:"last_error,omitempty"`
 }
 
 func NewState() State { return State{Size: -1} }

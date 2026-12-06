@@ -144,6 +144,22 @@ func (e *SizeChangedError) Error() string {
 
 func (*SizeChangedError) Severity() model.Severity { return model.Blocking }
 
+// DeclaredSizeError is a file served with a size other than the one its
+// source declares: what the source serves is not the file it describes
+// (RELIABILITY.md M2). It is found in the headers, before any byte is
+// written.
+type DeclaredSizeError struct {
+	Endpoint secret.Endpoint
+	Declared int64
+	Served   int64
+}
+
+func (e *DeclaredSizeError) Error() string {
+	return fmt.Sprintf("%s: the source declares %d bytes and serves %d", e.Endpoint, e.Declared, e.Served)
+}
+
+func (*DeclaredSizeError) Severity() model.Severity { return model.Blocking }
+
 // ChecksumError is a checksum of the whole file other than the one the
 // source declares. Every group goes back to pending: a checksum of the whole
 // file does not say which group is wrong.
@@ -179,6 +195,9 @@ type AbandonedError struct {
 }
 
 func (e *AbandonedError) Error() string {
+	if e.Err == nil {
+		return fmt.Sprintf("%s: abandoned after %d attempts", e.Name, e.Attempts)
+	}
 	return fmt.Sprintf("%s: abandoned after %d attempts: %v", e.Name, e.Attempts, e.Err)
 }
 
