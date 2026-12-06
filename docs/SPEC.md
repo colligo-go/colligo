@@ -29,6 +29,8 @@ colligo/
 ├── profile/          pluggable profiles
 ├── facts/            single streaming read: BLAKE3 tree with Bao outboard, MD5, SHA-256 and format facts
 ├── downloader/       worker pools, retry, rate limit, resume
+├── acquire/          the downloads of one accession, judged against its declaration; `get` and `fetch` share it
+├── fetch/            `colligo fetch`: metadata, downloads and facts into the study database
 ├── adopt/            registration of a pre-existing file under custody
 ├── verifier/         funnel: stat gate, facts, assertions, comparison with a source declaration, scrub
 ├── request/          turns what the user typed into one request: paths, folders, list files, samplesheets, source references (§16 "Input"); reads no data file, only the first 64 KiB of a folder entry to tell data from clutter
@@ -50,15 +52,15 @@ colligo/
 ├── diagnoses/        versioned catalogue of diagnoses: observation, probable cause, action
 ├── spec/             TLA+ models of resume, rename and the state machine
 ├── tools/            independent certificate verifier, the checksum table generator and the MultiQC plugin (Python)
-├── cmd/colligo/      CLI: light door and heavy door (§16)
+├── cmd/colligo/      CLI: light door, with the heavy door in cmd/colligo/internal/heavy (§16)
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in session 3.7), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in session 3.7), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
-**Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify` and `compat` does not import `store`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
+**Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
 
 ---
 
@@ -1122,7 +1124,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 
 | Command         | Slice | Function                                                                                                                |
 | --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
-| `fetch`         | 3     | main flow: metadata, download, verification                                                                             |
+| `fetch`         | 3     | main flow: metadata, download, verification (implemented, see "`fetch`" below)                                         |
 | `verify`        | 3     | with a database: funnel of §7 and scrub (scrub in Slice 4)                                                              |
 | `status`        | 3     | state of the study; `--require-complete` (Slice 5) exits 3 if incomplete                                                |
 | `adopt`         | 4     | registers a pre-existing file under custody                                                                             |
@@ -1135,6 +1137,27 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `gc`            | —     | (postponed, `BACKLOG.md`) cleanup of orphan `.part` and expired `raw_responses`; `--dry-run` mandatory before `--force` |
 
 **The CLI contains no logic.** It reads flags, resolves config, calls the library, translates an error into an exit code. Behaviour that exists only in the CLI is a bug.
+
+### `fetch`
+
+`colligo fetch [flags] <source>:<accession>...` downloads what a source declares for each accession into the study, with the study database (§2, §3) keeping the source, the experiment, its samples and files, every response read (`raw_responses`, zstd), the progress journal of each download (§5) and the facts of each file (§7). The sources are `ena:<accession>` (a run, an experiment, a sample or a study; a bare accession is ENA) and `gencode:<release>` (`44`, `M33`, `GENCODE 44`). The library is the `fetch` package; the command is `cmd/colligo/internal/heavy`, which only `cmd/colligo/heavy.go` imports, and only `run` in `main.go` calls (`internal/archtest`). The light commands of `cmd/colligo` never reach `store`.
+
+- **Configuration.** `--config <file>` (SPEC §14), `COLLIGO_DB_PATH`, `COLLIGO_LOG_LEVEL`, then the flags `--db`, `--journal-mode`, `--jobs` and `--debug`, in that precedence. Without `--config` the database is `study.db` in the working directory; a study without `[study] name` is named after its database file. Every source named on the command line needs its `[sources.<id>] classification`; one without it is refused (exit 1) naming the section to add, before any request and before the database is created. A source other than `public` is refused until restricted mode exists (Slice 6). `[download] resume = false` is refused: fetch always resumes from the bytes already verified. `[download] workers` is the number of files downloaded at the same time; `[experiments.<accession>] type` the type of the experiment (`unknown` by default, `reference` for GENCODE). `[reference] assets` chooses the files of a GENCODE release (§15).
+- **Layout.** The study root is the directory of the database. Each experiment has the directory `<source>/<experiment>` under it, with spaces turned into `_` (`ena/PRJEB12345`, `gencode/GENCODE_44`); `files.path` is relative to the root (§17). An experiment that cannot name a directory (empty, `.`, `..`, a separator, NUL, over 255 bytes) is refused.
+- **The run.** Each invocation is one row of `tool_runs` (`step` `fetch`, `argv_shape` with the flag names and `<value>`/`<accession>` in place of every value, `config_hash` of the effective configuration, §14) whose `exit_code` is written when it ends, Durable. The accessions are fetched one after another; within one, the files are downloaded by `acquire.Download`, the same code as `get`: the same parallelism, AIMD (§12), retries, space guard, resume with reconciliation against the disk (§5) and fail-closed judgement against the declaration (`CheckComputedAgainstSource`). Only the journal differs: `store.Journal` in place of the state file.
+- **Facts.** The facts of each file that reached its final name are recorded by `(root, kind, extractor version)` and never recomputed (§7); a second fetch of a study already done makes no file request and records no fact again. `files.blake3_root` is set for every file done.
+- **References.** For GENCODE each file done gets its `reference_assets` row (kind, assembly, release). The release is `confirmed` when the MD5 of the file is the official one the identity table holds for that file of that release (`identity.RecognizeChecksum`); otherwise it is `inferred`, the file reports `release_unconfirmed` and the run is `blocking`, with a row in `discrepancies`: the release came only from the directory the file was downloaded from (§15).
+- **Interrupted run.** On opening, when the last `fetch` or `verify` never wrote its end or ended interrupted with files outside done (`RELIABILITY.md` M7), stderr says so with the exact command that resumes it: `to resume: colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44`.
+- **Output.** A text line per accession (`colligo fetch ena:PRJEB1 (PRJEB1): 3 of 4 files done`), the files that are not done with their failure, the assets with their confidence, and a verdict line. `--quiet` keeps the first and the last lines. `--json` writes `{schema_version: 1, experiments[]: {source, accession, experiment, complete, error, files[]: {name, status, error}, assets[]: {name, kind, assembly, release, confidence}}, exit_code}`. `--debug` logs every request and every step of every download as `get` does. `--permissive` lowers `blocking` to exit 0; the study is still incomplete.
+- **Exit codes** (`RELIABILITY.md` §1), the worst over every accession, interrupted first:
+
+| Exit | When                                                                                                                         |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 0    | every file of every accession is done and nothing `blocking` is pending                                                      |
+| 1    | usage or configuration: an unknown flag or source, no accession, a missing classification, `resume = false`; nothing attempted |
+| 2    | fatal: the source could not be read, a file is corrupt, the disk or the database failed, the contract or a PRAGMA diverged    |
+| 3    | blocking: a file is not done, a declared count does not match, a release is not confirmed                                     |
+| 4    | interrupted (SIGINT, SIGTERM): every file keeps the bytes already verified in the store, and the next `fetch` resumes from them |
 
 ---
 

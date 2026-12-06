@@ -16,7 +16,13 @@ type Interruption struct {
 	StartedAt   string
 	Cancelled   bool
 	NotDone     int
-	Experiments []string
+	Experiments []ExperimentRef
+}
+
+// ExperimentRef names an experiment and the source it was fetched from.
+type ExperimentRef struct {
+	Source string
+	ID     string
 }
 
 // Interrupted is what opening found about an earlier run, nil when the last
@@ -43,16 +49,16 @@ func (s *Store) findInterruption(ctx context.Context) error {
 	if ended.Valid && !in.Cancelled {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT s.experiment_id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id
-		WHERE f.status <> 'done' GROUP BY s.experiment_id ORDER BY s.experiment_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id JOIN experiments e ON e.id = s.experiment_id
+		WHERE f.status <> 'done' GROUP BY e.source, e.id ORDER BY e.id`)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var experiment string
+		var experiment ExperimentRef
 		var n int
-		if err := rows.Scan(&experiment, &n); err != nil {
+		if err := rows.Scan(&experiment.Source, &experiment.ID, &n); err != nil {
 			return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 		}
 		in.Experiments = append(in.Experiments, experiment)

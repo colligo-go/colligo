@@ -105,12 +105,12 @@ Scope:
 - `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files (done in 3.5: the `acquire` package, fail closed with `--permissive`, the attempt budget reset by progress, an abandoned file revived by a new run, a `done` file read again, the free-space guard of M10).
 - Verification overlapped with the download; adaptive concurrency per domain (SPEC §12).
 - Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL (done in 3.6: `store.Open`, with the contract tables checked against a `tool_runs` that Scribo created).
-- SQLite `model/` and `store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table.
-- Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run.
-- `source/gencode/` with `Fetch` and `Resolve`, pure.
+- SQLite `model/` and `store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table (done in 3.6: the schema of SPEC §3 in one embedded migration, `STRICT` everywhere, facts keyed by root, kind and extractor version and never recomputed).
+- Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run (done in 3.6: batches of 100 events or 50 ms, durable and `fatal` commits unbatched, the store journal of the downloader, M7 reported with the command that resumes).
+- `source/gencode/` with `Fetch` and `Resolve`, pure (done in 3.6, with `sourcetest`, the conformance suite every adapter runs).
 - `transport/` with `Range`, `If-Range`, retry and rate limit.
 - `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7).
-- Resume with reconciliation against the disk using the Bao outboard.
+- Resume with reconciliation against the disk using the Bao outboard (done for the download in 3.6: the store journal keeps the chaining value of each 8 MiB group in `file_groups`, and a resume reads the `.part` against them before asking for the rest, SPEC §5; the outboard file itself, for `verify` and scrub, comes with Slice 4).
 - `cmd/colligo` with `fetch`, `verify` and `status`.
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").
 - A `--debug` log through the typed fields of `logf`, so that a network or source failure can be investigated without leaking a path, a URL or a credential (done).

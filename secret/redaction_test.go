@@ -16,6 +16,7 @@ import (
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/fetch"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
@@ -113,6 +114,12 @@ var domainTypes = map[string]reflect.Type{
 	"acquire.NameError":            reflect.TypeOf(acquire.NameError{}),
 	"acquire.Options":              reflect.TypeOf(acquire.Options{}),
 	"acquire.Result":               reflect.TypeOf(acquire.Result{}),
+	"fetch.Asset":                  reflect.TypeOf(fetch.Asset{}),
+	"fetch.Options":                reflect.TypeOf(fetch.Options{}),
+	"fetch.Request":                reflect.TypeOf(fetch.Request{}),
+	"fetch.Result":                 reflect.TypeOf(fetch.Result{}),
+	"fetch.SourceFailedError":      reflect.TypeOf(fetch.SourceFailedError{}),
+	"fetch.UnconfirmedError":       reflect.TypeOf(fetch.UnconfirmedError{}),
 	"json.Download":                reflect.TypeOf(jsonout.Download{}),
 	"json.Excluded":                reflect.TypeOf(jsonout.Excluded{}),
 	"json.GetDocument":             reflect.TypeOf(jsonout.GetDocument{}),
@@ -133,6 +140,9 @@ var domainTypes = map[string]reflect.Type{
 	"config.Upstream":              reflect.TypeOf(config.Upstream{}),
 	"config.Verify":                reflect.TypeOf(config.Verify{}),
 	"store.ContractError":          reflect.TypeOf(store.ContractError{}),
+	"store.ExperimentRef":          reflect.TypeOf(store.ExperimentRef{}),
+	"store.ReferenceAsset":         reflect.TypeOf(store.ReferenceAsset{}),
+	"store.Discrepancy":            reflect.TypeOf(store.Discrepancy{}),
 	"store.Experiment":             reflect.TypeOf(store.Experiment{}),
 	"store.File":                   reflect.TypeOf(store.File{}),
 	"store.FileID":                 reflect.TypeOf(store.FileID("")),

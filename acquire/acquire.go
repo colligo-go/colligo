@@ -44,7 +44,9 @@ const (
 // samplesheet names the files by absolute path. Downloader options (an
 // AIMD, a clock) are added to the ones acquire sets itself. Progress, when
 // set, is called from the goroutines that write with the bytes written so
-// far and the bytes the run had still to download when it began.
+// far and the bytes the run had still to download when it began. Journal,
+// when set, gives the progress journal of each file; without it each file
+// has its state file beside it, as get keeps it.
 type Options struct {
 	Dir        secret.Name
 	Jobs       int
@@ -53,6 +55,7 @@ type Options struct {
 	Logger     downloader.Logger
 	Progress   func(done, total int64)
 	Downloader []downloader.Option
+	Journal    func(run string, declared model.Artifact, name secret.Name) downloader.Journal
 }
 
 // File is where one declared file stands after the run. Err is what ended
@@ -122,6 +125,28 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 	if opts.FS == nil {
 		opts.FS = fsaccess.OS{}
 	}
+	out, err := Download(ctx, net, decl, opts)
+	if err != nil {
+		return out, err
+	}
+	out.Entries, out.Excluded = entries(decl, out)
+	if out.Complete || opts.Permissive {
+		err = writeOutputs(opts, &out)
+	} else {
+		err = removeStale(opts, &out)
+	}
+	return out, err
+}
+
+// Download is Get without the samplesheet and the lock: every file decl
+// lists is downloaded into opts.Dir with the parallelism, the shared
+// limits, the resume rules and the free-space guard of get, and judged
+// from the facts of its single read. It returns an error only when nothing
+// could be judged, as Get does.
+func Download(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
+	if opts.FS == nil {
+		opts.FS = fsaccess.OS{}
+	}
 	if opts.Jobs <= 0 {
 		opts.Jobs = defaultJobs
 	}
@@ -156,7 +181,7 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 			continue
 		}
 		g.Go(func() error {
-			res, err := d.Get(ctx, p.request, downloader.NewStateFile(opts.FS, downloader.StateFileFor(p.file.Name)))
+			res, err := d.Get(ctx, p.request, journalFor(opts, p.file))
 			p.file.Status, p.file.Err, p.file.Assertions = res.Status, err, res.Assertions
 			if (res.Status == model.StatusDone || res.Status == model.StatusInvalid) && err == nil {
 				result := res.Facts
@@ -177,13 +202,14 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 	}
 	out.Report = report(out.Files, decl)
 	out.Complete = complete(out)
-	out.Entries, out.Excluded = entries(decl, out)
-	if out.Complete || opts.Permissive {
-		err = writeOutputs(opts, &out)
-	} else {
-		err = removeStale(opts, &out)
+	return out, nil
+}
+
+func journalFor(opts Options, f File) downloader.Journal {
+	if opts.Journal != nil {
+		return opts.Journal(f.Run, f.Declared, f.Name)
 	}
-	return out, err
+	return downloader.NewStateFile(opts.FS, downloader.StateFileFor(f.Name))
 }
 
 func planFiles(decl verifier.Declaration, dir secret.Name) []planned {

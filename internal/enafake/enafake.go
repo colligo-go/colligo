@@ -49,6 +49,7 @@ type Server struct {
 	cut      map[string]int
 	noRange  map[string]bool
 	requests []string
+	ranges   []string
 }
 
 func New(t *testing.T) *Server {
@@ -188,6 +189,19 @@ func (s *Server) Requests() []string {
 	return append([]string(nil), s.requests...)
 }
 
+// Ranges lists the Range header of every file request, in order, empty
+// for a request of the whole file.
+func (s *Server) Ranges() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.ranges...)
+}
+
+// Address is the address of the server, for a test whose requests leave
+// the process, such as a child process: send them there with the original
+// host in X-Original-Host, as HTTPClient does.
+func (s *Server) Address() string { return s.srv.URL }
+
 // HTTPClient sends every request, whatever its host and scheme, to this
 // server, so the adapter's real Portal API address and the HTTPS addresses
 // of fastq_ftp reach it.
@@ -222,6 +236,7 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, req.URL.Path)
+	s.ranges = append(s.ranges, req.Header.Get("Range"))
 	data, ok := s.content[req.URL.Path]
 	etag, status := s.etag[req.URL.Path], s.status[req.URL.Path]
 	cut, hasCut := s.cut[req.URL.Path]

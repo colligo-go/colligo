@@ -74,9 +74,83 @@ func TestCoreDoesNotImportSources(t *testing.T) {
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"cmd/colligo", "verifier", "facts", "format", "manifest", "diagnoses", "identity", "samplesheet", "request", "source/ena", "transport", "acquire"} {
+	for _, light := range []string{"verifier", "facts", "format", "manifest", "diagnoses", "identity", "samplesheet", "request", "source/ena", "source/gencode", "sourcetest", "transport", "acquire", "config"} {
 		if hits := reaches(all, module+"/"+light, module+"/store"); len(hits) > 0 {
 			t.Errorf("%s imports %v", light, hits)
+		}
+	}
+}
+
+func TestTheLightCommandsOfTheCLIDoNotReachTheStore(t *testing.T) {
+	all := load(t)
+	heavy := module + "/cmd/colligo/internal/heavy"
+	dir := filepath.Join("..", "..", "cmd", "colligo")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch := 0
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range file.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if path == heavy {
+				dispatch++
+				if name != "heavy.go" {
+					t.Errorf("cmd/colligo/%s imports the heavy door: only heavy.go dispatches to it", name)
+				}
+				continue
+			}
+			if strings.HasPrefix(path, module+"/") {
+				if hits := reaches(all, path, module+"/store"); len(hits) > 0 || strings.HasPrefix(path, module+"/store") {
+					t.Errorf("cmd/colligo/%s imports %s, which reaches the store %v", name, path, hits)
+				}
+			}
+		}
+	}
+	if dispatch != 1 {
+		t.Errorf("%d files of cmd/colligo import the heavy door, want heavy.go alone", dispatch)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "runHeavy" && (name != "main.go" || fn.Name.Name != "run") {
+					t.Errorf("cmd/colligo/%s calls runHeavy from %s: only run in main.go dispatches to the heavy door", name, fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	full, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "heavy.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range full.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name != "runHeavy" {
+			t.Errorf("heavy.go declares %s: it holds the dispatch alone, so no light command can call into the heavy door through it", fn.Name.Name)
 		}
 	}
 }

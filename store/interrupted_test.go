@@ -53,7 +53,7 @@ func TestAKilledFetchIsReportedOnTheNextOpening(t *testing.T) {
 	if in == nil {
 		t.Fatal("a fetch that never ended was not reported")
 	}
-	if in.Step != "fetch" || in.Cancelled || in.NotDone != 2 || len(in.Experiments) != 2 || in.Experiments[0] != "PRJ1" || in.StartedAt == "" {
+	if in.Step != "fetch" || in.Cancelled || in.NotDone != 2 || len(in.Experiments) != 2 || in.Experiments[0] != (ExperimentRef{Source: "ena", ID: "PRJ1"}) || in.StartedAt == "" {
 		t.Fatalf("got %+v", in)
 	}
 }
