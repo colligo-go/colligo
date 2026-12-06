@@ -238,8 +238,13 @@ func (s *session) groupOnDisk(ctx context.Context, part fsaccess.File, g int, si
 	return hex.EncodeToString(cv[:]) == s.state.Groups[g], nil
 }
 
-func (s *session) fetch(ctx context.Context, part fsaccess.File) error {
+func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	start := s.safeOffset()
+	lease, err := s.d.lease(ctx, s.req.URL)
+	if err != nil {
+		return err
+	}
+	defer func() { lease.Release(congested(ctx, err)) }()
 	s.log("download request", logf.Endpoint("url", s.req.URL), logf.Int("offset", start))
 	resp, err := s.d.transport.Get(ctx, s.req.URL, &transport.ByteRange{Start: start, End: -1, IfRange: s.state.Validator})
 	if err != nil {
@@ -250,7 +255,7 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) error {
 		return err
 	}
 	w := s.newPartWriter(part, start)
-	body := io.LimitReader(resp.Body, s.state.Size-start)
+	body := lease.count(io.LimitReader(resp.Body, s.state.Size-start))
 	var res facts.Result
 	if start == 0 {
 		res, err = facts.Compute(ctx, body, facts.Options{Format: contentFormat(s.req.Format), Hashes: true, Sinks: []io.Writer{w}})

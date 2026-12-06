@@ -241,6 +241,8 @@ For every file of the synthetic corpus and of the mutants, `check --certificate`
 
 A fake server with configurable capacity, latency and 429 above a connection limit. Adaptive concurrency must converge to near the capacity, never exceed the configured ceiling, honour `Retry-After` and finish without a permanent error. Fake, deterministic clock.
 
+`downloader/aimd_test.go` has three levels. Unit tests cover each rule: the start at 1, additive growth up to the ceiling, holding while throughput is flat, halving on a drop above 20% and on each signal down to 1, a body cut by a reset, a `Retry-After` that holds back every new connection and that a shorter one never shortens, idle windows that decide nothing, and the debug line of each decision. A deterministic simulation drives 120 jobs through a server that answers 429 with `Retry-After` above 4 connections, under a ceiling of 6, on the fake clock. The limit must reach the capacity, keep a mean of at least half of it, never pass the ceiling, and finish every job. An integration test runs 16 `get`s in parallel through a real `httptest` server that throttles above one request in flight. They share one `AIMD`, reach `done`, and never have more requests in flight than the ceiling.
+
 ---
 
 ## 7. Mutants: benchmark of silent failures

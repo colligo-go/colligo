@@ -66,6 +66,8 @@ type Downloader struct {
 	maxAttempts int
 	retryBase   time.Duration
 	retryCap    time.Duration
+	limiter     *AIMD
+	domainOf    func(secret.Endpoint) string
 }
 
 func New(t transport.Transport, opts ...Option) (*Downloader, error) {
@@ -80,6 +82,10 @@ func New(t transport.Transport, opts ...Option) (*Downloader, error) {
 		maxAttempts: defaultMaxAttempts,
 		retryBase:   defaultRetryBase,
 		retryCap:    defaultRetryCap,
+		domainOf:    func(secret.Endpoint) string { return "" },
+	}
+	if c, ok := t.(interface{ Domain(secret.Endpoint) string }); ok {
+		d.domainOf = c.Domain
 	}
 	for _, opt := range opts {
 		if err := opt(d); err != nil {
