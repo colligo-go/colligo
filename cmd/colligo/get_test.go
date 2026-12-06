@@ -212,3 +212,44 @@ func TestFailuresBeforeAnyFileSayWhatWasNotDone(t *testing.T) {
 		t.Errorf("source down: exit %d, %q", code, errb.String())
 	}
 }
+
+func TestGetHelpAndBadFlagsRequestNothing(t *testing.T) {
+	server, net := enaStudy(t)
+	if code, _, errs := get(t, net, "--help"); code != verifier.ExitOK || !strings.Contains(errs, "--permissive") {
+		t.Errorf("--help: exit %d, %q", code, errs)
+	}
+	if code, _, errs := get(t, net, "--color", "sometimes", "PRJEB0001"); code != verifier.ExitUsage || errs == "" {
+		t.Errorf("--color sometimes: exit %d, %q", code, errs)
+	}
+	if n := len(server.Requests()); n != 0 {
+		t.Fatalf("%d requests before any accession was accepted", n)
+	}
+}
+
+func TestGetIntoADirectoryThatCannotExistDownloadsNothing(t *testing.T) {
+	server, net := enaStudy(t)
+	blocker := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := get(t, net, "--dir", filepath.Join(blocker, "study"), "PRJEB0001")
+	if code != verifier.ExitFatal || !strings.Contains(errs, "nothing was downloaded") {
+		t.Fatalf("exit %d, %q", code, errs)
+	}
+	for _, r := range server.Requests() {
+		if strings.Contains(r, ".fastq.gz") {
+			t.Fatalf("a file was requested: %s", r)
+		}
+	}
+}
+
+func TestGetDebugLogsEachDownloadAndNoBody(t *testing.T) {
+	_, net := enaStudy(t)
+	code, _, errs := get(t, net, "--debug", "--dir", t.TempDir(), "PRJEB0001")
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d, %q", code, errs)
+	}
+	if !strings.Contains(errs, "SRR0000002.fastq.gz") || strings.Contains(errs, "@SRR0000002") {
+		t.Fatalf("debug log: %q", errs)
+	}
+}

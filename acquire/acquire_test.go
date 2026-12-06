@@ -466,3 +466,17 @@ func TestProgressCountsTheBytesWrittenAgainstWhatWasStillToWrite(t *testing.T) {
 		t.Fatalf("progress %d of %d, declared %d", last, total, declared)
 	}
 }
+
+func TestInterruptedGetWritesNothingAndSaysSo(t *testing.T) {
+	s := newStudy(t)
+	s.pairedRun("SRR0000001", 20)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := Get(ctx, s.net, s.declaration("PRJEB0001"), Options{Dir: secret.NewName("/study"), FS: s.mem})
+	if !errors.Is(err, context.Canceled) || res.Complete || len(res.Written) != 0 {
+		t.Fatalf("complete %v, written %d, %v", res.Complete, len(res.Written), err)
+	}
+	if _, ok := s.mem.Content(fsaccess.Path(secret.NewName("/study/samplesheet.csv").Raw)); ok {
+		t.Fatal("an interrupted get wrote a samplesheet")
+	}
+}
