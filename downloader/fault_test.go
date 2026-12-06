@@ -89,6 +89,23 @@ func TestFailedFsyncEndsTheSessionAndItsGroupIsNeverVerified(t *testing.T) {
 	r.expectDone(r.get())
 }
 
+func TestFailedFsyncInTheFirstGroupStillSavesSizeAndValidator(t *testing.T) {
+	r := newRig(t, largeContent())
+	r.rule = once(func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && onPart(op) }, syscall.EIO)
+	_, err := r.get()
+	var disk *DiskError
+	if !errors.As(err, &disk) || disk.Op != "fsync" {
+		t.Fatalf("error %v", err)
+	}
+	r.mem.PowerLoss()
+	st := r.durableState()
+	if st.Size != int64(len(r.origin.content)) || st.Validator != `"v1"` || groupsVerified(st) != 0 {
+		t.Fatalf("state %+v", st)
+	}
+	r.rule = nil
+	r.expectDone(r.get())
+}
+
 func TestPartGoneWhileVerifyingSendsEveryGroupBackAndDownloadsAgain(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.rule = func(op fsaccess.Op) error {

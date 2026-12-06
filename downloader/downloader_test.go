@@ -398,6 +398,57 @@ func TestFinalPathFilledDuringTheDownloadIsNeverOverwritten(t *testing.T) {
 	if part, ok := r.part(); !ok || !bytes.Equal(part, r.origin.content) {
 		t.Fatal("the validated .part was lost")
 	}
+
+	r.rule = nil
+	res, err = r.get()
+	if !errors.As(err, &exists) || res.Status != model.StatusValidating {
+		t.Fatalf("second run: status %s error %v", res.Status, err)
+	}
+	if got, _ := r.final(); string(got) != "arrived meanwhile" {
+		t.Fatal("the second run changed the file at the final path")
+	}
+	if st := r.durableState(); !st.allVerified() {
+		t.Fatal("the second run took the other file for the download and withdrew its groups")
+	}
+}
+
+func TestDownloadOnTheRealDiskReachesDoneAndNeverReplacesAFile(t *testing.T) {
+	r := newRig(t, smallContent())
+	dir := t.TempDir()
+	d, err := New(r.client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := r.req
+	req.Name = secret.NewName(dir + "/reads.fastq")
+	res, err := d.Get(context.Background(), req, NewStateFile(fsaccess.OS{}, StateFileFor(req.Name)))
+	if err != nil || res.Status != model.StatusDone {
+		t.Fatalf("status %s error %v", res.Status, err)
+	}
+	if got, err := os.ReadFile(dir + "/reads.fastq"); err != nil || !bytes.Equal(got, r.origin.content) {
+		t.Fatalf("final file: %v", err)
+	}
+	if _, err := os.Stat(dir + "/reads.fastq.part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the .part remains: %v", err)
+	}
+
+	taken := r.req
+	taken.Name = secret.NewName(dir + "/taken.fastq")
+	if err := os.WriteFile(dir+"/taken.fastq", []byte("somebody else's file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := r.origin.requestCount()
+	_, err = d.Get(context.Background(), taken, NewStateFile(fsaccess.OS{}, StateFileFor(taken.Name)))
+	var exists *FinalExistsError
+	if !errors.As(err, &exists) {
+		t.Fatalf("error %v", err)
+	}
+	if got, _ := os.ReadFile(dir + "/taken.fastq"); string(got) != "somebody else's file" {
+		t.Fatal("the file already at the final path changed")
+	}
+	if r.origin.requestCount() != before {
+		t.Fatal("a request was made for a file already in place")
+	}
 }
 
 func TestChecksumMismatchSendsEveryGroupBackAndEndsAbandoned(t *testing.T) {
