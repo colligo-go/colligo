@@ -76,13 +76,15 @@ func (v *view) dimmed(text string) []string {
 }
 
 func (v *view) runCounts() string {
-	failedRuns, advisory := 0, 0
+	failedRuns, advisory, empty := 0, 0, 0
 	for _, rv := range v.runs {
 		switch w := rv.worst(); {
 		case w.Rank() >= 2:
 			failedRuns++
 		case w.Rank() == 1:
 			advisory++
+		case len(rv.run.Files) == 0:
+			empty++
 		}
 	}
 	out := format.Plural(len(v.runs), "run", "runs")
@@ -93,8 +95,11 @@ func (v *view) runCounts() string {
 	if advisory > 0 {
 		detail = append(detail, fmt.Sprintf("%d with a note", advisory))
 	}
-	if ok := len(v.runs) - failedRuns - advisory; ok > 0 {
+	if ok := len(v.runs) - failedRuns - advisory - empty; ok > 0 {
 		detail = append(detail, fmt.Sprintf("%d match", ok))
+	}
+	if empty > 0 {
+		detail = append(detail, fmt.Sprintf("%d without a file listed", empty))
 	}
 	return out + ": " + strings.Join(detail, ", ")
 }

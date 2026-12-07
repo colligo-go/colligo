@@ -299,6 +299,14 @@ func TestGetNamesARunWithoutFilesAndPromisesItNoResume(t *testing.T) {
 	if strings.Contains(out, "to resume") {
 		t.Fatalf("a resume promised for a run nothing can download:\n%s", out)
 	}
+	if !strings.Contains(out, "2 of 3 runs of PRJEB0001 match ENA; 1 lists no file") || !strings.Contains(out, "3 runs: 2 match, 1 without a file listed") {
+		t.Fatalf("the comparison counts a run without files as a match:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "ERR0000009") && strings.Contains(line, "matches") {
+			t.Fatalf("a run without files reads as a match: %q", line)
+		}
+	}
 	code, out, _ = get(t, net, "--dir", dir, "--json", "--permissive", "PRJEB0001")
 	var doc struct {
 		Excluded []struct {

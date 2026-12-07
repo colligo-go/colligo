@@ -42,6 +42,9 @@ func (v *view) summaryRow(rv *runView) []format.Cell {
 		}
 	}
 	text, role := v.outcome(rv.worst())
+	if len(rv.run.Files) == 0 && role == theme.Good {
+		text, role = v.theme.NotChecked+" no file listed", theme.Warn
+	}
 	return []format.Cell{
 		format.Text(rv.run.Accession), format.Text(orNone(rv.run.Layout)),
 		format.Num(fmt.Sprintf("%d/%d", present, len(rv.run.Files))),
