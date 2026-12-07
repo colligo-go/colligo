@@ -109,7 +109,7 @@ Scope:
 - Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run (done in 3.6: batches of 100 events or 50 ms, durable and `fatal` commits unbatched, the store journal of the downloader, M7 reported with the command that resumes).
 - `source/gencode/` with `Fetch` and `Resolve`, pure (done in 3.6, with `sourcetest`, the conformance suite every adapter runs).
 - `transport/` with `Range`, `If-Range`, retry and rate limit.
-- `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7).
+- `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7, then cut from it and moved to Slice 4).
 - Resume with reconciliation against the disk using the Bao outboard (done for the download in 3.6: the store journal keeps the chaining value of each 8 MiB group in `file_groups`, and a resume reads the `.part` against them before asking for the rest, SPEC §5; the outboard file itself, for `verify` and scrub, comes with Slice 4).
 - `cmd/colligo` with `fetch`, `verify` and `status` (`fetch` done in 3.6, for ENA and GENCODE; `verify` with the database done in 3.6b: the stat gate, `--deep`, `--trust-mtime`, diverging groups take a file `done → stale`; `status` done in 3.6b: the funnel declared → downloaded → verified per experiment and sample, the custody of every file derived from its status, last read, baseline and window, and the interruption of M7). A file the source swapped under the same URL is found and `blocking` (M2), and since 3.7 a new row supersedes it, with the new file downloaded in the same run to a directory of its own beside the old one, which is never moved; `status` lists the superseded file with the one that replaced it, and the source set of M6 compares identities (sample, URL), so a superseding row is no change of the set.
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").
@@ -130,7 +130,7 @@ Definition of done:
 - `go test -race -count=2` clean.
 - A `tool_runs` created by Scribo is accepted and a `tool_runs` with a divergent schema is refused with `contract_mismatch`, the mirror of Scribo's Slice 1 criterion: the contract of `CONTRACT.md` is tested across the two implementations in both directions, since the two tools live in separate repositories and share no code.
 - Two mates with the same count and ends but reads swapped in the middle are caught, with no false alarm on the real runs measured.
-- Real-data validation, as for every slice: a small ENA study fetched with `get`, including Oxford Nanopore and PacBio runs, with an independent count; long reads are the first data of this kind Colligo sees.
+- Real-data validation, as for every slice: a small ENA study fetched with `get`, including Oxford Nanopore and PacBio runs, with an independent count; long reads are the first data of this kind Colligo sees (done in 3.7: two Nanopore and two PacBio runs, reads up to 2.8 Mb, `VALIDATION.md` "Long reads").
 
 ---
 
@@ -138,7 +138,7 @@ Definition of done:
 
 What unlocks the terabytes that arrive from outside.
 
-Scope: `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19).
+Scope: several connections per file (SPEC §12 "Multi-connection download"), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE (845 MB) takes hours on one connection of 15 to 100 KB/s; `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19).
 
 Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice; export a manifest, corrupt one byte, and the attestation points at the exact index; change the release of a reference and the diff of `colligo.lock` shows only that line; a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1.
 
