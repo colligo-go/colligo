@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -225,7 +226,7 @@ func TestDebugLogsTheRequestsAndQuietKeepsTheVerdict(t *testing.T) {
 	if code != verifier.ExitOK || !strings.Contains(stderr, "msg=\"download state\"") || !strings.Contains(stderr, "journal mode delete, as asked") {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "2 of 2 files done") || lines[1] != verdict(verifier.ExitOK) {
+	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "2 of 2 files done") || lines[1] != verdict(verifier.ExitOK, false) {
 		t.Fatalf("quiet output %q", stdout)
 	}
 }
@@ -233,11 +234,42 @@ func TestDebugLogsTheRequestsAndQuietKeepsTheVerdict(t *testing.T) {
 func TestAnAccessionTheSourceDoesNotUnderstandIsAUsageError(t *testing.T) {
 	c := newCLI(t, publicENA)
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:not-an-accession")
-	if code != verifier.ExitUsage || !strings.Contains(stdout, verdict(verifier.ExitUsage)) {
+	if code != verifier.ExitUsage || !strings.Contains(stdout, verdict(verifier.ExitUsage, false)) {
 		t.Fatalf("exit %d: %s", code, stdout)
 	}
 	code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB9999")
 	if code != verifier.ExitFatal || !strings.Contains(stdout, "PRJEB9999") {
 		t.Fatalf("exit %d: %s", code, stdout)
+	}
+}
+
+func TestARunWithoutFASTQSaysSoAndPromisesNoResume(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("ERR0000009", "ERR0000009", "SINGLE")
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:ERR0000009")
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d, want %d\n%s", code, verifier.ExitIncomplete, stdout)
+	}
+	for _, want := range []string{"colligo fetch ena:ERR0000009 (ERR0000009): the source lists no FASTQ file to download", "running colligo fetch again will not change that"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("no %q in\n%s", want, stdout)
+		}
+	}
+	for _, refused := range []string{"0 of 0", "resume"} {
+		if strings.Contains(stdout, refused) {
+			t.Fatalf("%q in\n%s", refused, stdout)
+		}
+	}
+}
+
+func TestARunWithoutFASTQBesideOneThatCanMoveStillPromisesTheResume(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("ERR0000009", "ERR0000009", "SINGLE")
+	c.ena.AddRun("SRR0000003", "SRR0000003", "SINGLE",
+		enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000003", 10, 50, 'A'))})
+	c.ena.Fail("SRR0000003", "SRR0000003.fastq.gz", http.StatusNotFound)
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:ERR0000009", "ena:SRR0000003")
+	if code == verifier.ExitOK || !strings.Contains(stdout, "the source lists no FASTQ file to download") || !strings.Contains(stdout, verdict(verifier.ExitIncomplete, false)) {
+		t.Fatalf("exit %d: a file that can still move keeps the resume\n%s", code, stdout)
 	}
 }

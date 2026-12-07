@@ -530,9 +530,11 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
+	empty, moves := false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
+			moves = true
 			continue
 		}
 		done, held := 0, 0
@@ -551,6 +553,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
+		switch {
+		case len(e.Files) == 0:
+			empty = true
+			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
+			continue
+		case !e.Complete:
+			moves = true
+		}
 		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, held))
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
@@ -562,12 +572,22 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 		}
 	}
-	lines = append(lines, verdict(code))
+	lines = append(lines, verdict(code, empty && !moves))
 	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
 	return err
 }
 
-func verdict(code int) string {
+func nothingListed(source string) string {
+	if source == "ena" {
+		return "FASTQ file"
+	}
+	return "file"
+}
+
+func verdict(code int, stuck bool) string {
+	if code == verifier.ExitIncomplete && stuck {
+		return "the study is incomplete: the source lists nothing to download for an accession above, and running colligo fetch again will not change that"
+	}
 	switch code {
 	case verifier.ExitOK:
 		return "every file is done and verified"
