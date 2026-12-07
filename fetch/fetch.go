@@ -59,13 +59,15 @@ type Asset struct {
 	Confidence string
 }
 
-// Result of a fetch: the files as acquire judged them, and the assets of a
-// reference with the confidence of their release.
+// Result of a fetch: the files as acquire judged them, the runs the source
+// declares without any file (each blocking, RELIABILITY.md M6), and the
+// assets of a reference with the confidence of their release.
 type Result struct {
 	Source     string
 	Experiment string
 	Dir        secret.Name
 	Files      []acquire.File
+	Empty      []string
 	Report     verifier.Report
 	Assets     []Asset
 	SetChanged *SourceSetError
@@ -203,7 +205,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	}
 	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
 	got, err := acquire.Download(ctx, net, decl, declared.options(opts, run))
-	res.Files, res.Report, res.Complete = got.Files, got.Report, got.Complete
+	res.Files, res.Empty, res.Report, res.Complete = got.Files, got.Empty, got.Report, got.Complete
 	if declared.set.Changed {
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
 		res.Complete = false
@@ -420,6 +422,17 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		return out, err
 	}
 	out.set = set
+	var empty, listed []string
+	for _, s := range fetched.Samples {
+		if len(s.Artifacts) == 0 {
+			empty = append(empty, s.Accession)
+		} else {
+			listed = append(listed, s.Accession)
+		}
+	}
+	if err := run.SaveRunsWithoutFiles(ctx, exp.ID, empty, listed); err != nil {
+		return out, err
+	}
 	for _, s := range fetched.Samples {
 		sample := store.Sample{Experiment: exp.ID, Accession: s.Accession, Role: roleOf(s), Paired: pairedOf(s), SourceStatus: s.SourceStatus}
 		if err := run.SaveSample(ctx, sample); err != nil {

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/checksum"
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/downloader"
@@ -481,6 +482,7 @@ type experimentDoc struct {
 	Complete   bool       `json:"complete"`
 	Error      string     `json:"error,omitempty"`
 	Files      []fileDoc  `json:"files"`
+	Empty      []string   `json:"runs_without_files,omitempty"`
 	Assets     []assetDoc `json:"assets,omitempty"`
 	SourceSet  *setDoc    `json:"source_set_changed,omitempty"`
 }
@@ -511,6 +513,7 @@ func document(results []outcome, code int) fetchDoc {
 			}
 			e.Files = append(e.Files, d)
 		}
+		e.Empty = o.result.Empty
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
 		}
@@ -558,10 +561,17 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
+		case done < held:
+			moves = true
+		case len(e.Empty) > 0:
+			empty = true
 		case !e.Complete:
 			moves = true
 		}
 		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, held))
+		for _, run := range e.Empty {
+			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
+		}
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
@@ -586,7 +596,7 @@ func nothingListed(source string) string {
 
 func verdict(code int, stuck bool) string {
 	if code == verifier.ExitIncomplete && stuck {
-		return "the study is incomplete: the source lists nothing to download for an accession above, and running colligo fetch again will not change that"
+		return "the study is incomplete: the source lists nothing to download for a run above, and running colligo fetch again will not change that"
 	}
 	switch code {
 	case verifier.ExitOK:

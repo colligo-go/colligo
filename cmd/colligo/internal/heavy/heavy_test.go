@@ -273,3 +273,77 @@ func TestARunWithoutFASTQBesideOneThatCanMoveStillPromisesTheResume(t *testing.T
 		t.Fatalf("exit %d: a file that can still move keeps the resume\n%s", code, stdout)
 	}
 }
+
+func (c *cli) openRunsWithoutFiles() []string {
+	c.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db")+"?mode=ro")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT declared || ' ' || severity FROM discrepancies WHERE field = 'run_without_files' AND resolved = 0 ORDER BY id`)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			c.t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestARunWithoutFilesInAStudyKeepsFetchIncompleteUntilTheSourceListsOne(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'G'))})
+	c.ena.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d, want %d\n%s", code, verifier.ExitIncomplete, stdout)
+	}
+	for _, want := range []string{"(PRJEB0001): 3 of 3 files done", "✗ ERR0000009  the source lists no FASTQ file to download", "running colligo fetch again will not change that"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("no %q in\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "every file is done") || strings.Contains(stdout, "resume") {
+		t.Fatalf("a study with a run without files passed for complete or resumable\n%s", stdout)
+	}
+	if got := c.openRunsWithoutFiles(); len(got) != 1 || got[0] != "ERR0000009 blocking" {
+		t.Fatalf("open run_without_files %v", got)
+	}
+
+	code, stdout, _ = c.fetch("--config", c.conf, "--json", "--permissive", "ena:PRJEB0001")
+	var doc struct {
+		Experiments []struct {
+			Complete bool     `json:"complete"`
+			Empty    []string `json:"runs_without_files"`
+		} `json:"experiments"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+	if code != verifier.ExitOK || len(doc.Experiments) != 1 || doc.Experiments[0].Complete || len(doc.Experiments[0].Empty) != 1 || doc.Experiments[0].Empty[0] != "ERR0000009" {
+		t.Fatalf("permissive exit %d, %+v", code, doc)
+	}
+	if got := c.openRunsWithoutFiles(); len(got) != 1 {
+		t.Fatalf("a second fetch recorded the run again: %v", got)
+	}
+
+	c.ena.Publish("ERR0000009", enafake.File{Base: "ERR0000009.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("ERR0000009", 15, 60, 'C'))})
+	code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB0001")
+	if !strings.Contains(stdout, "4 of 4 files done") || !strings.Contains(stdout, "the source set changed") || strings.Contains(stdout, "ERR0000009  the source lists no") {
+		t.Fatalf("exit %d once the source lists the file: its file is new to the set (M6)\n%s", code, stdout)
+	}
+	if got := c.openRunsWithoutFiles(); len(got) != 0 {
+		t.Fatalf("still open once the source lists a file: %v", got)
+	}
+	if code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("exit %d on the run after\n%s", code, stdout)
+	}
+}

@@ -132,6 +132,32 @@ func (s *Server) AddRun(study, accession, layout string, files ...File) {
 	s.groups[accession] = []string{accession}
 }
 
+// Publish gives a declared run the files it lists from now on, as a source
+// that starts to publish the FASTQ of a run it declared without any.
+func (s *Server) Publish(accession string, files ...File) {
+	s.t.Helper()
+	var reads, bases int64
+	for i, f := range files {
+		n, b := count(s.t, f.Data)
+		if i == 0 {
+			reads = n
+		}
+		bases += b
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.runs {
+		if r.accession != accession {
+			continue
+		}
+		r.files, r.readCount, r.baseCount = files, fmt.Sprint(reads), fmt.Sprint(bases)
+		for i, f := range files {
+			s.content[filePath(accession, f.Base)] = f.Data
+			s.etag[filePath(accession, f.Base)] = fmt.Sprintf(`"%x-%x"`, len(f.Data), i+1)
+		}
+	}
+}
+
 // RemoveRun takes the run out of the filereport of the study, as a source
 // that no longer declares it; its files are still served.
 func (s *Server) RemoveRun(study, accession string) {
