@@ -1,0 +1,155 @@
+package heavy
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/colligo-go/colligo/verifier"
+)
+
+func (c *cli) status(args ...string) (int, string, string) {
+	c.t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Status(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+type statusOutput struct {
+	Window      string `json:"window"`
+	Complete    bool   `json:"complete"`
+	Experiments []struct {
+		Experiment string `json:"experiment"`
+		Expected   *int   `json:"expected_files"`
+		Declared   int    `json:"declared"`
+		Downloaded int    `json:"downloaded"`
+		Verified   int    `json:"verified"`
+		Complete   bool   `json:"complete"`
+		Samples    []struct {
+			Accession string `json:"accession"`
+		} `json:"samples"`
+	} `json:"experiments"`
+	Custody map[string]int `json:"custody"`
+	Files   []struct {
+		Path    string `json:"path"`
+		Custody string `json:"custody"`
+	} `json:"files"`
+	Open          map[string]int `json:"open_discrepancies"`
+	Discrepancies []struct {
+		Field string  `json:"field"`
+		Path  *string `json:"path"`
+	} `json:"discrepancies"`
+	ExitCode int `json:"exit_code"`
+}
+
+func TestStatusWithoutAStudyDatabaseCreatesNoneAndSaysWhereItLooked(t *testing.T) {
+	c := newCLI(t, publicENA)
+	code, stdout, stderr := c.status("--config", c.conf)
+	if code != verifier.ExitUsage || stdout != "" || !strings.Contains(stderr, "no study database at "+filepath.Join(c.dir, "study.db")) {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "study.db")); err == nil {
+		t.Fatal("status created a database")
+	}
+}
+
+func TestStatusShowsTheFunnelAndRecordsItsRun(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	code, stdout, stderr := c.status("--config", c.conf, "--json")
+	var doc statusOutput
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, stdout, stderr)
+	}
+	if code != verifier.ExitOK || !doc.Complete || doc.Window != "90d" || len(doc.Experiments) != 1 || doc.Custody["verified"] != 2 || doc.ExitCode != 0 {
+		t.Fatalf("exit %d %+v", code, doc)
+	}
+	e := doc.Experiments[0]
+	if e.Experiment != "ena:PRJEB0001" || e.Expected == nil || *e.Expected != 2 || e.Declared != 2 || e.Downloaded != 2 || e.Verified != 2 || !e.Complete || len(e.Samples) != 1 {
+		t.Fatalf("experiment %+v", e)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "ena:PRJEB0001  complete: 2 files (2 declared by the source) → 2 downloaded → 2 verified") || !strings.Contains(stdout, "✓ COMPLETE AND VERIFIED") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var runs, exit int
+	if err := db.QueryRow(`SELECT count(*), max(exit_code) FROM tool_runs WHERE step = 'status' AND ended_at IS NOT NULL`).Scan(&runs, &exit); err != nil || runs != 2 || exit != 0 {
+		t.Fatalf("%d status runs, exit %d (%v)", runs, exit, err)
+	}
+}
+
+func TestStatusIsFatalOnceVerifyFoundAFileDiverging(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	rel := "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	c.flipKeepingStat(rel, 33)
+	if code, stdout, _ := c.verify("--config", c.conf, "--deep"); code != verifier.ExitFatal {
+		t.Fatalf("verify exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ := c.status("--config", c.conf)
+	for _, want := range []string{"incomplete: 2 files (2 declared by the source) → 1 downloaded → 1 verified", "✗ " + rel + "  invalid: verify found it no longer matches", "open discrepancies: 1 fatal", "fatal  groups_diverged  " + rel + ": group 0 of 1", "✗ FATAL"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if code != verifier.ExitFatal {
+		t.Fatalf("exit %d", code)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	var doc statusOutput
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Open["fatal"] != 1 || len(doc.Discrepancies) != 1 || doc.Discrepancies[0].Path == nil || *doc.Discrepancies[0].Path != rel || doc.Custody["invalid"] != 1 {
+		t.Fatalf("document %+v", doc)
+	}
+}
+
+func TestStatusReportsAnInterruptedFetch(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE files SET status = 'downloading' WHERE path LIKE '%_2.fastq.gz'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE tool_runs SET ended_at = NULL, exit_code = NULL WHERE step = 'fetch'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	code, stdout, _ := c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "the fetch started at") || !strings.Contains(stdout, "to resume: colligo fetch --config "+c.conf+" ena:PRJEB0001") || !strings.Contains(stdout, "INCOMPLETE") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+}
+
+func TestStatusUsageErrors(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	for _, args := range [][]string{{"--config", c.conf, "ena:PRJEB0001"}, {"--no-such-flag"}} {
+		if code, _, stderr := c.status(args...); code != verifier.ExitUsage || stderr == "" {
+			t.Errorf("%v: exit %d, %q", args, code, stderr)
+		}
+	}
+	bad := filepath.Join(c.dir, "bad.toml")
+	if err := os.WriteFile(bad, []byte(publicENA+"\n[verify]\nscrub_window = \"0d\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := c.status("--config", bad); code != verifier.ExitUsage || stderr == "" {
+		t.Errorf("a window of 0 days: exit %d, %q", code, stderr)
+	}
+	if code, _, stderr := c.status("-h"); code != verifier.ExitOK || !strings.Contains(stderr, "usage: colligo status") {
+		t.Errorf("help: exit %d", code)
+	}
+}

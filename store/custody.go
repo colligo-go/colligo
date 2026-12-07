@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
@@ -185,3 +186,74 @@ func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity mo
 		return err
 	})
 }
+
+// ExperimentRecord is an experiment of the study as the store holds it:
+// the number of files the source declared at the last fetch (-1 when none
+// recorded it) and the hash of the set of their identities (empty when
+// none recorded it).
+type ExperimentRecord struct {
+	ID                string
+	Source            string
+	Type              string
+	FetchedAt         string
+	ExpectedFileCount int
+	ExpectedSetHash   string
+}
+
+// Experiments returns every experiment of the study, by id.
+func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, source, type, coalesce(fetched_at, ''), coalesce(expected_file_count, -1), coalesce(expected_set_hash, '') FROM experiments ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExperimentRecord
+	for rows.Next() {
+		var e ExperimentRecord
+		if err := rows.Scan(&e.ID, &e.Source, &e.Type, &e.FetchedAt, &e.ExpectedFileCount, &e.ExpectedSetHash); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// OpenDiscrepancy is a row of discrepancies not resolved, with the step of
+// the run that wrote it.
+type OpenDiscrepancy struct {
+	Step       string
+	Experiment string
+	File       FileID
+	Field      string
+	Declared   string
+	Observed   string
+	Severity   model.Severity
+	CreatedAt  string
+}
+
+// OpenDiscrepancies returns every row of discrepancies not resolved, the
+// most severe first, then in the order they were written.
+func (s *Store) OpenDiscrepancies(ctx context.Context) ([]OpenDiscrepancy, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.step, coalesce(d.experiment_id, ''), coalesce(d.file_id, ''), d.field, coalesce(d.declared, ''), coalesce(d.observed, ''), d.severity, d.created_at
+		FROM discrepancies d JOIN tool_runs r ON r.id = d.run_id
+		WHERE d.resolved = 0
+		ORDER BY CASE d.severity WHEN 'fatal' THEN 0 WHEN 'blocking' THEN 1 ELSE 2 END, d.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OpenDiscrepancy
+	for rows.Next() {
+		var d OpenDiscrepancy
+		var severity string
+		if err := rows.Scan(&d.Step, &d.Experiment, &d.File, &d.Field, &d.Declared, &d.Observed, &severity, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		d.Severity = model.Severity(severity)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// ParseTime reads a timestamp the store wrote, such as last_verified_at.
+func ParseTime(v string) (time.Time, error) { return time.Parse(timeLayout, v) }

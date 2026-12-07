@@ -286,6 +286,12 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `cmd/colligo/internal/heavy/verify_test.go` runs the command after a `fetch`: without a database it exits 1, names the path and creates nothing; the gated run exits 0 with `NOTHING FOUND` and says aloud that a `stat` is not a verification; `--deep` exits 0 with `VERIFIED` and writes its `tool_runs` row; a flipped byte under the same `stat` passes the gate and `--deep --permissive` exits 2 naming the file and its group; `--trust-mtime` exits 5; `--deep --trust-mtime`, a path, `--jobs 0` and an unknown flag exit 1.
 
+## 6.9 `colligo status`
+
+`custody/status_test.go` runs on the study of §6.8. Right after the fetch every file is `verified` and the experiment complete, with its two samples. A clock 91 days later makes every file `stale` with the reason naming the window of `90d`, exit 0 and still complete; a window of 92 days makes them `verified` again. One byte flipped under the same `stat` leaves status unaware until `verify --deep` takes the file to `stale`: then its custody is `invalid`, the open `groups_diverged` is `fatal`, the exit is 2 and the experiment is incomplete. A touched file is `stale` for its `stat`; a removed one is `stale`, gone, and exit 2. A `done` file without `last_verified_at` and a `failed` file are `unverified`, the study incomplete and the exit 0. A `checksum_mismatch` found by `verify` makes its file `invalid`. A `superseded` file counts nowhere, and the experiment is complete once the source declares the files the study holds; a source that declares more is incomplete.
+
+`cmd/colligo/internal/heavy/status_test.go` runs the command: without a database it exits 1, names the path and creates nothing; after a fetch the JSON and the text show the funnel `2 → 2 → 2`, `✓ COMPLETE AND VERIFIED`, and each run is a row of `tool_runs` with `step` `status`; after `verify --deep` found a byte, the file is listed `invalid`, the `fatal` discrepancy is named with its file and group, and the exit is 2; a `fetch` left without `ended_at` is reported with `to resume: colligo fetch --config … ena:PRJEB0001`; an argument, an unknown flag and a window of `0d` exit 1.
+
 ## 7. Mutants: benchmark of silent failures
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.

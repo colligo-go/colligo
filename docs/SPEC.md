@@ -940,7 +940,7 @@ Per `CONTRACT.md`. Colligo owns `samples`, `files` and `facts`, which Scribo rea
 
 The original custody state is never overwritten. `status` lists suspect files with the source of the signal; the certificate includes the `identity` assertion when it exists.
 
-**Completeness funnel.** `colligo status` shows declared → downloaded → verified → processed. "Processed" requires `[results]` in the TOML and, for each sample, the declared fields filled in Scribo's table and not stale per the graph of `CONTRACT.md` §6. `--require-complete` considers the whole funnel when `[results]` exists.
+**Completeness funnel.** `colligo status` shows declared → downloaded → verified → processed (declared → downloaded → verified built in session 3.6b, see §16). "Processed" requires `[results]` in the TOML and, for each sample, the declared fields filled in Scribo's table and not stale per the graph of `CONTRACT.md` §6. `--require-complete` considers the whole funnel when `[results]` exists.
 
 **`gc` with provenance.** When implemented (`BACKLOG.md`), it classifies each file by `result_inputs`: unused; used and regenerable from inputs under custody; used and irreplaceable.
 
@@ -1147,7 +1147,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
 | `fetch`         | 3     | main flow: metadata, download, verification (implemented, see "`fetch`" below)                                         |
 | `verify`        | 3     | with a database: funnel of §7 (implemented, see "`verify`" below); scrub in Slice 4                                   |
-| `status`        | 3     | state of the study; `--require-complete` (Slice 5) exits 3 if incomplete                                                |
+| `status`        | 3     | state of the study (implemented, see "`status`" below); `--require-complete` (Slice 5) exits 3 if incomplete             |
 | `adopt`         | 4     | registers a pre-existing file under custody                                                                             |
 | `manifest`      | 4     | exports a portable manifest                                                                                             |
 | `attest`        | 4     | compares the collection against a manifest                                                                              |
@@ -1203,6 +1203,27 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 
 `--permissive` lowers 3 to 0, or to 5 under `--trust-mtime`, and never touches 2.
 
+
+### `status`
+
+`colligo status [flags]` shows where the study stands (session 3.6b). The library is `custody.Status`; the command is `cmd/colligo/internal/heavy`. It reads the database and takes the `stat` of each `done` file; it reads no content.
+
+- **Configuration.** `--config`, `--db`, `--journal-mode`, `COLLIGO_DB_PATH` as for `fetch`. The window is `[verify] scrub_window` (`90d` by default; `config.Window` takes a whole number of `s`, `m`, `h` or `d` above 0). No argument.
+- **No database.** `status` never creates one: it exits 1 and names the path it looked for.
+- **The run.** One row of `tool_runs` with `step` `status`: `CONTRACT.md` §3 asks for one row per execution of each tool. A `status` run never hides an interrupted `fetch` or `verify` (`RELIABILITY.md` M7).
+- **Custody** (`RELIABILITY.md` §3), derived for every file each time and never stored. A `superseded` file has none and counts nowhere. In this order:
+
+| Custody      | When                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `invalid`    | status `stale` (its groups or root diverged) or `invalid` (its download failed a check), or a `blocking` or `fatal` row of `discrepancies` that a `verify` run wrote for it is open |
+| `unverified` | not `done`, or `done` with no `last_verified_at` or baseline                                                 |
+| `stale`      | `done`, and gone from its path, or its `stat` differs from its baseline, or its last read is older than the window |
+| `verified`   | `done`, its `stat` equal to its baseline, and its last read within the window                                |
+
+`suspect` (Slice 5) and `adopted` are not built.
+- **The funnel.** For each experiment and each sample, the files declared (every row that is not `superseded`), downloaded (`done`) and verified (custody `verified`). An experiment is complete when it holds at least one file, every file is `done`, and the files it holds are as many as `expected_file_count`, the count the source declared at the last fetch (`RELIABILITY.md` M6).
+- **Output.** A line per experiment (`ena:PRJEB0001  complete: 24 files (24 declared by the source) → 24 downloaded → 23 verified`) and one per sample; the count of each custody state; a line per file that is not `verified`, with its reason (`invalid` first, then `stale`, then `unverified`); the open rows of `discrepancies` by severity, each `fatal` and `blocking` one with its field, file and observation; the interruption of M7 with the command that resumes it; and a verdict: `✓ COMPLETE AND VERIFIED`, `COMPLETE` with how many files are verified, `INCOMPLETE`, or `✗ FATAL`. `--json` writes `{schema_version: 1, at, window, complete, experiments[]: {experiment, source, id, expected_files, declared, downloaded, verified, complete, samples[]: {accession, declared, downloaded, verified}}, custody: {verified, stale, unverified, invalid}, files[]: {path, experiment, sample, status, custody, reason, last_verified_at}, open_discrepancies: {fatal, blocking, advisory}, discrepancies[]: {severity, field, step, experiment, path, declared, observed}, interrupted: {step, started_at, cancelled, not_done, not_verified} or null, exit_code}`.
+- **Exit codes.** 0 unless something is fatal; 1 for usage, configuration or no database; 2 for an open `fatal` row of `discrepancies` or a `done` file gone from its path; 4 interrupted. An incomplete study, a `stale` or `unverified` file, and an open `blocking` row are 0: `--require-complete`, which exits 3, is Slice 5.
 
 ---
 

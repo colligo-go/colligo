@@ -1,0 +1,177 @@
+package custody
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/store"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+const window = 90 * 24 * time.Hour
+
+func (s *study) status(opts StatusOptions) Report {
+	s.t.Helper()
+	if opts.Window == 0 {
+		opts.Window = window
+	}
+	st, err := store.Open(context.Background(), s.db, store.WithStudy("test", "public"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer st.Close()
+	r, err := Status(context.Background(), st, opts)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
+}
+
+func custodyByPath(r Report) map[string]FileCustody {
+	out := map[string]FileCustody{}
+	for _, f := range r.Files {
+		out[f.Path.String()] = f
+	}
+	return out
+}
+
+func TestAStudyJustFetchedIsCompleteAndVerified(t *testing.T) {
+	s := fetched(t)
+	r := s.status(StatusOptions{})
+	if c := r.Counts(); c[CustodyVerified] != 3 || len(r.Files) != 3 {
+		t.Fatalf("counts %v: %+v", c, r.Files)
+	}
+	if len(r.Experiments) != 1 {
+		t.Fatalf("experiments %+v", r.Experiments)
+	}
+	e := r.Experiments[0]
+	if !e.Complete || e.ExpectedFileCount != 3 || e.Declared != 3 || e.Downloaded != 3 || e.Verified != 3 || len(e.Samples) != 2 || e.Samples[0] != (SampleSummary{Accession: "SRR0000001", Declared: 2, Downloaded: 2, Verified: 2}) {
+		t.Fatalf("experiment %+v", e)
+	}
+	if !r.Complete() || r.Fatal() || r.ExitCode() != verifier.ExitOK || r.Interrupted != nil {
+		t.Fatalf("complete %v fatal %v exit %d interrupted %+v", r.Complete(), r.Fatal(), r.ExitCode(), r.Interrupted)
+	}
+}
+
+func TestTheWindowDecidesWhenAReadIsNoLongerEnough(t *testing.T) {
+	s := fetched(t)
+	later := func() time.Time { return time.Now().Add(window + 24*time.Hour) }
+	r := s.status(StatusOptions{Now: later})
+	if c := r.Counts(); c[CustodyStale] != 3 {
+		t.Fatalf("counts %v 91 days after the last read", c)
+	}
+	if f := custodyByPath(r)[big]; !strings.Contains(f.Reason, "beyond the window of 90d") {
+		t.Fatalf("reason %q", f.Reason)
+	}
+	if r.ExitCode() != verifier.ExitOK || !r.Complete() {
+		t.Fatalf("an expired window is not fatal and the study stays complete: exit %d complete %v", r.ExitCode(), r.Complete())
+	}
+	if r := s.status(StatusOptions{Now: later, Window: window + 48*time.Hour}); r.Counts()[CustodyVerified] != 3 {
+		t.Fatalf("counts %v under a window of 92 days", r.Counts())
+	}
+}
+
+func TestAFileVerifyFoundDivergingIsInvalidAndFatal(t *testing.T) {
+	s := fetched(t)
+	s.flipKeepingStat(big, facts.GroupSize+7)
+	if r := s.status(StatusOptions{}); r.Counts()[CustodyVerified] != 3 {
+		t.Fatalf("status saw a change that kept the stat: %v", r.Counts())
+	}
+	s.verify(Options{Mode: Deep})
+	r := s.status(StatusOptions{})
+	f := custodyByPath(r)[big]
+	if f.Custody != CustodyInvalid || f.Status != model.StatusStale || !strings.Contains(f.Reason, "removing it lets fetch download it again") {
+		t.Fatalf("custody %+v", f)
+	}
+	if !r.Fatal() || r.ExitCode() != verifier.ExitFatal || r.OpenBySeverity()[model.Fatal] != 1 || r.Open[0].Field != "groups_diverged" || r.Open[0].Step != "verify" {
+		t.Fatalf("fatal %v exit %d open %+v", r.Fatal(), r.ExitCode(), r.Open)
+	}
+	if e := r.Experiments[0]; e.Complete || e.Downloaded != 2 || e.Verified != 2 {
+		t.Fatalf("experiment %+v: a stale file is not done", e)
+	}
+}
+
+func TestAChangedStatIsStaleAndAFileGoneIsFatal(t *testing.T) {
+	s := fetched(t)
+	s.touch("ena/PRJEB0001/SRR0000001_1.fastq.gz")
+	if err := os.Remove(s.path(big)); err != nil {
+		t.Fatal(err)
+	}
+	r := s.status(StatusOptions{})
+	got := custodyByPath(r)
+	touched, gone := got["ena/PRJEB0001/SRR0000001_1.fastq.gz"], got[big]
+	if touched.Custody != CustodyStale || touched.Gone || !strings.Contains(touched.Reason, "stat changed") {
+		t.Fatalf("touched %+v", touched)
+	}
+	if gone.Custody != CustodyStale || !gone.Gone || r.ExitCode() != verifier.ExitFatal {
+		t.Fatalf("gone %+v exit %d", gone, r.ExitCode())
+	}
+	if got["ena/PRJEB0001/SRR0000001_2.fastq.gz"].Custody != CustodyVerified {
+		t.Fatalf("untouched %+v", got["ena/PRJEB0001/SRR0000001_2.fastq.gz"])
+	}
+}
+
+func TestAFileNeverReadOrNotDoneIsUnverifiedAndTheStudyIncomplete(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE files SET last_verified_at = NULL WHERE path = ?`, "ena/PRJEB0001/SRR0000001_1.fastq.gz")
+	s.exec(`UPDATE files SET status = 'failed' WHERE path = ?`, "ena/PRJEB0001/SRR0000001_2.fastq.gz")
+	r := s.status(StatusOptions{})
+	got := custodyByPath(r)
+	if f := got["ena/PRJEB0001/SRR0000001_1.fastq.gz"]; f.Custody != CustodyUnverified || !strings.Contains(f.Reason, "never read") {
+		t.Fatalf("never read %+v", f)
+	}
+	if f := got["ena/PRJEB0001/SRR0000001_2.fastq.gz"]; f.Custody != CustodyUnverified || !strings.Contains(f.Reason, "not downloaded (failed)") {
+		t.Fatalf("failed %+v", f)
+	}
+	if e := r.Experiments[0]; e.Complete || e.Downloaded != 2 || r.Complete() || r.ExitCode() != verifier.ExitOK {
+		t.Fatalf("experiment %+v exit %d: an incomplete study is still exit 0", e, r.ExitCode())
+	}
+}
+
+func TestACheckTheLastVerifyFailedMakesTheFileInvalid(t *testing.T) {
+	s := fetched(t)
+	rel := "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	s.exec(`UPDATE files SET md5_expected = ? WHERE path = ?`, strings.Repeat("0", 32), rel)
+	s.verify(Options{Mode: Deep})
+	r := s.status(StatusOptions{})
+	if f := custodyByPath(r)[rel]; f.Custody != CustodyInvalid || f.Status != model.StatusDone || !strings.Contains(f.Reason, "checksum_mismatch") {
+		t.Fatalf("custody %+v", f)
+	}
+}
+
+func TestASupersededFileCountsNowhere(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE files SET status = 'superseded' WHERE path = ?`, big)
+	r := s.status(StatusOptions{})
+	if _, listed := custodyByPath(r)[big]; listed || len(r.Files) != 2 {
+		t.Fatalf("files %+v", r.Files)
+	}
+	if e := r.Experiments[0]; e.Declared != 2 || e.Complete {
+		t.Fatalf("experiment %+v: 2 files held, 3 declared by the source", e)
+	}
+	s.exec(`UPDATE experiments SET expected_file_count = 2`)
+	if r := s.status(StatusOptions{}); !r.Experiments[0].Complete {
+		t.Fatalf("experiment %+v: a superseded file does not count for completeness", r.Experiments[0])
+	}
+}
+
+func TestAStudyWithFewerFilesThanTheSourceDeclaredIsIncomplete(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE experiments SET expected_file_count = 4`)
+	if r := s.status(StatusOptions{}); r.Experiments[0].Complete || r.Complete() {
+		t.Fatalf("experiment %+v", r.Experiments[0])
+	}
+}
+
+func TestDaysWritesTheWindowAsTheConfigurationDoes(t *testing.T) {
+	for d, want := range map[time.Duration]string{window: "90d", 24 * time.Hour: "1d", 36 * time.Hour: "36h0m0s", 50 * time.Hour: "2d", time.Hour: "1h0m0s"} {
+		if got := Days(d); got != want {
+			t.Errorf("Days(%s) = %s, want %s", d, got, want)
+		}
+	}
+}

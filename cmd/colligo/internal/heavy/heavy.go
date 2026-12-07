@@ -35,13 +35,15 @@ import (
 )
 
 // Commands are the commands of the heavy door.
-var Commands = []string{"fetch", "verify"}
+var Commands = []string{"fetch", "verify", "status"}
 
 // Run runs the heavy command named by command.
 func Run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "verify":
 		return Verify(args, stdout, stderr)
+	case "status":
+		return Status(args, stdout, stderr)
 	}
 	return Fetch(args, stdout, stderr, nil)
 }
