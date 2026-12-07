@@ -202,9 +202,12 @@ type ExperimentRecord struct {
 	FetchedAt         string
 	ExpectedFileCount int
 	ExpectedSetHash   string
+	Samples           []string
 }
 
-// Experiments returns every experiment of the study, by id.
+// Experiments returns every experiment of the study, by id, each with the
+// accessions of every sample recorded for it, in the order they were
+// recorded, whether or not the source declared a file for it.
 func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, source, type, coalesce(fetched_at, ''), coalesce(expected_file_count, -1), coalesce(expected_set_hash, '') FROM experiments ORDER BY id`)
 	if err != nil {
@@ -219,7 +222,28 @@ func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	index := map[string]int{}
+	for i, e := range out {
+		index[e.ID] = i
+	}
+	samples, err := s.db.QueryContext(ctx, `SELECT experiment_id, accession FROM samples ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer samples.Close()
+	for samples.Next() {
+		var experiment, accession string
+		if err := samples.Scan(&experiment, &accession); err != nil {
+			return nil, err
+		}
+		if i, ok := index[experiment]; ok {
+			out[i].Samples = append(out[i].Samples, accession)
+		}
+	}
+	return out, samples.Err()
 }
 
 // OpenDiscrepancy is a row of discrepancies not resolved, with the step of

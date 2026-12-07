@@ -226,3 +226,42 @@ func TestTheJSONOfAnInterruptionCountsStaleFilesApart(t *testing.T) {
 		t.Fatalf("%s: want %s", out, want)
 	}
 }
+
+func TestAStudyWithASampleWithoutFilesIsIncompleteInStatusAndSaysWhy(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	c.fetch("--config", c.conf, "ena:PRJEB0001")
+	code, stdout, _ := c.status("--config", c.conf)
+	for _, want := range []string{
+		"ena:PRJEB0001  incomplete: 2 files (2 declared by the source) → 2 downloaded → 2 verified; 1 sample without any file the source lists to download: ERR0000009",
+		"  ERR0000009  0 → 0 → 0",
+		"  blocking  run_without_files  ena:PRJEB0001: ERR0000009: the source lists no file to download",
+		"INCOMPLETE  a sample has no file the source lists to download",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "COMPLETE AND VERIFIED") || code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	var doc struct {
+		Complete    bool `json:"complete"`
+		Experiments []struct {
+			Complete bool `json:"complete"`
+			Samples  []struct {
+				Accession string `json:"accession"`
+				Declared  int    `json:"declared"`
+			} `json:"samples"`
+			Empty []string `json:"samples_without_files"`
+		} `json:"experiments"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+	e := doc.Experiments[0]
+	if doc.Complete || e.Complete || len(e.Samples) != 2 || e.Samples[1].Accession != "ERR0000009" || e.Samples[1].Declared != 0 || len(e.Empty) != 1 || e.Empty[0] != "ERR0000009" {
+		t.Fatalf("%+v", doc)
+	}
+}

@@ -147,6 +147,7 @@ type experimentStatusDoc struct {
 	Verified   int               `json:"verified"`
 	Complete   bool              `json:"complete"`
 	Samples    []sampleStatusDoc `json:"samples"`
+	Empty      []string          `json:"samples_without_files"`
 }
 
 type custodyDoc struct {
@@ -227,7 +228,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -269,7 +270,11 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		if e.ExpectedFileCount >= 0 {
 			expected = fmt.Sprintf("%d declared by the source", e.ExpectedFileCount)
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified))
+		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified)
+		if len(e.Empty) > 0 {
+			line += fmt.Sprintf("; %d %s without any file the source lists to download: %s", len(e.Empty), plural(len(e.Empty), "sample", "samples"), strings.Join(e.Empty, ", "))
+		}
+		lines = append(lines, line)
 		for _, sm := range e.Samples {
 			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
 		}
@@ -335,9 +340,18 @@ func statusVerdict(r custody.Report, code int) string {
 	case code == verifier.ExitFatal:
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
 	case !r.Complete():
-		return "INCOMPLETE  not every declared file is downloaded (--require-complete is Slice 5)  " + exit
+		return "INCOMPLETE  " + incompleteWhy(r) + " (--require-complete is Slice 5)  " + exit
 	case counts[custody.CustodyVerified] == len(r.Files):
 		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window  " + exit
 	}
 	return fmt.Sprintf("COMPLETE  %d of %d files verified within the window; colligo verify reads the others  %s", counts[custody.CustodyVerified], len(r.Files), exit)
+}
+
+func incompleteWhy(r custody.Report) string {
+	for _, e := range r.Experiments {
+		if !e.Complete && len(e.Empty) == 0 {
+			return "not every declared file is downloaded"
+		}
+	}
+	return "a sample has no file the source lists to download"
 }

@@ -119,9 +119,9 @@ func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		for _, accession := range empty {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
-				SELECT ?, ?, NULL, 'run_without_files', ?, 'no file to download', 'blocking', ?
+				SELECT ?, ?, NULL, 'run_without_files', ?, ?, 'blocking', ?
 				WHERE NOT EXISTS (SELECT 1 FROM discrepancies WHERE resolved = 0 AND field = 'run_without_files' AND experiment_id = ? AND declared = ?)`,
-				run, experiment, accession, r.s.timestamp(), experiment, accession); err != nil {
+				run, experiment, accession, accession+": the source lists no file to download", r.s.timestamp(), experiment, accession); err != nil {
 				return err
 			}
 		}
