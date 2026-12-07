@@ -578,7 +578,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		if !s.quiet {
 			lines = append(lines, problems...)
 			for _, a := range e.Assets {
-				lines = append(lines, fmt.Sprintf("  %s: %s %s %s, release %s", filepath.Base(a.Name.String()), a.Kind, a.Assembly, a.Release, a.Confidence))
+				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", filepath.Base(a.Name.String()), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
 		}
 	}

@@ -1,0 +1,123 @@
+package heavy
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/colligo-go/colligo/transport"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+type gencodeRelease map[string][]byte
+
+func (r gencodeRelease) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	base := path.Base(req.URL.Path)
+	if base == "MD5SUMS" {
+		for name, data := range r {
+			sum := md5.Sum(data)
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+		}
+		return
+	}
+	data, ok := r[base]
+	if !ok {
+		http.NotFound(w, req)
+		return
+	}
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, md5.Sum(data)))
+	http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
+}
+
+type toServer struct {
+	host string
+	next http.RoundTripper
+}
+
+func (t toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = "http", t.host, t.host
+	return t.next.RoundTrip(r)
+}
+
+func gzipped(t *testing.T, plain string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	if _, err := io.WriteString(w, plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func gencodeCLI(t *testing.T) *cli {
+	t.Helper()
+	c := newCLI(t, "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n")
+	srv := httptest.NewServer(gencodeRelease{
+		"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
+		"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
+	})
+	t.Cleanup(srv.Close)
+	net, err := transport.New(
+		transport.WithHTTPClient(&http.Client{Transport: toServer{host: strings.TrimPrefix(srv.URL, "http://"), next: srv.Client().Transport}}),
+		transport.WithDefaultRate(1000),
+		transport.WithRate("ebi.ac.uk", 1000),
+		transport.WithMaxAttempts(1),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.net = net
+	return c
+}
+
+func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
+	c := gencodeCLI(t)
+	code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d: nothing confirms these synthetic files as release 44, so the run is blocking\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{
+		"gencode.v44.annotation.gtf.gz: gtf, GRCh38, release GENCODE 44, inferred",
+		"GRCh38.primary_assembly.genome.fa.gz: fasta, GRCh38, release GENCODE 44, inferred",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("no %q in:\n%s", want, stdout)
+		}
+	}
+	code, stdout, _ = c.fetch("--config", c.conf, "--json", "gencode:44")
+	var doc struct {
+		Experiments []struct {
+			Assets []struct {
+				Kind       string `json:"kind"`
+				Assembly   string `json:"assembly"`
+				Release    string `json:"release"`
+				Confidence string `json:"confidence"`
+			} `json:"assets"`
+		} `json:"experiments"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+	if code != verifier.ExitIncomplete || len(doc.Experiments) != 1 || len(doc.Experiments[0].Assets) != 2 {
+		t.Fatalf("exit %d, %+v", code, doc)
+	}
+	for _, a := range doc.Experiments[0].Assets {
+		if a.Assembly != "GRCh38" || a.Release != "GENCODE 44" || a.Confidence != "inferred" || (a.Kind != "gtf" && a.Kind != "fasta") {
+			t.Fatalf("asset %+v", a)
+		}
+	}
+}

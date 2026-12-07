@@ -1,0 +1,83 @@
+package heavy
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/colligo-go/colligo/verifier"
+)
+
+const unnamedENA = "[sources.ena]\nclassification = \"public\"\n"
+
+func TestTheDBFlagMovesTheStudyAndNamesItAfterTheDatabase(t *testing.T) {
+	c := newCLI(t, unnamedENA)
+	db := filepath.Join(c.dir, "elsewhere", "liver.db")
+	if code, stdout, stderr := c.fetch("--config", c.conf, "--db", db, "--jobs", "1", "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("fetch exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "study.db")); !os.IsNotExist(err) {
+		t.Fatalf("a study.db next to the configuration (%v): --db overrides it", err)
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "elsewhere", "ena", "PRJEB0001", "SRR0000001_1.fastq.gz")); err != nil {
+		t.Fatalf("the files go next to the database: %v", err)
+	}
+	conn, err := sql.Open("sqlite", "file:"+db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var study []byte
+	if err := conn.QueryRow(`SELECT value FROM study_meta WHERE key = 'study_id'`).Scan(&study); err != nil || string(study) != "liver" {
+		t.Fatalf("study %q (%v): a study the configuration does not name takes the name of its database", study, err)
+	}
+	code, stdout, _ := c.verify("--config", c.conf, "--db", db, "--jobs", "1", "--deep")
+	if code != verifier.ExitOK || !strings.Contains(stdout, "2 verified") {
+		t.Fatalf("verify exit %d\n%s", code, stdout)
+	}
+}
+
+func TestJobsBelowOneIsAUsageError(t *testing.T) {
+	c := newCLI(t, publicENA)
+	for name, run := range map[string]func(...string) (int, string, string){"fetch": c.fetch, "verify": c.verify} {
+		args := []string{"--config", c.conf, "--jobs", "0"}
+		if name == "fetch" {
+			args = append(args, "ena:PRJEB0001")
+		}
+		if code, _, stderr := run(args...); code != verifier.ExitUsage || !strings.Contains(stderr, "--jobs takes a number of files above 0") {
+			t.Fatalf("%s: exit %d, %q", name, code, stderr)
+		}
+	}
+	if len(c.ena.Requests()) != 0 {
+		t.Fatalf("%d requests: a usage error asks nothing of the source", len(c.ena.Requests()))
+	}
+}
+
+func TestADatabaseThatCannotBeOpenedStopsEveryHeavyCommandBeforeItStarts(t *testing.T) {
+	c := newCLI(t, publicENA)
+	blocker := filepath.Join(c.dir, "blocker")
+	if err := os.WriteFile(blocker, []byte("a file, not a directory"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(blocker, "study.db")
+	cases := map[string]struct {
+		run  func(...string) (int, string, string)
+		args []string
+		want string
+	}{
+		"fetch":  {c.fetch, []string{"--config", c.conf, "--db", db, "ena:PRJEB0001"}, "nothing was downloaded"},
+		"verify": {c.verify, []string{"--config", c.conf, "--db", db}, "the study database at " + db + " cannot be read"},
+		"status": {c.status, []string{"--config", c.conf, "--db", db}, "colligo status:"},
+	}
+	for name, k := range cases {
+		code, _, stderr := k.run(k.args...)
+		if code != verifier.ExitFatal || !strings.Contains(stderr, k.want) {
+			t.Fatalf("%s: exit %d, %q", name, code, stderr)
+		}
+	}
+	if len(c.ena.Requests()) != 0 {
+		t.Fatalf("%d requests: a study that cannot be opened downloads nothing", len(c.ena.Requests()))
+	}
+}
