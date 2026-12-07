@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+Slice 3: the heavy door. `colligo get` downloads what the ENA declares for an accession, resumes from the verified 8 MiB groups after a cut, verifies each file as it arrives with adaptive concurrency per domain, and delivers a validated `samplesheet.csv` and `colligo.lock` without a database. `colligo fetch`, `verify` and `status` keep a study in a SQLite database opened as CONTRACT v2 says, shared with Scribo: the custody of every file in time, a file the source swapped superseded beside the old one, and a changed source set or a run without files kept blocking. The resume protocol was model-checked in TLA+ before the code. Validated on real ENA studies, Oxford Nanopore and PacBio runs included, and on the GENCODE 44 genome FASTA end to end (`docs/VALIDATION.md`).
+
 ### Added
 
 - `spec/resume.tla`: a TLA+ model of the resume protocol, the rename and the file state machine (RELIABILITY M20), written before the acquisition code. TLC checks it with 3 groups, 2 failures and 2 restarts against power losses, killed processes, `ENOSPC`, failed `fsync`s, damage to the `.part` between runs, every server response of the resume contract and a swap at the source: four invariants, four action properties, and a liveness property under a cooperative server. Each of the 16 defences of the protocol has a mutant in `spec/mutants/` that TLC must refute, and `spec/check.sh` runs the model, the liveness check and the mutants.
@@ -158,6 +162,7 @@ First release: slices 0 and 1, the light door. One command, no database, no conf
 - A performance baseline on a documented reference machine: a full `check` of a `.fastq.gz` at 106% of pure-Go gunzip (target 110%), and the three hashes at 110% of the slowest one alone (target 120%), measured as the median of 5 runs under recorded conditions.
 - Continuous integration on every pull request (gitleaks, gofmt, vet, `noleak`, `go test -race` with the Python verifier and `b3sum` required) plus a weekly job with the slow tests and 30 minutes of fuzzing per target.
 
-[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/colligo-go/colligo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/colligo-go/colligo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/colligo-go/colligo/releases/tag/v0.1.0
