@@ -297,15 +297,6 @@ func (r *Run) SaveFacts(ctx context.Context, res facts.Result) error {
 	})
 }
 
-// SetRoot records the BLAKE3 root of a file that is done, the key Scribo
-// reads to find its facts (CONTRACT.md §3).
-func (r *Run) SetRoot(ctx context.Context, id FileID, root string) error {
-	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
-		_, err := tx.ExecContext(ctx, `UPDATE files SET blake3_root = ?, updated_at = ? WHERE id = ?`, root, r.s.timestamp(), string(id))
-		return err
-	})
-}
-
 // Facts returns the facts recorded for a root.
 func (s *Store) Facts(ctx context.Context, root string) ([]model.Fact, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, extractor_version, value FROM facts WHERE root = ? ORDER BY kind, extractor_version`, root)

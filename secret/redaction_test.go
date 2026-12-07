@@ -13,6 +13,7 @@ import (
 
 	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/config"
+	"github.com/colligo-go/colligo/custody"
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/facts"
@@ -100,6 +101,7 @@ var domainTypes = map[string]reflect.Type{
 	"downloader.AbandonedError":    reflect.TypeOf(downloader.AbandonedError{}),
 	"downloader.StateError":        reflect.TypeOf(downloader.StateError{}),
 	"downloader.RecheckError":      reflect.TypeOf(downloader.RecheckError{}),
+	"downloader.StaleError":        reflect.TypeOf(downloader.StaleError{}),
 	"downloader.LowSpaceError":     reflect.TypeOf(downloader.LowSpaceError{}),
 	"downloader.SpaceGuard":        reflect.TypeOf(downloader.SpaceGuard{}),
 	"verifier.Computed":            reflect.TypeOf(verifier.Computed{}),
@@ -114,6 +116,18 @@ var domainTypes = map[string]reflect.Type{
 	"acquire.NameError":            reflect.TypeOf(acquire.NameError{}),
 	"acquire.Options":              reflect.TypeOf(acquire.Options{}),
 	"acquire.Result":               reflect.TypeOf(acquire.Result{}),
+	"custody.Custody":              reflect.TypeOf(custody.Custody("")),
+	"custody.ExperimentSummary":    reflect.TypeOf(custody.ExperimentSummary{}),
+	"custody.FileCustody":          reflect.TypeOf(custody.FileCustody{}),
+	"custody.Report":               reflect.TypeOf(custody.Report{}),
+	"custody.SampleSummary":        reflect.TypeOf(custody.SampleSummary{}),
+	"custody.StatusOptions":        reflect.TypeOf(custody.StatusOptions{}),
+	"custody.FileResult":           reflect.TypeOf(custody.FileResult{}),
+	"custody.Mode":                 reflect.TypeOf(custody.Mode(0)),
+	"custody.Options":              reflect.TypeOf(custody.Options{}),
+	"custody.Outcome":              reflect.TypeOf(custody.Outcome("")),
+	"custody.Result":               reflect.TypeOf(custody.Result{}),
+	"fetch.SourceSetError":         reflect.TypeOf(fetch.SourceSetError{}),
 	"fetch.Asset":                  reflect.TypeOf(fetch.Asset{}),
 	"fetch.Options":                reflect.TypeOf(fetch.Options{}),
 	"fetch.Request":                reflect.TypeOf(fetch.Request{}),
@@ -140,7 +154,15 @@ var domainTypes = map[string]reflect.Type{
 	"config.SyntaxError":           reflect.TypeOf(config.SyntaxError{}),
 	"config.Upstream":              reflect.TypeOf(config.Upstream{}),
 	"config.Verify":                reflect.TypeOf(config.Verify{}),
+	"store.Baseline":               reflect.TypeOf(store.Baseline{}),
 	"store.Change":                 reflect.TypeOf(store.Change{}),
+	"store.Declared":               reflect.TypeOf(store.Declared{}),
+	"store.ExperimentRecord":       reflect.TypeOf(store.ExperimentRecord{}),
+	"store.OpenDiscrepancy":        reflect.TypeOf(store.OpenDiscrepancy{}),
+	"store.SetChange":              reflect.TypeOf(store.SetChange{}),
+	"store.SetMember":              reflect.TypeOf(store.SetMember{}),
+	"store.FileRecord":             reflect.TypeOf(store.FileRecord{}),
+	"store.Finding":                reflect.TypeOf(store.Finding{}),
 	"store.ContractError":          reflect.TypeOf(store.ContractError{}),
 	"store.ExperimentRef":          reflect.TypeOf(store.ExperimentRef{}),
 	"store.ReferenceAsset":         reflect.TypeOf(store.ReferenceAsset{}),
@@ -168,7 +190,7 @@ var domainTypes = map[string]reflect.Type{
 
 func TestEveryExportedDomainTypeIsCovered(t *testing.T) {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: ".."}
-	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json", "./store", "./config")
+	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json", "./store", "./config", "./fetch", "./custody")
 	if err != nil {
 		t.Fatal(err)
 	}

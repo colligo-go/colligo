@@ -1,0 +1,166 @@
+package heavy
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/colligo-go/colligo/store"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+func (c *cli) verify(args ...string) (int, string, string) {
+	c.t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Verify(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func (c *cli) fetched() {
+	c.t.Helper()
+	if code, stdout, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		c.t.Fatalf("fetch exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
+func (c *cli) flipKeepingStat(rel string, offset int64) {
+	c.t.Helper()
+	path := filepath.Join(c.dir, filepath.FromSlash(rel))
+	info, err := os.Stat(path)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	data[offset] ^= 0xff
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := f.WriteAt(data[offset:offset+1], offset); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+type verifyOutput struct {
+	Mode    string         `json:"mode"`
+	Counts  map[string]int `json:"counts"`
+	NotDone int            `json:"not_done"`
+	Files   []struct {
+		Path    string `json:"path"`
+		Outcome string `json:"outcome"`
+		Groups  []int  `json:"diverging_groups"`
+	} `json:"files"`
+	ExitCode int `json:"exit_code"`
+}
+
+func TestVerifyWithoutAStudyDatabaseSaysWhereItLookedAndPointsAtCheck(t *testing.T) {
+	c := newCLI(t, publicENA)
+	code, _, stderr := c.verify("--config", c.conf)
+	if code != verifier.ExitUsage || !strings.Contains(stderr, filepath.Join(c.dir, "study.db")) || !strings.Contains(stderr, "colligo check --expected") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "study.db")); err == nil {
+		t.Fatal("verify created a database")
+	}
+}
+
+func TestVerifyGatesOnTheStatAndRecordsItsRun(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	code, stdout, stderr := c.verify("--config", c.conf, "--json")
+	var doc verifyOutput
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, stdout, stderr)
+	}
+	if code != verifier.ExitOK || doc.Mode != "gated" || doc.Counts["unchanged"] != 2 || doc.Counts["verified"] != 0 || doc.ExitCode != 0 {
+		t.Fatalf("exit %d document %+v", code, doc)
+	}
+	code, stdout, _ = c.verify("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "2 files were not read") || !strings.Contains(stdout, "a stat is not a verification") || !strings.Contains(stdout, "NOTHING FOUND") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ = c.verify("--config", c.conf, "--deep")
+	if code != verifier.ExitOK || !strings.Contains(stdout, "2 verified") || !strings.Contains(stdout, "✓ VERIFIED") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var shape string
+	var exit int
+	if err := db.QueryRow(`SELECT argv_shape, exit_code FROM tool_runs WHERE step = 'verify' ORDER BY id DESC LIMIT 1`).Scan(&shape, &exit); err != nil || shape != "verify --config <value> --deep" || exit != 0 {
+		t.Fatalf("run %q exit %d (%v)", shape, exit, err)
+	}
+}
+
+func TestVerifyDeepFindsAByteTheGateCannotSee(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	rel := "ena/PRJEB0001/SRR0000001_2.fastq.gz"
+	c.flipKeepingStat(rel, 40)
+	if code, stdout, _ := c.verify("--config", c.conf); code != verifier.ExitOK {
+		t.Fatalf("the gate saw a change that kept the stat: exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ := c.verify("--config", c.conf, "--deep", "--permissive")
+	if code != verifier.ExitFatal || !strings.Contains(stdout, rel+"  stale: group 0 of 1 no longer match") || !strings.Contains(stdout, "✗ FAILED") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ = c.verify("--config", c.conf, "--json")
+	var doc verifyOutput
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if code != verifier.ExitOK || doc.NotDone != 1 || len(doc.Files) != 1 {
+		t.Fatalf("after the file went stale: exit %d %+v", code, doc)
+	}
+}
+
+func TestVerifyTrustMtimeNeverExitsZero(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	code, stdout, _ := c.verify("--config", c.conf, "--trust-mtime")
+	if code != verifier.ExitQuick || !strings.Contains(stdout, "QUICK") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+}
+
+func TestVerifyUsageErrors(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	for _, args := range [][]string{
+		{"--config", c.conf, "--deep", "--trust-mtime"},
+		{"--config", c.conf, "reads.fastq.gz"},
+		{"--config", c.conf, "--jobs", "0"},
+		{"--no-such-flag"},
+	} {
+		if code, _, stderr := c.verify(args...); code != verifier.ExitUsage || stderr == "" {
+			t.Errorf("%v: exit %d, %q", args, code, stderr)
+		}
+	}
+	if code, _, stderr := c.verify("-h"); code != verifier.ExitOK || !strings.Contains(stderr, "usage: colligo verify") {
+		t.Errorf("help: exit %d", code)
+	}
+}
+
+func TestAnInterruptedVerifyIsReportedWithTheCommandThatResumesIt(t *testing.T) {
+	in := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotVerified: 4}
+	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	if !strings.Contains(got, "the verify started at 2026-12-06T10:00:00Z was killed before it ended; 4 done files were not verified by it") || !strings.HasSuffix(got, "to resume: colligo verify --config colligo.toml") {
+		t.Fatalf("got %s", got)
+	}
+}

@@ -1,0 +1,315 @@
+package heavy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/colligo-go/colligo/config"
+	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/store"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+const statusHelp = `usage: colligo status [flags]
+
+Shows where the study stands, from its database and the stat of each done
+file, reading no content: for each experiment and sample, the files
+declared, downloaded and verified; the custody of every file; whether each
+experiment is complete; the open discrepancies; and a fetch or verify that
+stopped halfway, with the command that resumes it.
+
+Custody (RELIABILITY.md §3) is derived, never stored:
+  verified    read by content and passed, within [verify] scrub_window
+  stale       the window expired, the stat changed since the last read, or the file is gone
+  unverified  never read by content, or not downloaded
+  invalid     its groups diverged, or a check failed
+
+An experiment is complete when every file is done and the source declared
+as many files as the study holds.
+
+status never creates a database.
+
+exit codes:
+  0  nothing is fatal (an incomplete study is still 0: --require-complete is Slice 5)
+  1  usage or configuration error, or no study database
+  2  fatal: an open fatal discrepancy, or a done file gone from its path
+
+flags:
+`
+
+// Status runs colligo status over the study database.
+func Status(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	s := &fetchSettings{command: "status"}
+	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
+	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
+	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on a network one")
+	fs.BoolVar(&s.jsonOut, "json", false, "write the state as JSON")
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		io.WriteString(stderr, statusHelp)
+		fs.SetOutput(stderr)
+		fs.PrintDefaults()
+		return verifier.ExitOK
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: %v\nrun colligo status -h for the flags\n", err)
+		return verifier.ExitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", fs.Arg(0))
+		return verifier.ExitUsage
+	}
+	cfg, err := settle(s, fs)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: %v\n", err)
+		return verifier.ExitUsage
+	}
+	window, err := config.Window(cfg.Verify.ScrubWindow)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: [verify] scrub_window: %v\n", err)
+		return verifier.ExitUsage
+	}
+	if code, ok := studyMissing("status", cfg, stderr); ok {
+		return code
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := openStudy(ctx, cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: %v\n", err)
+		return codeOf(err)
+	}
+	defer st.Close()
+	for _, w := range st.Warnings() {
+		fmt.Fprintf(stderr, "colligo: %s\n", w)
+	}
+	hash, err := cfg.Hash()
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\n", err)
+		return verifier.ExitFatal
+	}
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: "status", ArgvShape: argvShape(fs), ConfigHash: hash})
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: %v\n", err)
+		return verifier.ExitFatal
+	}
+	report, err := custody.Status(ctx, st, custody.StatusOptions{Window: window})
+	code := report.ExitCode()
+	switch {
+	case errors.Is(err, context.Canceled):
+		code = verifier.ExitInterrupted
+	case err != nil:
+		fmt.Fprintf(stderr, "colligo status: %v\n", err)
+		code = verifier.ExitFatal
+	}
+	if err := run.End(code); err != nil {
+		fmt.Fprintf(stderr, "colligo status: %v\n", err)
+		code = verifier.ExitFatal
+	}
+	if code == verifier.ExitInterrupted || (err != nil && code == verifier.ExitFatal) {
+		return code
+	}
+	if err := emitStatus(stdout, report, code, s, cfg.Study.DB); err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\n", err)
+		return verifier.ExitFatal
+	}
+	return code
+}
+
+type sampleStatusDoc struct {
+	Accession  string `json:"accession"`
+	Declared   int    `json:"declared"`
+	Downloaded int    `json:"downloaded"`
+	Verified   int    `json:"verified"`
+}
+
+type experimentStatusDoc struct {
+	Experiment string            `json:"experiment"`
+	Source     string            `json:"source"`
+	ID         string            `json:"id"`
+	Expected   *int              `json:"expected_files"`
+	Declared   int               `json:"declared"`
+	Downloaded int               `json:"downloaded"`
+	Verified   int               `json:"verified"`
+	Complete   bool              `json:"complete"`
+	Samples    []sampleStatusDoc `json:"samples"`
+}
+
+type custodyDoc struct {
+	Path           secret.Name     `json:"path"`
+	Experiment     string          `json:"experiment"`
+	Sample         string          `json:"sample"`
+	Status         model.Status    `json:"status"`
+	Custody        custody.Custody `json:"custody"`
+	Reason         string          `json:"reason,omitempty"`
+	LastVerifiedAt *string         `json:"last_verified_at"`
+}
+
+type discrepancyDoc struct {
+	Severity   model.Severity `json:"severity"`
+	Field      string         `json:"field"`
+	Step       string         `json:"step"`
+	Experiment string         `json:"experiment,omitempty"`
+	Path       *secret.Name   `json:"path,omitempty"`
+	Declared   string         `json:"declared,omitempty"`
+	Observed   string         `json:"observed,omitempty"`
+}
+
+type interruptionDoc struct {
+	Step        string `json:"step"`
+	StartedAt   string `json:"started_at"`
+	Cancelled   bool   `json:"cancelled"`
+	NotDone     int    `json:"not_done"`
+	NotVerified int    `json:"not_verified"`
+}
+
+type statusDoc struct {
+	SchemaVersion int                     `json:"schema_version"`
+	At            string                  `json:"at"`
+	Window        string                  `json:"window"`
+	Complete      bool                    `json:"complete"`
+	Experiments   []experimentStatusDoc   `json:"experiments"`
+	Custody       map[custody.Custody]int `json:"custody"`
+	Files         []custodyDoc            `json:"files"`
+	Open          map[model.Severity]int  `json:"open_discrepancies"`
+	Discrepancies []discrepancyDoc        `json:"discrepancies"`
+	Interrupted   *interruptionDoc        `json:"interrupted"`
+	ExitCode      int                     `json:"exit_code"`
+}
+
+func experimentToken(source, id string) string {
+	return resumeToken(store.ExperimentRef{Source: source, ID: id})
+}
+
+func statusDocument(r custody.Report, code int) statusDoc {
+	doc := statusDoc{SchemaVersion: 1, At: r.At.UTC().Format(time.RFC3339), Window: custody.Days(r.Window), Complete: r.Complete(),
+		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
+	paths := map[store.FileID]secret.Name{}
+	for _, f := range r.Files {
+		paths[f.ID] = f.Path
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Status: f.Status, Custody: f.Custody, Reason: f.Reason}
+		if f.LastVerifiedAt != "" {
+			at := f.LastVerifiedAt
+			d.LastVerifiedAt = &at
+		}
+		doc.Files = append(doc.Files, d)
+	}
+	for _, e := range r.Experiments {
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}}
+		if e.ExpectedFileCount >= 0 {
+			n := e.ExpectedFileCount
+			d.Expected = &n
+		}
+		for _, s := range e.Samples {
+			d.Samples = append(d.Samples, sampleStatusDoc{Accession: s.Accession, Declared: s.Declared, Downloaded: s.Downloaded, Verified: s.Verified})
+		}
+		doc.Experiments = append(doc.Experiments, d)
+	}
+	for _, o := range r.Open {
+		d := discrepancyDoc{Severity: o.Severity, Field: o.Field, Step: o.Step, Experiment: o.Experiment, Declared: o.Declared, Observed: o.Observed}
+		if p, ok := paths[o.File]; ok {
+			d.Path = &p
+		}
+		doc.Discrepancies = append(doc.Discrepancies, d)
+	}
+	if in := r.Interrupted; in != nil {
+		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, NotDone: in.NotDone, NotVerified: in.NotVerified}
+	}
+	return doc
+}
+
+func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db secret.Name) error {
+	if s.jsonOut {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(statusDocument(r, code))
+	}
+	lines := []string{fmt.Sprintf("colligo status: %s, window %s", db, custody.Days(r.Window))}
+	if len(r.Experiments) == 0 {
+		lines = append(lines, "  no experiment: colligo fetch records one")
+	}
+	for _, e := range r.Experiments {
+		state := "incomplete"
+		if e.Complete {
+			state = "complete"
+		}
+		expected := "no count declared"
+		if e.ExpectedFileCount >= 0 {
+			expected = fmt.Sprintf("%d declared by the source", e.ExpectedFileCount)
+		}
+		lines = append(lines, fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified))
+		for _, sm := range e.Samples {
+			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
+		}
+	}
+	counts := r.Counts()
+	var parts []string
+	for _, c := range custody.Custodies {
+		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
+	}
+	lines = append(lines, "custody: "+strings.Join(parts, ", "))
+	for _, mark := range []struct {
+		c    custody.Custody
+		sign string
+	}{{custody.CustodyInvalid, "✗"}, {custody.CustodyStale, "!"}, {custody.CustodyUnverified, "·"}} {
+		for _, f := range r.Files {
+			if f.Custody == mark.c {
+				lines = append(lines, fmt.Sprintf("  %s %s  %s: %s", mark.sign, f.Path, f.Custody, f.Reason))
+			}
+		}
+	}
+	open := r.OpenBySeverity()
+	lines = append(lines, fmt.Sprintf("open discrepancies: %d fatal, %d blocking, %d advisory", open[model.Fatal], open[model.Blocking], open[model.Advisory]))
+	paths := map[store.FileID]secret.Name{}
+	for _, f := range r.Files {
+		paths[f.ID] = f.Path
+	}
+	sources := map[string]string{}
+	for _, e := range r.Experiments {
+		sources[e.ID] = e.Source
+	}
+	for _, o := range r.Open {
+		if o.Severity == model.Advisory {
+			continue
+		}
+		subject := experimentToken(sources[o.Experiment], o.Experiment)
+		if p, ok := paths[o.File]; ok {
+			subject = p.String()
+		}
+		lines = append(lines, fmt.Sprintf("  %s  %s  %s: %s", o.Severity, o.Field, subject, strings.TrimSpace(o.Observed)))
+	}
+	if r.Interrupted != nil {
+		lines = append(lines, interruption(r.Interrupted, s))
+	}
+	lines = append(lines, statusVerdict(r, code))
+	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
+	return err
+}
+
+func statusVerdict(r custody.Report, code int) string {
+	exit := fmt.Sprintf("exit %d", code)
+	counts := r.Counts()
+	switch {
+	case code == verifier.ExitFatal:
+		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
+	case !r.Complete():
+		return "INCOMPLETE  not every declared file is downloaded (--require-complete is Slice 5)  " + exit
+	case counts[custody.CustodyVerified] == len(r.Files):
+		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window  " + exit
+	}
+	return fmt.Sprintf("COMPLETE  %d of %d files verified within the window; colligo verify reads the others  %s", counts[custody.CustodyVerified], len(r.Files), exit)
+}

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/model"
@@ -179,6 +180,52 @@ func TestASecondFetchReadsAgainAndNeverRecordsAFactTwice(t *testing.T) {
 	}
 }
 
+func (s *study) baseline(path string) (store.Baseline, sql.NullString) {
+	s.t.Helper()
+	var b store.Baseline
+	var at sql.NullString
+	var size, inode sql.NullInt64
+	var mtime sql.NullString
+	if err := s.query(`SELECT last_verified_at, verified_size, verified_mtime, verified_inode FROM files WHERE path = ?`, path).Scan(&at, &size, &mtime, &inode); err != nil {
+		s.t.Fatal(err)
+	}
+	b.Size, b.MTime, b.Inode = size.Int64, mtime.String, inode.Int64
+	return b, at
+}
+
+func TestAFileDoneByFetchHasItsReadAndBaselineRecorded(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	var unverified int
+	if err := s.query(`SELECT count(*) FROM files WHERE status = 'done' AND (last_verified_at IS NULL OR verified_size IS NULL OR verified_mtime IS NULL OR verified_inode IS NULL)`).Scan(&unverified); err != nil || unverified != 0 {
+		t.Fatalf("%d done files without their read and baseline (%v)", unverified, err)
+	}
+	rel := "ena/PRJEB0001/SRR0000002.fastq.gz"
+	name := secret.NewName(filepath.Join(s.root, rel))
+	want, err := store.StatBaseline(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, first := s.baseline(rel)
+	if got != want || want.Inode == 0 {
+		t.Fatalf("baseline %+v, the stat of the file is %+v", got, want)
+	}
+	later := time.Now().Add(time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(s.root, rel), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("second fetch complete %v: %v", res.Complete, err)
+	}
+	again, second := s.baseline(rel)
+	if again.MTime != later.UTC().Format("2006-01-02T15:04:05.000000000Z") || again.Size != want.Size || second.String < first.String || !second.Valid {
+		t.Fatalf("after a read that passed: baseline %+v at %s, before %+v at %s", again, second.String, got, first.String)
+	}
+}
+
 func TestAFileThatFailsLeavesTheStudyIncomplete(t *testing.T) {
 	s := newStudy(t)
 	s.pairedAndSingle()
@@ -228,7 +275,7 @@ func discrepancies(t *testing.T, s *study) []string {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT field, declared, observed, severity FROM discrepancies ORDER BY id`)
+	rows, err := db.Query(`SELECT field, coalesce(declared, ''), coalesce(observed, ''), severity FROM discrepancies ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,5 +681,162 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 	var events int
 	if err := s.query(`SELECT count(DISTINCT run_id) FROM file_events`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("events from %d runs, want the killed one and the resume (%v)", events, err)
+	}
+}
+
+func (s *study) markStale(rel string) {
+	s.t.Helper()
+	st, err := store.Open(context.Background(), s.db, store.WithStudy("test", "public"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer st.Close()
+	run, err := st.BeginRun(context.Background(), store.RunMeta{Step: "verify", ArgvShape: "verify"})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var id string
+	if err := s.query(`SELECT id FROM files WHERE path = ?`, rel).Scan(&id); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := run.MarkStale(context.Background(), store.FileID(id), []int{0}, store.Finding{Field: "groups_diverged", Observed: "group 0 of 1 no longer matches"}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := run.End(verifier.ExitFatal); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func TestAFetchOverAStaleFileWritesAndDeletesNothingUntilTheFileIsRemoved(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
+	}
+	rel := "ena/PRJEB0001/" + single
+	path := filepath.Join(s.root, filepath.FromSlash(rel))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[20] ^= 0xff
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.markStale(rel)
+	requests := len(s.ena.Requests())
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stale *downloader.StaleError
+	var got *acquire.File
+	for i := range res.Files {
+		if res.Files[i].Name.String() == path {
+			got = &res.Files[i]
+		}
+	}
+	if got == nil || !errors.As(got.Err, &stale) || got.Status != model.StatusStale || res.Complete || res.ExitCode(true) != verifier.ExitFatal {
+		t.Fatalf("file %+v complete %v exit %d", got, res.Complete, res.ExitCode(true))
+	}
+	if msg := stale.Error(); !strings.Contains(msg, "stays where it is") || !strings.Contains(msg, "remove it and run fetch") {
+		t.Fatalf("message %q", msg)
+	}
+	if after := s.ena.Requests(); len(after) != requests {
+		t.Fatalf("the stale file was requested: %v", after[requests:])
+	}
+	if disk, err := os.ReadFile(path); err != nil || md5Of(disk) != md5Of(data) {
+		t.Fatalf("the stale file changed on disk (%v)", err)
+	}
+	if _, err := os.Stat(path + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a .part was written next to the stale file (%v)", err)
+	}
+	var status string
+	if err := s.query(`SELECT status FROM files WHERE path = ?`, rel).Scan(&status); err != nil || status != "stale" {
+		t.Fatalf("status %s (%v)", status, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("fetch after the stale file was removed: complete %v (%v) %+v", res.Complete, err, res.Files)
+	}
+	var reason, diverged string
+	if err := s.query(`SELECT status,
+		(SELECT reason FROM file_events WHERE file_id = files.id AND from_status IS NULL ORDER BY id DESC LIMIT 1),
+		(SELECT group_concat(state) FROM file_groups WHERE file_id = files.id)
+		FROM files WHERE path = ?`, rel).Scan(&status, &reason, &diverged); err != nil {
+		t.Fatal(err)
+	}
+	if status != "done" || !strings.Contains(reason, "the file was stale and its bytes are gone") || diverged != "verified" {
+		t.Fatalf("status %s, new journal %q, groups %s", status, reason, diverged)
+	}
+	if disk, err := os.ReadFile(path); err != nil || md5Of(disk) == md5Of(data) {
+		t.Fatalf("the file was not downloaded again (%v)", err)
+	}
+}
+
+func TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || !res.Complete || res.SetChanged != nil {
+		t.Fatalf("first fetch complete %v set %+v (%v)", res.Complete, res.SetChanged, err)
+	}
+	var first string
+	if err := s.query(`SELECT expected_set_hash FROM experiments`).Scan(&first); err != nil || len(first) != 64 {
+		t.Fatalf("set hash %q (%v)", first, err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete || res.SetChanged != nil {
+		t.Fatalf("the same set: complete %v set %+v (%v)", res.Complete, res.SetChanged, err)
+	}
+	s.ena.RemoveRun("PRJEB0001", "SRR0000002")
+	s.ena.AddRun("PRJEB0001", "SRR0000004", "SINGLE",
+		enafake.File{Base: "SRR0000004.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000004", 20, 60, 'T'))})
+	res, err = s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.SetChanged
+	if c == nil || len(c.Added) != 1 || c.Added[0].String() != "SRR0000004/SRR0000004.fastq.gz" || len(c.Removed) != 1 || c.Removed[0].String() != "ena/PRJEB0001/"+single {
+		t.Fatalf("set change %+v", c)
+	}
+	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || c.Severity() != model.Blocking || !strings.Contains(c.Error(), "source set changed") {
+		t.Fatalf("complete %v exit %d: %v", res.Complete, res.ExitCode(false), c)
+	}
+	var second string
+	var count int
+	if err := s.query(`SELECT expected_set_hash, expected_file_count FROM experiments`).Scan(&second, &count); err != nil || second == first || count != 3 {
+		t.Fatalf("set hash %s count %d (%v)", second, count, err)
+	}
+	got := discrepancies(t, s)
+	want := []string{"source_set_added SRR0000004/SRR0000004.fastq.gz  blocking", "source_set_removed  ena/PRJEB0001/" + single + " blocking"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("discrepancies %q, want %q", got, want)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || res.SetChanged != nil || !res.Complete {
+		t.Fatalf("the next fetch: set %+v complete %v (%v): the set is the one recorded, and every file it declares is done", res.SetChanged, res.Complete, err)
+	}
+}
+
+func TestAFileDeclaredAgainAfterItWasDroppedIsAChangeOfTheSet(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	s.ena.RemoveRun("PRJEB0001", "SRR0000002")
+	if res, _ := s.run(s.enaRequest("PRJEB0001")); res.SetChanged == nil {
+		t.Fatal("a dropped run was not a change of the set")
+	}
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: single, Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))})
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || res.SetChanged == nil || len(res.SetChanged.Added)+len(res.SetChanged.Removed) != 0 || !strings.Contains(res.SetChanged.Error(), "declared again") {
+		t.Fatalf("set %+v (%v)", res.SetChanged, err)
+	}
+	var n int
+	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'source_set_changed' AND severity = 'blocking'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d source_set_changed (%v)", n, err)
 	}
 }

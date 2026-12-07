@@ -68,7 +68,42 @@ type Result struct {
 	Files      []acquire.File
 	Report     verifier.Report
 	Assets     []Asset
+	SetChanged *SourceSetError
 	Complete   bool
+}
+
+// SourceSetError is an experiment whose source declares another set of
+// files than at the last fetch (RELIABILITY.md M6): the files added, and
+// the files the study holds that the source no longer declares. Each is a
+// blocking row of discrepancies.
+type SourceSetError struct {
+	Experiment string
+	Added      []secret.Name
+	Removed    []secret.Name
+}
+
+func (e *SourceSetError) Error() string {
+	var parts []string
+	if len(e.Added) > 0 {
+		parts = append(parts, "added "+joinNames(e.Added))
+	}
+	if len(e.Removed) > 0 {
+		parts = append(parts, "no longer declared "+joinNames(e.Removed))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "a file it had dropped is declared again")
+	}
+	return fmt.Sprintf("%s: the source set changed since the last fetch: %s", e.Experiment, strings.Join(parts, "; "))
+}
+
+func (*SourceSetError) Severity() model.Severity { return model.Blocking }
+
+func joinNames(names []secret.Name) string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = n.String()
+	}
+	return strings.Join(out, ", ")
 }
 
 // UnconfirmedError is a reference file whose release nothing in the file
@@ -174,6 +209,10 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		},
 	})
 	res.Files, res.Report, res.Complete = got.Files, got.Report, got.Complete
+	if declared.set.Changed {
+		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
+		res.Complete = false
+	}
 	if err != nil {
 		return res, err
 	}
@@ -189,7 +228,11 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		if f.Status != model.StatusDone || f.Err != nil {
 			continue
 		}
-		if err := run.SetRoot(ctx, file.ID(), f.Facts.RootHex()); err != nil {
+		baseline, err := store.StatBaseline(f.Name)
+		if err != nil {
+			return res, &downloader.DiskError{Name: f.Name, Op: "stat", Err: err}
+		}
+		if err := run.MarkVerified(ctx, file.ID(), f.Facts.RootHex(), baseline); err != nil {
 			return res, err
 		}
 		if re, ok := declared.done[f.Name.String()]; ok {
@@ -241,18 +284,27 @@ type declaration struct {
 	files   map[string]store.File
 	done    map[string]store.Redeclaration
 	samples []model.Sample
+	set     store.SetChange
 }
 
 func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, dir secret.Name) (declaration, error) {
 	out := declaration{files: map[string]store.File{}, done: map[string]store.Redeclaration{}}
-	count := 0
-	for _, s := range fetched.Samples {
-		count += len(s.Artifacts)
-	}
 	exp := fetched.Experiment
-	if err := run.SaveExperiment(ctx, store.Experiment{ID: exp.ID, Source: req.Source.ID(), Type: experimentType(req), ExpectedFileCount: count}); err != nil {
+	var members []store.SetMember
+	for _, s := range fetched.Samples {
+		sample := store.SampleIDFor(exp.ID, s.Accession)
+		for _, a := range s.Artifacts {
+			members = append(members, store.SetMember{ID: store.FileIDFor(sample, a.URL, ""), Label: secret.NewName(s.Accession + "/" + a.Name.String())})
+		}
+	}
+	if err := run.SaveExperiment(ctx, store.Experiment{ID: exp.ID, Source: req.Source.ID(), Type: experimentType(req), ExpectedFileCount: len(members)}); err != nil {
 		return out, err
 	}
+	set, err := run.SaveSourceSet(ctx, exp.ID, members)
+	if err != nil {
+		return out, err
+	}
+	out.set = set
 	for _, s := range fetched.Samples {
 		sample := store.Sample{Experiment: exp.ID, Accession: s.Accession, Role: roleOf(s), Paired: pairedOf(s), SourceStatus: s.SourceStatus}
 		if err := run.SaveSample(ctx, sample); err != nil {

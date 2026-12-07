@@ -39,6 +39,10 @@ commands:
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
   fetch      download ENA runs and GENCODE releases into a study database,
              which keeps the progress of every file and its facts
+  verify     read the done files of a study again and check them against
+             what was verified; a stat is never taken for a read
+  status     show where a study stands: declared, downloaded, verified,
+             the custody of every file, and what stopped halfway
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.

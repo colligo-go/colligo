@@ -186,7 +186,11 @@ func (d *Downloader) retryDelay(attempt int) time.Duration {
 // gone is downloaded again under a new journal. A journal already invalid
 // stays invalid, and the bytes it kept are read again so that Result carries
 // the assertions that failed: a StateError when they now pass every check,
-// a new download under a new journal when they are gone.
+// a new download under a new journal when they are gone. A journal stale
+// (verify found its bytes no longer match) is never repaired here: while
+// the file is under its final name Get writes and deletes nothing and
+// returns a StaleError; once it is removed, it is downloaded again under a
+// new journal.
 func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Result, error) {
 	st, err := journal.Load(ctx)
 	if err != nil {
@@ -206,6 +210,8 @@ func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Res
 		return s.recheck(ctx)
 	case model.StatusInvalid:
 		return s.reexamine(ctx)
+	case model.StatusStale:
+		return s.overStale(ctx)
 	}
 	return s.run(ctx)
 }

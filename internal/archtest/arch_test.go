@@ -65,7 +65,7 @@ func reaches(all map[string]*packages.Package, from, targetPrefix string) []stri
 
 func TestCoreDoesNotImportSources(t *testing.T) {
 	all := load(t)
-	for _, core := range []string{"model", "store", "downloader", "verifier", "facts", "format", "checksum", "identity", "samplesheet", "request", "acquire"} {
+	for _, core := range []string{"model", "store", "downloader", "verifier", "facts", "format", "checksum", "identity", "samplesheet", "request", "acquire", "custody"} {
 		if hits := reaches(all, module+"/"+core, module+"/source"); len(hits) > 0 {
 			t.Errorf("%s imports %v", core, hits)
 		}

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
@@ -392,4 +393,17 @@ func FuzzParse(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestAWindowIsADurationOfTheConfiguration(t *testing.T) {
+	for text, want := range map[string]time.Duration{"90d": 90 * 24 * time.Hour, "12h": 12 * time.Hour, "30m": 30 * time.Minute, "45s": 45 * time.Second} {
+		if got, err := Window(text); err != nil || got != want {
+			t.Errorf("Window(%q) = %v, %v; want %v", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "0d", "90", "1w", "-1d", "99999999999999999999d", "9999999999999d"} {
+		if _, err := Window(text); err == nil {
+			t.Errorf("Window(%q) has no error", text)
+		}
+	}
 }

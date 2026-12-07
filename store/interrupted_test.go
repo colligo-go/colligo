@@ -111,3 +111,35 @@ func TestNothingIsReportedWhenEveryFileIsDone(t *testing.T) {
 		t.Fatalf("got %+v", in)
 	}
 }
+
+func TestAKilledVerifyIsReportedWithTheDoneFilesItDidNotRead(t *testing.T) {
+	name := freshName(t)
+	s := reopen(t, name)
+	seedFiles(t, s, map[string]string{"a1": "done", "a2": "done", "b1": "done"})
+	if _, err := s.db.Exec(`UPDATE files SET last_verified_at = '2026-01-01T00:00:00.000Z'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BeginRun(context.Background(), RunMeta{Step: "verify", ArgvShape: "verify"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE files SET last_verified_at = ? WHERE id = 'a1'`, s.timestamp()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = reopen(t, name)
+	in := s.Interrupted()
+	if in == nil || in.Step != "verify" || in.Cancelled || in.NotDone != 0 || in.NotVerified != 2 {
+		t.Fatalf("a verify killed after one of three files gave %+v", in)
+	}
+	again, err := s.BeginRun(context.Background(), RunMeta{Step: "verify", ArgvShape: "verify"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.End(0); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if in := reopen(t, name).Interrupted(); in != nil {
+		t.Fatalf("a verify that ended still reports %+v", in)
+	}
+}
