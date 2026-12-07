@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M33/MD5SUMS",
+  "accession": "GENCODE M33",
+  "captured_at": "2026-10-31",
+  "recorded_with": "curl 8.22.0",
+  "sha256": "458de9b74a6058361afaadb237ae2115a5cf9acba67be4e26964c09b63e93f27"
+}

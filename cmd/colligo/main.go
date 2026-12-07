@@ -37,6 +37,8 @@ commands:
              an nf-core samplesheet.csv and a colligo.lock
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
+  fetch      download ENA runs and GENCODE releases into a study database,
+             which keeps the progress of every file and its facts
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.
@@ -81,6 +83,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return verifier.ExitOK
+	}
+	if code, ok := runHeavy(args[0], args[1:], stdout, stderr); ok {
+		return code
 	}
 	fmt.Fprintf(stderr, "colligo: unknown command %q\n\n%s", args[0], usage)
 	return verifier.ExitUsage

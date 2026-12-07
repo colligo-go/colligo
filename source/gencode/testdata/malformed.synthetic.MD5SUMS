@@ -1,0 +1,4 @@
+this line is not a checksum
+ee330cfe6d0654ba9b9cf434d5c1bfb1  ../escape.gtf.gz
+0123456789abcdef0123456789abcdef  gencode.v44.annotation.gtf.gz
+9c3fc2ca260a767530dddb0f26721a6b  GRCh38.primary_assembly.genome.fa.gz

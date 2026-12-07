@@ -10,6 +10,25 @@ If it passes, we accept it without auditing your parsing logic line by line. **W
 
 Adapters are pure: they do not receive a `Store`, do not receive a disk path, do not open files. The worst possible bug in an adapter is returning wrong metadata, which the validator catches. An adapter cannot corrupt the collection, by construction.
 
+### Running `sourcetest`
+
+`sourcetest.Run(t, sourcetest.Case{...})` goes in a test of your adapter's package. `Case.New` builds the adapter over the transport the suite gives, `Found` and `FoundBody` are an accession and a recorded answer with at least one sample, `NotFound` and `NotFoundBody` an accession and an answer without any row, and `ContentType` the media type your source answers with. `source/ena/ena_test.go` and `source/gencode/gencode_test.go` are the examples:
+
+```go
+func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
+	sourcetest.Run(t, sourcetest.Case{
+		New:          func(tr transport.Transport) source.Source { return mysource.New(mysource.WithTransport(tr)) },
+		Found:        "ACC1",
+		FoundBody:    recorded(t, "ACC1.tsv"),
+		NotFound:     "ACC0",
+		NotFoundBody: recorded(t, "ACC0-not-found.tsv"),
+		ContentType:  "text/plain",
+	})
+}
+```
+
+Then `go test -race -run Conformance ./source/<your-source>`. The suite checks that the adapter reaches the source through the transport alone and declares the samples of `Found` with the response in `Raw`; that `Fetch` is a function of what the transport answers, four concurrent calls and a second adapter giving the same result (`-race` catches shared state); that an answer without a row is `model.NotFoundError`; that an HTML page in place of the metadata is an error with that page in `Raw`; that a failed transport is a `model.SourceError` with no sample; and that no URL with its query appears in what it returns, printed with `%v`, `%+v`, `%#v` or `%s`, since a query may carry a credential (a `secret.Endpoint` prints a URL without it).
+
 ---
 
 ## Flow of a PR

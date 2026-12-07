@@ -14,7 +14,9 @@ import (
 
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
+	"github.com/colligo-go/colligo/sourcetest"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -559,4 +561,23 @@ func TestResolveRunAbsentFromTheResponseIsNotFound(t *testing.T) {
 	if !errors.As(err, &notFound) || notFound.Accession != "DRR021375" || artifacts != nil {
 		t.Fatalf("artifacts %+v, err %v", artifacts, err)
 	}
+}
+
+func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
+	found, err := os.ReadFile(filepath.Join("testdata", "SRR10663037.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notFound, err := os.ReadFile(filepath.Join("testdata", "ERR0000001-not-found.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourcetest.Run(t, sourcetest.Case{
+		New:          func(tr transport.Transport) source.Source { return ena.New(ena.WithTransport(tr)) },
+		Found:        "SRR10663037",
+		FoundBody:    found,
+		NotFound:     "ERR0000001",
+		NotFoundBody: notFound,
+		ContentType:  "text/plain",
+	})
 }

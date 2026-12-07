@@ -37,6 +37,12 @@ func (e Endpoint) String() string {
 func (e Endpoint) GoString() string             { return e.String() }
 func (e Endpoint) MarshalJSON() ([]byte, error) { return json.Marshal(e.String()) }
 
+// HasQuery reports whether the URL carries a query, user information or a
+// fragment, which String leaves out.
+func (e Endpoint) HasQuery() bool {
+	return e.u != nil && (e.u.RawQuery != "" || e.u.User != nil || e.u.Fragment != "")
+}
+
 // Reveal returns the real URL, query string included. Only transport/ may
 // call it; the noleak analyzer fails the build anywhere else.
 func (e Endpoint) Reveal() string {

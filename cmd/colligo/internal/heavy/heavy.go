@@ -1,0 +1,526 @@
+// Package heavy is the heavy door of the command line: the commands that
+// keep a study database (SPEC §16). The light door's commands live in
+// cmd/colligo and never import this package or store; only the dispatch
+// of cmd/colligo does.
+package heavy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+
+	"github.com/colligo-go/colligo/checksum"
+	"github.com/colligo-go/colligo/config"
+	"github.com/colligo-go/colligo/downloader"
+	"github.com/colligo-go/colligo/fetch"
+	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/logf"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/ena"
+	"github.com/colligo-go/colligo/source/gencode"
+	"github.com/colligo-go/colligo/store"
+	"github.com/colligo-go/colligo/transport"
+	"github.com/colligo-go/colligo/verifier"
+)
+
+// Commands are the commands of the heavy door.
+var Commands = []string{"fetch"}
+
+type fetchSettings struct {
+	configFile  string
+	db          string
+	journalMode string
+	jobs        int
+	jsonOut     bool
+	debug       bool
+	quiet       bool
+	permissive  bool
+}
+
+const fetchHelp = `usage: colligo fetch [flags] <source>:<accession>...
+
+Downloads what a source declares for each accession into the study, with the
+study database keeping the progress of every file, its facts and the
+responses of the source: ena:<accession> (a run, experiment, sample or study;
+a bare accession is ENA) and gencode:<release> (GENCODE 44, 44, M33). Every
+source needs its classification in the configuration:
+
+  [sources.ena]
+  classification = "public"
+
+A new run resumes each file from the groups already verified. Without every
+file done the exit code is not 0.
+
+exit codes:
+  0  every file is done and nothing blocking is pending
+  1  usage or configuration error: nothing was attempted
+  2  fatal: a file, the disk or the database failed
+  3  blocking: a file is not done, or a release is not confirmed
+  4  interrupted: every file keeps its progress; run fetch again
+
+flags:
+`
+
+// Fetch runs colligo fetch. net replaces the network in tests; nil uses
+// the real one.
+func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int {
+	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
+	s := &fetchSettings{}
+	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
+	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
+	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on a network one")
+	fs.IntVar(&s.jobs, "jobs", 0, "files downloaded at the same time; overrides [download] workers")
+	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
+	fs.BoolVar(&s.debug, "debug", false, "log each request and each step of each download to standard error; never a response body")
+	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
+	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures; the study is still incomplete")
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		io.WriteString(stderr, fetchHelp)
+		fs.SetOutput(stderr)
+		fs.PrintDefaults()
+		return verifier.ExitOK
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nrun colligo fetch -h for the flags\n", err)
+		return verifier.ExitUsage
+	}
+	if fs.NArg() == 0 {
+		fmt.Fprintln(stderr, "colligo fetch: give at least one accession, such as ena:PRJEB12345 or gencode:44")
+		return verifier.ExitUsage
+	}
+	cfg, err := settle(s, fs)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
+		return verifier.ExitUsage
+	}
+	if !cfg.Download.Resume {
+		fmt.Fprintln(stderr, "colligo fetch: [download] resume = false is not supported: fetch always resumes from the bytes already verified\nnothing was downloaded")
+		return verifier.ExitUsage
+	}
+	targets, err := targetsOf(fs.Args(), cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
+		return verifier.ExitUsage
+	}
+	if err := checksum.Verify(); err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was downloaded\n", err)
+		return verifier.ExitFatal
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var log *logf.Logger
+	if cfg.LogLevel == "debug" {
+		log = logf.NewLogger(stderr)
+	}
+	net, limiter, err := dataTransport(net, log)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\n", err)
+		return verifier.ExitFatal
+	}
+	st, err := openStudy(ctx, cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
+		return codeOf(err)
+	}
+	defer st.Close()
+	for _, w := range st.Warnings() {
+		fmt.Fprintf(stderr, "colligo: %s\n", w)
+	}
+	if in := st.Interrupted(); in != nil {
+		fmt.Fprintln(stderr, interruption(in, s))
+	}
+	hash, err := cfg.Hash()
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\n", err)
+		return verifier.ExitFatal
+	}
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: "fetch", ArgvShape: argvShape(fs), ConfigHash: hash})
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
+		return verifier.ExitFatal
+	}
+	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
+	if log != nil {
+		opts.Logger = log
+	}
+	var results []outcome
+	code := verifier.ExitOK
+	for _, t := range targets {
+		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
+		res, err := fetch.Fetch(ctx, run, net, req, opts)
+		o := outcome{target: t, result: res, err: err}
+		results = append(results, o)
+		code = worse(code, o.code(s.permissive))
+		if errors.Is(err, context.Canceled) {
+			break
+		}
+	}
+	if err := run.End(code); err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\n", err)
+		code = verifier.ExitFatal
+	}
+	if err := emit(stdout, results, code, s); err != nil {
+		fmt.Fprintf(stderr, "colligo: %v\n", err)
+		return verifier.ExitFatal
+	}
+	return code
+}
+
+func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
+	cfg := config.Default()
+	if s.configFile != "" {
+		loaded, err := config.Load(secret.NewName(s.configFile))
+		if err != nil {
+			return cfg, err
+		}
+		cfg = loaded
+	}
+	if err := cfg.ApplyEnv(config.Getenv); err != nil {
+		return cfg, err
+	}
+	flags := config.Flags{JournalMode: s.journalMode, Debug: s.debug}
+	if s.db != "" {
+		flags.DB = secret.NewName(s.db)
+	}
+	if given(fs, "jobs") {
+		if s.jobs < 1 {
+			return cfg, errors.New("--jobs takes a number of files above 0")
+		}
+		flags.Jobs = s.jobs
+	}
+	if err := cfg.ApplyFlags(flags); err != nil {
+		return cfg, err
+	}
+	abs, err := fsaccess.Absolute(cfg.Study.DB.Raw)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Study.DB = secret.NewName(abs)
+	return cfg, nil
+}
+
+func given(fs *flag.FlagSet, flagName string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) { found = found || f.Name == flagName })
+	return found
+}
+
+type target struct {
+	source    string
+	accession string
+}
+
+func targetsOf(args []string, cfg config.Config) ([]target, error) {
+	var out []target
+	for _, arg := range args {
+		id, accession, ok := strings.Cut(strings.TrimSpace(arg), ":")
+		if !ok {
+			id, accession = "ena", id
+		}
+		id = strings.ToLower(id)
+		if id != "ena" && id != "gencode" {
+			return nil, fmt.Errorf("%q: fetch knows the sources ena and gencode", arg)
+		}
+		if strings.TrimSpace(accession) == "" {
+			return nil, fmt.Errorf("%q names no accession", arg)
+		}
+		src, ok := cfg.Sources[id]
+		if !ok {
+			return nil, fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", id, id)
+		}
+		if src.Classification != "public" {
+			return nil, fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", id, src.Classification)
+		}
+		out = append(out, target{source: id, accession: accession})
+	}
+	return out, nil
+}
+
+func adapter(id string, net transport.Transport, cfg config.Config) source.Source {
+	if id == "gencode" {
+		assets := cfg.Reference.Assets
+		if len(assets) == 0 {
+			assets = gencode.DefaultAssets
+		}
+		return gencode.New(gencode.WithTransport(net), gencode.WithAssets(assets...))
+	}
+	return ena.New(ena.WithTransport(net))
+}
+
+func studyID(cfg config.Config) string {
+	if cfg.Study.ID != "" {
+		return cfg.Study.ID
+	}
+	return strings.TrimSuffix(filepath.Base(cfg.Study.DB.String()), filepath.Ext(cfg.Study.DB.String()))
+}
+
+func rootOf(cfg config.Config) secret.Name {
+	return secret.NewName(fsaccess.Resolve(cfg.Study.DB.Raw, "."))
+}
+
+func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
+	if err := fsaccess.MkdirAll(rootOf(cfg).Raw); err != nil {
+		return nil, err
+	}
+	opts := []store.Option{store.WithStudy(studyID(cfg), "public")}
+	if cfg.JournalMode != "" {
+		opts = append(opts, store.WithJournalMode(store.JournalMode(cfg.JournalMode)))
+	}
+	return store.Open(ctx, cfg.Study.DB, opts...)
+}
+
+func codeOf(err error) int {
+	var openErr *store.OpenError
+	if errors.As(err, &openErr) && strings.Contains(openErr.Reason, "refused") {
+		return verifier.ExitUsage
+	}
+	return verifier.ExitFatal
+}
+
+func argvShape(fs *flag.FlagSet) string {
+	parts := []string{"fetch"}
+	var names []string
+	fs.Visit(func(f *flag.Flag) { names = append(names, f.Name) })
+	sort.Strings(names)
+	for _, n := range names {
+		switch fs.Lookup(n).Value.(type) {
+		case interface{ IsBoolFlag() bool }:
+			parts = append(parts, "--"+n)
+		default:
+			parts = append(parts, "--"+n+" <value>")
+		}
+	}
+	for range fs.Args() {
+		parts = append(parts, "<accession>")
+	}
+	return strings.Join(parts, " ")
+}
+
+func resumeToken(e store.ExperimentRef) string {
+	if e.Source == "gencode" {
+		if r, ok := gencode.ParseRelease(e.ID); ok {
+			return "gencode:" + r.Number
+		}
+	}
+	return e.Source + ":" + e.ID
+}
+
+func interruption(in *store.Interruption, s *fetchSettings) string {
+	how := "was killed before it ended"
+	if in.Cancelled {
+		how = "was interrupted"
+	}
+	var tokens []string
+	for _, e := range in.Experiments {
+		tokens = append(tokens, resumeToken(e))
+	}
+	command := "colligo fetch"
+	if s.configFile != "" {
+		command += " --config " + shellQuote(s.configFile)
+	}
+	if s.db != "" {
+		command += " --db " + shellQuote(s.db)
+	}
+	for _, t := range tokens {
+		command += " " + shellQuote(t)
+	}
+	files := "files are"
+	if in.NotDone == 1 {
+		files = "file is"
+	}
+	return fmt.Sprintf("colligo: the %s started at %s %s; %d %s not done (%s)\n  to resume: %s", in.Step, in.StartedAt, how, in.NotDone, files, strings.Join(tokens, ", "), command)
+}
+
+func shellQuote(v string) string {
+	if v != "" && strings.IndexFunc(v, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@", r))
+	}) < 0 {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
+func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
+	var aimdOpts []downloader.AIMDOption
+	if log != nil {
+		aimdOpts = append(aimdOpts, downloader.WithAIMDLogger(log))
+	}
+	limiter, err := downloader.NewAIMD(aimdOpts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	if net != nil {
+		return net, limiter, nil
+	}
+	opts := []transport.Option{transport.WithObserver(limiter.Observe)}
+	if log != nil {
+		opts = append(opts, transport.WithLogger(log))
+	}
+	client, err := transport.New(opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, limiter, nil
+}
+
+type outcome struct {
+	target target
+	result fetch.Result
+	err    error
+}
+
+func (o outcome) code(permissive bool) int {
+	var failed *fetch.SourceFailedError
+	var bad *model.SourceError
+	switch {
+	case errors.Is(o.err, context.Canceled):
+		return verifier.ExitInterrupted
+	case errors.As(o.err, &failed) && errors.As(o.err, &bad) && bad.Kind == model.SourceInvalidAccession:
+		return verifier.ExitUsage
+	case o.err != nil:
+		return verifier.ExitFatal
+	}
+	return o.result.ExitCode(permissive)
+}
+
+func rank(code int) int {
+	switch code {
+	case verifier.ExitInterrupted:
+		return 5
+	case verifier.ExitFatal:
+		return 4
+	case verifier.ExitUsage:
+		return 3
+	case verifier.ExitIncomplete:
+		return 2
+	case verifier.ExitOK:
+		return 0
+	}
+	return 1
+}
+
+func worse(a, b int) int {
+	if rank(b) > rank(a) {
+		return b
+	}
+	return a
+}
+
+type fileDoc struct {
+	Name   secret.Name  `json:"name"`
+	Status model.Status `json:"status"`
+	Error  string       `json:"error,omitempty"`
+}
+
+type assetDoc struct {
+	Name       secret.Name `json:"name"`
+	Kind       string      `json:"kind"`
+	Assembly   string      `json:"assembly"`
+	Release    string      `json:"release"`
+	Confidence string      `json:"confidence"`
+}
+
+type experimentDoc struct {
+	Source     string     `json:"source"`
+	Accession  string     `json:"accession"`
+	Experiment string     `json:"experiment,omitempty"`
+	Complete   bool       `json:"complete"`
+	Error      string     `json:"error,omitempty"`
+	Files      []fileDoc  `json:"files"`
+	Assets     []assetDoc `json:"assets,omitempty"`
+}
+
+type fetchDoc struct {
+	SchemaVersion int             `json:"schema_version"`
+	Experiments   []experimentDoc `json:"experiments"`
+	ExitCode      int             `json:"exit_code"`
+}
+
+func document(results []outcome, code int) fetchDoc {
+	doc := fetchDoc{SchemaVersion: 1, ExitCode: code, Experiments: []experimentDoc{}}
+	for _, o := range results {
+		e := experimentDoc{Source: o.target.source, Accession: o.target.accession, Experiment: o.result.Experiment, Complete: o.err == nil && o.result.Complete, Files: []fileDoc{}}
+		if o.err != nil {
+			e.Error = o.err.Error()
+		}
+		for _, f := range o.result.Files {
+			d := fileDoc{Name: f.Name, Status: f.Status}
+			if f.Err != nil {
+				d.Error = f.Err.Error()
+			}
+			e.Files = append(e.Files, d)
+		}
+		for _, a := range o.result.Assets {
+			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
+		}
+		doc.Experiments = append(doc.Experiments, e)
+	}
+	return doc
+}
+
+func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
+	doc := document(results, code)
+	if s.jsonOut {
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(doc)
+	}
+	var lines []string
+	for _, e := range doc.Experiments {
+		if e.Error != "" {
+			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
+			continue
+		}
+		done := 0
+		var problems []string
+		for _, f := range e.Files {
+			if f.Status == model.StatusDone && f.Error == "" {
+				done++
+				continue
+			}
+			problem := string(f.Status)
+			if f.Error != "" {
+				problem += ": " + f.Error
+			}
+			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
+		}
+		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, len(e.Files)))
+		if !s.quiet {
+			lines = append(lines, problems...)
+			for _, a := range e.Assets {
+				lines = append(lines, fmt.Sprintf("  %s: %s %s %s, release %s", filepath.Base(a.Name.String()), a.Kind, a.Assembly, a.Release, a.Confidence))
+			}
+		}
+	}
+	lines = append(lines, verdict(code))
+	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
+	return err
+}
+
+func verdict(code int) string {
+	switch code {
+	case verifier.ExitOK:
+		return "every file is done and verified"
+	case verifier.ExitIncomplete:
+		return "the study is incomplete: see the files above; run colligo fetch again to resume what can move"
+	case verifier.ExitInterrupted:
+		return "interrupted: every file keeps the bytes already verified, and colligo fetch resumes from them"
+	case verifier.ExitUsage:
+		return "an accession was not understood: nothing was downloaded for it"
+	}
+	return "a fatal failure: see above"
+}

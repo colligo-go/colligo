@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/MD5SUMS",
+  "accession": "GENCODE 44",
+  "captured_at": "2026-10-31",
+  "recorded_with": "curl 8.22.0",
+  "sha256": "cc5fc3a947159c15da3511d3bc13783ae45f3ee26fd34dbf038ee2097bce24b4"
+}

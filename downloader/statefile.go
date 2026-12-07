@@ -20,8 +20,10 @@ const maxStateFileBytes = 64 << 20
 // syncs the directory (RELIABILITY.md M20, first premise), so every commit
 // is durable, whatever Durability asks.
 type StateFile struct {
-	fs   fsaccess.FS
-	name secret.Name
+	fs     fsaccess.FS
+	name   secret.Name
+	last   State
+	loaded bool
 }
 
 var _ Journal = (*StateFile)(nil)
@@ -65,9 +67,10 @@ func (s *StateFile) Load(ctx context.Context) (State, error) {
 	if dec.More() {
 		return State{}, &JournalError{Name: s.name, Reason: "not a state file", Err: errors.New("trailing data")}
 	}
-	if err := st.check(); err != nil {
+	if err := st.Validate(); err != nil {
 		return State{}, &JournalError{Name: s.name, Reason: "inconsistent", Err: err}
 	}
+	s.last, s.loaded = st.clone(), true
 	return st, nil
 }
 
@@ -75,6 +78,17 @@ func (f StateFile) String() string   { return "state file " + f.name.String() }
 func (f StateFile) GoString() string { return f.String() }
 
 func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
+	if err := st.Validate(); err != nil {
+		return &JournalError{Name: s.name, Reason: "refuses an inconsistent state", Err: err}
+	}
+	if !s.loaded {
+		if _, err := s.Load(ctx); err != nil {
+			return err
+		}
+	}
+	if err := st.Succeeds(s.last); err != nil {
+		return &JournalError{Name: s.name, Reason: "refuses the commit", Err: err}
+	}
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return &JournalError{Name: s.name, Reason: "cannot encode", Err: err}
@@ -90,6 +104,7 @@ func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
 	if err := s.fs.SyncDir(s.name.Raw); err != nil {
 		return &JournalError{Name: s.name, Reason: "cannot sync its directory", Err: err}
 	}
+	s.last = st.clone()
 	return nil
 }
 

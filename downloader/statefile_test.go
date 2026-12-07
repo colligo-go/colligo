@@ -75,7 +75,12 @@ func TestStateFileCommitIsAtomicAtEveryCrashPoint(t *testing.T) {
 	if err := NewStateFile(counting, name).Commit(context.Background(), next, Durable); err != nil {
 		t.Fatal(err)
 	}
-	ops := len(counting.Ops())
+	ops := 0
+	for _, op := range counting.Ops() {
+		if op.Seq > 0 {
+			ops++
+		}
+	}
 	if ops < 5 {
 		t.Fatalf("a commit made only %d operations", ops)
 	}
@@ -236,7 +241,7 @@ func TestOnlyEveryGroupVerifiedMovesOnToVerifying(t *testing.T) {
 	}
 	forged := st.clone()
 	forged.Events = append(forged.Events, Event{From: model.StatusDownloading, To: model.StatusVerifying, At: "1970-01-01T00:00:00Z"})
-	if err := forged.check(); err == nil {
+	if err := forged.Validate(); err == nil {
 		t.Fatal("a journal in verifying with a pending group passed the check")
 	}
 	st.Groups[0] = strings.Repeat("ab", 32)
@@ -244,7 +249,7 @@ func TestOnlyEveryGroupVerifiedMovesOnToVerifying(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := next.check(); err != nil {
+	if err := next.Validate(); err != nil {
 		t.Fatal(err)
 	}
 }

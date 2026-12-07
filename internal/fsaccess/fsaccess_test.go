@@ -35,3 +35,18 @@ func TestSamePathIgnoresRedundantElements(t *testing.T) {
 		t.Fatal("SamePath must compare cleaned paths")
 	}
 }
+
+func TestRelStaysInsideTheDirectory(t *testing.T) {
+	path := func(raw string) func(FSAccess) string { return func(FSAccess) string { return raw } }
+	for target, want := range map[string]string{"/study/PRJ1/a.fastq.gz": "PRJ1/a.fastq.gz", "/study/x": "x"} {
+		got, err := Rel(path("/study"), path(target))
+		if err != nil || got != want {
+			t.Errorf("Rel(%s) = %q, %v; want %q", target, got, err, want)
+		}
+	}
+	for _, outside := range []string{"/other/a", "/study/../a", "/"} {
+		if _, err := Rel(path("/study"), path(outside)); err == nil {
+			t.Errorf("Rel(%s) did not refuse a path outside the directory", outside)
+		}
+	}
+}

@@ -12,15 +12,18 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/colligo-go/colligo/acquire"
+	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/fetch"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
 	jsonout "github.com/colligo-go/colligo/render/json"
 	"github.com/colligo-go/colligo/samplesheet"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -111,14 +114,61 @@ var domainTypes = map[string]reflect.Type{
 	"acquire.NameError":            reflect.TypeOf(acquire.NameError{}),
 	"acquire.Options":              reflect.TypeOf(acquire.Options{}),
 	"acquire.Result":               reflect.TypeOf(acquire.Result{}),
+	"fetch.Asset":                  reflect.TypeOf(fetch.Asset{}),
+	"fetch.Options":                reflect.TypeOf(fetch.Options{}),
+	"fetch.Request":                reflect.TypeOf(fetch.Request{}),
+	"fetch.Result":                 reflect.TypeOf(fetch.Result{}),
+	"fetch.SourceFailedError":      reflect.TypeOf(fetch.SourceFailedError{}),
+	"fetch.SwappedError":           reflect.TypeOf(fetch.SwappedError{}),
+	"fetch.UnconfirmedError":       reflect.TypeOf(fetch.UnconfirmedError{}),
 	"json.Download":                reflect.TypeOf(jsonout.Download{}),
 	"json.Excluded":                reflect.TypeOf(jsonout.Excluded{}),
 	"json.GetDocument":             reflect.TypeOf(jsonout.GetDocument{}),
+	"config.Cache":                 reflect.TypeOf(config.Cache{}),
+	"config.ClassificationError":   reflect.TypeOf(config.ClassificationError{}),
+	"config.Config":                reflect.TypeOf(config.Config{}),
+	"config.CredentialError":       reflect.TypeOf(config.CredentialError{}),
+	"config.Download":              reflect.TypeOf(config.Download{}),
+	"config.EnvError":              reflect.TypeOf(config.EnvError{}),
+	"config.Experiment":            reflect.TypeOf(config.Experiment{}),
+	"config.Flags":                 reflect.TypeOf(config.Flags{}),
+	"config.KeyError":              reflect.TypeOf(config.KeyError{}),
+	"config.Reference":             reflect.TypeOf(config.Reference{}),
+	"config.Results":               reflect.TypeOf(config.Results{}),
+	"config.Source":                reflect.TypeOf(config.Source{}),
+	"config.Study":                 reflect.TypeOf(config.Study{}),
+	"config.SyntaxError":           reflect.TypeOf(config.SyntaxError{}),
+	"config.Upstream":              reflect.TypeOf(config.Upstream{}),
+	"config.Verify":                reflect.TypeOf(config.Verify{}),
+	"store.Change":                 reflect.TypeOf(store.Change{}),
+	"store.ContractError":          reflect.TypeOf(store.ContractError{}),
+	"store.ExperimentRef":          reflect.TypeOf(store.ExperimentRef{}),
+	"store.ReferenceAsset":         reflect.TypeOf(store.ReferenceAsset{}),
+	"store.Discrepancy":            reflect.TypeOf(store.Discrepancy{}),
+	"store.Experiment":             reflect.TypeOf(store.Experiment{}),
+	"store.File":                   reflect.TypeOf(store.File{}),
+	"store.FileID":                 reflect.TypeOf(store.FileID("")),
+	"store.Filesystem":             reflect.TypeOf(store.Filesystem{}),
+	"store.Interruption":           reflect.TypeOf(store.Interruption{}),
+	"store.Journal":                reflect.TypeOf(store.Journal{}),
+	"store.JournalMode":            reflect.TypeOf(store.JournalMode("")),
+	"store.OpenError":              reflect.TypeOf(store.OpenError{}),
+	"store.Option":                 reflect.TypeOf(store.Option(nil)),
+	"store.PragmaError":            reflect.TypeOf(store.PragmaError{}),
+	"store.Redeclaration":          reflect.TypeOf(store.Redeclaration{}),
+	"store.Run":                    reflect.TypeOf(store.Run{}),
+	"store.RunMeta":                reflect.TypeOf(store.RunMeta{}),
+	"store.Sample":                 reflect.TypeOf(store.Sample{}),
+	"store.SampleID":               reflect.TypeOf(store.SampleID("")),
+	"store.SchemaError":            reflect.TypeOf(store.SchemaError{}),
+	"store.Source":                 reflect.TypeOf(store.Source{}),
+	"store.Store":                  reflect.TypeOf(store.Store{}),
+	"store.WriteError":             reflect.TypeOf(store.WriteError{}),
 }
 
 func TestEveryExportedDomainTypeIsCovered(t *testing.T) {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: ".."}
-	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json")
+	pkgs, err := packages.Load(cfg, "./secret", "./logf", "./model", "./facts", "./verifier", "./manifest", "./diagnoses", "./downloader", "./acquire", "./samplesheet", "./render/json", "./store", "./config")
 	if err != nil {
 		t.Fatal(err)
 	}

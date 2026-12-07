@@ -131,3 +131,23 @@ func TestWithSuffixKeepsTheClassification(t *testing.T) {
 		t.Fatalf("restricted %q", restricted)
 	}
 }
+
+func TestHasQueryNamesWhatStringLeavesOut(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://ftp.ebi.ac.uk/a.fastq.gz":          false,
+		"https://ftp.ebi.ac.uk/a.fastq.gz?token=x":  true,
+		"https://user:pw@ftp.ebi.ac.uk/a.fastq.gz":  true,
+		"https://ftp.ebi.ac.uk/a.fastq.gz#fragment": true,
+	} {
+		e, err := NewEndpoint(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.HasQuery() != want {
+			t.Errorf("HasQuery(%s) = %v", e, !want)
+		}
+	}
+	if (Endpoint{}).HasQuery() {
+		t.Error("an empty endpoint has a query")
+	}
+}
