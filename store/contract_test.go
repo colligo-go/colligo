@@ -119,21 +119,29 @@ func TestToolRunsThatDiffersFromTheContractIsRefused(t *testing.T) {
 }
 
 func TestScriboTablesThatDifferFromTheContractAreRefused(t *testing.T) {
-	cases := map[string]string{
-		"result_inputs without its foreign key": strings.Replace(ResultInputsDDL, "REFERENCES tool_runs(id)", "", 1),
-		"input_signals not STRICT":              strings.Replace(InputSignalsDDL, ") STRICT;", ");", 1),
+	swapped := strings.Replace(ResultInputsDDL, "    result_table TEXT NOT NULL,\n    record_key   TEXT NOT NULL,\n", "    record_key   TEXT NOT NULL,\n    result_table TEXT NOT NULL,\n", 1)
+	otherKey := strings.Replace(strings.Replace(ResultInputsDDL, "INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER", 1), "record_key   TEXT NOT NULL,", "record_key   TEXT NOT NULL PRIMARY KEY,", 1)
+	cases := map[string]struct{ ddl, reason string }{
+		"result_inputs without its foreign key":    {strings.Replace(ResultInputsDDL, "REFERENCES tool_runs(id)", "", 1), "foreign keys"},
+		"input_signals not STRICT":                 {strings.Replace(InputSignalsDDL, ") STRICT;", ");", 1), "STRICT"},
+		"result_inputs with two columns swapped":   {swapped, "column result_table is at position"},
+		"result_inputs with another primary key":   {otherKey, "column id has primary key position 0, expected 1"},
+		"result_inputs with a cascading reference": {strings.Replace(ResultInputsDDL, "REFERENCES tool_runs(id)", "REFERENCES tool_runs(id) ON DELETE CASCADE", 1), "foreign key on run_id differs"},
 	}
-	for label, ddl := range cases {
+	for label, c := range cases {
 		t.Run(label, func(t *testing.T) {
-			name := databaseFrom(t, ToolRunsDDL+ddl)
+			if c.ddl == ResultInputsDDL {
+				t.Fatal("the change no longer applies to the contract's DDL")
+			}
+			name := databaseFrom(t, ToolRunsDDL+c.ddl)
 			s, err := openLocal(t, name)
 			if err == nil {
 				s.Close()
 				t.Fatal("accepted")
 			}
 			var contract *ContractError
-			if !errors.As(err, &contract) {
-				t.Fatalf("got %v, want contract_mismatch", err)
+			if !errors.As(err, &contract) || !strings.Contains(err.Error(), c.reason) {
+				t.Fatalf("got %v, want contract_mismatch with %q", err, c.reason)
 			}
 		})
 	}

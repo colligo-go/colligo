@@ -86,3 +86,91 @@ func TestTheSourceSetIsOfIdentitiesSoASupersedingRowChangesNothing(t *testing.T)
 		t.Fatalf("change %+v: a superseding row is the same member of the set", change)
 	}
 }
+
+func fileRows(t *testing.T, s *Store) (int, string) {
+	t.Helper()
+	var n int
+	var statuses string
+	if err := s.db.QueryRow(`SELECT count(*), group_concat(status, ',') FROM files`).Scan(&n, &statuses); err != nil {
+		t.Fatal(err)
+	}
+	return n, statuses
+}
+
+func TestSupersedeRefusesWhatIsNotASwapOfTheSameDoneFile(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	ctx := context.Background()
+	f := declaredFile(t, s, run)
+	if _, err := s.db.Exec(`UPDATE files SET status = 'done', blake3_root = 'r1' WHERE id = ?`, string(f.ID())); err != nil {
+		t.Fatal(err)
+	}
+	otherURL, err := secret.NewEndpoint("https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR000/SRR0000001/SRR0000001_2.fastq.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		change func(File) File
+		want   string
+	}{
+		{"supersedes nothing", func(n File) File { n.Supersedes = ""; return n }, "supersedes no file"},
+		{"another URL", func(n File) File { n.URL = otherURL; return n }, "not a file of the same sample and URL"},
+		{"another sample", func(n File) File {
+			n.Sample = Sample{Experiment: "PRJ1", Accession: "SRR0000002", Role: "run"}.ID()
+			return n
+		}, "not a file of the same sample and URL"},
+		{"a path outside the study", func(n File) File { n.Name = secret.NewName(filepath.Join(t.TempDir(), "x.fastq.gz")); return n }, "outside"},
+	}
+	for _, c := range cases {
+		next := c.change(replacing(f, "SRR0000001_1.fastq.gz"))
+		err := run.Supersede(ctx, next, "swapped")
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s: got %v, want an error with %q", c.name, err, c.want)
+		}
+		if n, statuses := fileRows(t, s); n != 1 || statuses != "done" {
+			t.Fatalf("%s: %d rows (%s) after a refused supersede", c.name, n, statuses)
+		}
+	}
+	if err := run.Supersede(ctx, replacing(f, "SRR0000001_1.fastq.gz"), "swapped"); err != nil {
+		t.Fatalf("a refusal before the writer stopped the run: %v", err)
+	}
+}
+
+func TestASupersedeTheRowNoLongerAllowsInsideTheTransactionStopsTheRun(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	ctx := context.Background()
+	f := declaredFile(t, s, run)
+	if _, err := s.db.Exec(`UPDATE files SET status = 'done', blake3_root = 'r1' WHERE id = ?`, string(f.ID())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER another_writer BEFORE UPDATE OF status ON files WHEN NEW.status = 'superseded' BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	err := run.Supersede(ctx, replacing(f, "SRR0000001_1.fastq.gz"), "swapped")
+	if err == nil || !strings.Contains(err.Error(), "not a done file of the same sample and URL") {
+		t.Fatalf("got %v: the write must assert the row again inside its transaction", err)
+	}
+	if n, statuses := fileRows(t, s); n != 1 || statuses != "done" {
+		t.Fatalf("%d rows (%s): the transaction must leave no new row", n, statuses)
+	}
+	if err := run.SaveSample(ctx, Sample{Experiment: "PRJ1", Accession: "SRR0000002", Role: "run"}); err == nil {
+		t.Fatal("the run went on after a failed write inside the writer")
+	}
+}
+
+func TestASupersedingFileAtTheOldPathStopsTheRunAndKeepsTheOldRow(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	ctx := context.Background()
+	f := declaredFile(t, s, run)
+	if _, err := s.db.Exec(`UPDATE files SET status = 'done', blake3_root = 'r1' WHERE id = ?`, string(f.ID())); err != nil {
+		t.Fatal(err)
+	}
+	next := replacing(f, "SRR0000001_1.fastq.gz")
+	next.Name = f.Name
+	if err := run.Supersede(ctx, next, "swapped"); err == nil {
+		t.Fatal("a new file was recorded at the path of the file it supersedes")
+	}
+	if n, statuses := fileRows(t, s); n != 1 || statuses != "done" {
+		t.Fatalf("%d rows (%s): the old row must stay done when the new one cannot be recorded", n, statuses)
+	}
+}
