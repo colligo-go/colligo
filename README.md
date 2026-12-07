@@ -15,6 +15,15 @@ find . -name '*.fastq.gz' | colligo check --files-from -
 colligo identify genome.fa.gz
 ```
 
+To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. To keep a study in time, `fetch`, `verify` and `status` record every file in a study database:
+
+```
+colligo get --dir reads PRJEB12345
+colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44
+colligo verify --config colligo.toml                   # reads what changed since its last read; --deep reads everything
+colligo status --config colligo.toml                   # declared, downloaded and verified, per sample
+```
+
 Colligo helps to read what you type, and says so: an accession taken from a link or deduced from the file names is shown in the report (`Input: accession DRR021374, deduced from the file names`), two runs in one folder are a usage error that lists both instead of a guess, and `colligo check` with no path suggests `colligo check .` instead of checking another folder in silence. A file that is a common mistake (an SRA archive, a BAM, a ZIP, a spreadsheet given as a samplesheet) is named, with what to do. An unknown flag gets "did you mean", and `-h` of each command shows examples and the exit codes.
 
 A failure is stated as a failure, in the first line, with its exit code. This is what `colligo check --source ena:DRR021374 .` prints when read 2 was shortened, a file that is still valid FASTQ:
@@ -59,6 +68,6 @@ Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 in
 - **verify** — it is whole, and it is what the source and you declared
 - **watch** — it still holds, on disk and at the source
 
-Status: early development. `v0.2.0` closes slice 2: `check` compares the files with what ENA declares (`--source`) and checks nf-core samplesheets, and `identify` names a FASTA or a GTF by its content and by official checksums; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
+Status: early development. `v0.3.0` closes slice 3, the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
 
 License: MIT.

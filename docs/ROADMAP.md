@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 3 — Heavy door: fetch, store and resume.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`. Nothing outside Slice 3 should be built yet.
+> **Current slice: 4 — `adopt`, scrub, manifest and attestation.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`. Nothing outside Slice 4 should be built yet.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -95,7 +95,7 @@ Definition of done:
 
 ---
 
-## Slice 3 — Heavy door: fetch, store and resume (current)
+## Slice 3 — Heavy door: fetch, store and resume (closed, `v0.3.0`)
 
 The acquisition core, now with persistence.
 
@@ -134,11 +134,11 @@ Definition of done:
 
 ---
 
-## Slice 4 — `adopt`, scrub, manifest and attestation
+## Slice 4 — `adopt`, scrub, manifest and attestation (current)
 
 What unlocks the terabytes that arrive from outside.
 
-Scope: several connections per file (SPEC §12 "Multi-connection download"), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19).
+Scope: several connections per file (SPEC §12 "Multi-connection download"), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19); the clock check of M13 on opening the study (a current time earlier than the last recorded event is `blocking`, with the difference), since the amortised scrub orders files by `last_verified_at`.
 
 Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice; export a manifest, corrupt one byte, and the attestation points at the exact index; change the release of a reference and the diff of `colligo.lock` shows only that line; a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1.
 
@@ -166,6 +166,7 @@ Scope:
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest.
 - `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED.
 - First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: permissions, sync folder, global sentinel, instrumented dialer, canary.
+- The changed keys of M8: `tool_runs.config_hash` exists since Slice 3, but listing which keys changed needs the effective configuration stored, not only its hash; a changed key that affects integrity is `blocking`. It comes with the reference, whose release declared in the TOML is the first such key.
 
 Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test.
 
@@ -197,7 +198,7 @@ v1.0.0 — public interface frozen, strict semver
 
 It stays at v0 until the interface is stable and tested in real use. The light door can get its own v0 releases from Slice 1.
 
-**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
+**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
 
 Tag only from `main` with green CI, annotated, with the release notes taken from `CHANGELOG.md`.
 

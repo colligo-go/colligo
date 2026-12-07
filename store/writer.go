@@ -156,8 +156,6 @@ func (w *writer) apply(batch []event) (err error) {
 	return nil
 }
 
-// close stops accepting events, waits for the ones already sent, commits
-// them, and returns the error that stopped the writer, if any.
 func (w *writer) close() error {
 	w.mu.Lock()
 	already := w.closed
@@ -174,14 +172,6 @@ func (w *writer) close() error {
 	return w.failure()
 }
 
-// makeDurable makes the last commit survive a power loss without touching
-// the PRAGMAs of CONTRACT.md §2. In WAL with synchronous=NORMAL a commit
-// does not sync the WAL; a FULL checkpoint syncs it, copies every frame into
-// the database file and syncs that file, so it is done only when it reports
-// it was not blocked and moved every frame. In DELETE the commit point is
-// the unlink of the rollback journal, which SQLite makes durable only under
-// synchronous=EXTRA: syncing the directory of the database does what EXTRA
-// would do, for this commit alone.
 func (s *Store) makeDurable(ctx context.Context, conn *sql.Conn) error {
 	if s.mode == JournalDelete {
 		if err := s.syncDir(); err != nil {
