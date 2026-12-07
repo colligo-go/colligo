@@ -122,12 +122,14 @@ func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
 
 // SwappedError is a file done in the study whose source now declares, under
 // the same URL, values its bytes do not have (RELIABILITY.md M2). The file
-// is kept as it was downloaded and is still checked against the
-// declaration it was downloaded against; the study no longer matches the
-// source until the new file is fetched beside it.
+// is kept as it was downloaded, still checked against the declaration it
+// was downloaded against, and its row is superseded; Replacement is where
+// the file the source declares now goes, beside it, empty when no row was
+// recorded for it.
 type SwappedError struct {
-	Name    secret.Name
-	Changes []store.Change
+	Name        secret.Name
+	Replacement secret.Name
+	Changes     []store.Change
 }
 
 func (e *SwappedError) Error() string {
@@ -139,7 +141,11 @@ func (e *SwappedError) Error() string {
 		}
 		parts = append(parts, fmt.Sprintf("%s %s (it declared %s when the file was downloaded)", c.Field, c.Declared, recorded))
 	}
-	return fmt.Sprintf("%s: the source now declares %s for the same URL, which the file does not have; the source swapped the file, and the one downloaded is kept as it is, unchanged and still matching what was declared then", e.Name, strings.Join(parts, ", "))
+	msg := fmt.Sprintf("%s: the source now declares %s for the same URL, which the file does not have; the source swapped the file, and the one downloaded is kept as it is, unchanged and still matching what was declared then", e.Name, strings.Join(parts, ", "))
+	if e.Replacement.String() == "" {
+		return msg
+	}
+	return fmt.Sprintf("%s. It stays at %s, now superseded, and the file the source declares now goes to %s; every result that used the old file is stale and must run again", msg, e.Name, e.Replacement)
 }
 
 func (*SwappedError) Severity() model.Severity { return model.Blocking }
@@ -195,19 +201,8 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err != nil {
 		return res, err
 	}
-	files := declared.files
 	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
-	got, err := acquire.Download(ctx, net, decl, acquire.Options{
-		Dir:        dir,
-		Jobs:       opts.Jobs,
-		FS:         opts.FS,
-		Logger:     opts.Logger,
-		Progress:   opts.Progress,
-		Downloader: opts.Downloader,
-		Journal: func(sample string, declared model.Artifact, name secret.Name) downloader.Journal {
-			return run.Journal(store.FileIDFor(store.SampleIDFor(res.Experiment, sample), declared.URL, ""), name)
-		},
-	})
+	got, err := acquire.Download(ctx, net, decl, declared.options(opts, run))
 	res.Files, res.Report, res.Complete = got.Files, got.Report, got.Complete
 	if declared.set.Changed {
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
@@ -216,38 +211,73 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err != nil {
 		return res, err
 	}
-	for i := range res.Files {
+	swapped, err := declared.settle(ctx, run, &res, 0, fetched)
+	if err != nil || len(swapped) == 0 {
+		return res, err
+	}
+	return res, declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
+}
+
+func (d *declaration) options(opts Options, run *store.Run) acquire.Options {
+	return acquire.Options{
+		Dir:        d.dir,
+		Jobs:       opts.Jobs,
+		FS:         opts.FS,
+		Logger:     opts.Logger,
+		Progress:   opts.Progress,
+		Downloader: opts.Downloader,
+		Place: func(sample string, a model.Artifact) secret.Name {
+			if name, ok := d.places[placeKey(sample, a.Name)]; ok {
+				return name
+			}
+			return secret.NewName(fsaccess.Within(d.dir.Raw, a.Name.String()))
+		},
+		Journal: func(sample string, a model.Artifact, name secret.Name) downloader.Journal {
+			if f, ok := d.files[name.String()]; ok {
+				return run.Journal(f.ID(), name)
+			}
+			return run.Journal(store.IdentityFor(store.SampleIDFor(d.experiment, sample), a.URL), name)
+		},
+	}
+}
+
+func placeKey(sample string, name secret.Name) string { return sample + "\x00" + name.String() }
+
+func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, from int, fetched source.Fetched) ([]int, error) {
+	var swapped []int
+	for i := from; i < len(res.Files); i++ {
 		f := &res.Files[i]
 		if f.Facts == nil {
 			continue
 		}
-		file := files[f.Name.String()]
+		file := d.files[f.Name.String()]
 		if err := run.SaveFacts(ctx, *f.Facts); err != nil {
-			return res, err
+			return swapped, err
 		}
 		if f.Status != model.StatusDone || f.Err != nil {
 			continue
 		}
 		baseline, err := store.StatBaseline(f.Name)
 		if err != nil {
-			return res, &downloader.DiskError{Name: f.Name, Op: "stat", Err: err}
+			return swapped, &downloader.DiskError{Name: f.Name, Op: "stat", Err: err}
 		}
 		if err := run.MarkVerified(ctx, file.ID(), f.Facts.RootHex(), baseline); err != nil {
-			return res, err
+			return swapped, err
 		}
-		if re, ok := declared.done[f.Name.String()]; ok {
-			if err := recordSwap(ctx, run, res.Experiment, file, f, re); err != nil {
-				return res, err
+		if re, ok := d.done[f.Name.String()]; ok {
+			if err := recordSwap(ctx, run, d.experiment, file, f, re); err != nil {
+				return swapped, err
 			}
 			if f.Err != nil {
 				res.Complete = false
+				swapped = append(swapped, i)
 				continue
 			}
 		}
-		if id == "gencode" {
-			asset, err := recordAsset(ctx, run, res.Experiment, file, f, fetched)
+		if res.Source == "gencode" {
+			asset, err := recordAsset(ctx, run, d.experiment, file, f, fetched)
 			if err != nil {
-				return res, err
+				return swapped, err
 			}
 			res.Assets = append(res.Assets, asset)
 			if asset.Confidence != "confirmed" {
@@ -256,7 +286,85 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 			}
 		}
 	}
-	return res, nil
+	return swapped, nil
+}
+
+func (d *declaration) supersede(ctx context.Context, run *store.Run, net transport.Transport, opts Options, res *Result, swapped []int, fetched source.Fetched) error {
+	var samples []model.Sample
+	index := map[string]int{}
+	for _, i := range swapped {
+		old := &res.Files[i]
+		recorded := d.files[old.Name.String()]
+		sample, a, ok := d.declaredNow(old.Run, old.Declared.Name)
+		if !ok {
+			return fmt.Errorf("%s: the source no longer declares the file it swapped", old.Name)
+		}
+		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID, Supersedes: recorded.ID()}
+		sub := secret.NewName(fsaccess.Within(d.dir.Raw, string(f.ID())[:8]))
+		f.Name = secret.NewName(fsaccess.Within(sub.Raw, a.Name.String()))
+		if err := fsaccess.MkdirAll(sub.Raw); err != nil {
+			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
+		}
+		var why *SwappedError
+		errors.As(old.Err, &why)
+		if err := run.Supersede(ctx, f, swapReason(why, f.ID())); err != nil {
+			return err
+		}
+		why.Replacement = f.Name
+		old.Status = model.StatusSuperseded
+		d.files[f.Name.String()] = f
+		d.places[placeKey(old.Run, a.Name)] = f.Name
+		k, seen := index[sample.Accession]
+		if !seen {
+			k = len(samples)
+			index[sample.Accession] = k
+			sample.Artifacts = nil
+			samples = append(samples, sample)
+		}
+		samples[k].Artifacts = append(samples[k].Artifacts, a)
+	}
+	from := len(res.Files)
+	got, err := acquire.Download(ctx, net, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: samples}, d.options(opts, run))
+	res.Files = append(res.Files, got.Files...)
+	if err != nil {
+		return err
+	}
+	if _, err := d.settle(ctx, run, res, from, fetched); err != nil {
+		return err
+	}
+	var current []acquire.File
+	for _, f := range res.Files {
+		if f.Status != model.StatusSuperseded {
+			current = append(current, f)
+		}
+	}
+	res.Report = acquire.Judge(current, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: d.current, Issues: fetched.Issues}).Report
+	res.Complete = false
+	return nil
+}
+
+func (d *declaration) declaredNow(run string, name secret.Name) (model.Sample, model.Artifact, bool) {
+	for _, s := range d.current {
+		if s.Accession != run {
+			continue
+		}
+		for _, a := range s.Artifacts {
+			if a.Name.String() == name.String() {
+				return s, a, true
+			}
+		}
+	}
+	return model.Sample{}, model.Artifact{}, false
+}
+
+func swapReason(why *SwappedError, by store.FileID) string {
+	var parts []string
+	if why != nil {
+		for _, c := range why.Changes {
+			parts = append(parts, c.Field+" "+c.Declared)
+		}
+	}
+	return fmt.Sprintf("the source swapped the file under the same URL (it now declares %s); superseded by %s", strings.Join(parts, ", "), by)
 }
 
 func experimentDir(root secret.Name, sourceID, experiment string) (secret.Name, error) {
@@ -281,20 +389,25 @@ func experimentType(req Request) string {
 }
 
 type declaration struct {
-	files   map[string]store.File
-	done    map[string]store.Redeclaration
-	samples []model.Sample
-	set     store.SetChange
+	experiment string
+	accession  string
+	dir        secret.Name
+	files      map[string]store.File
+	places     map[string]secret.Name
+	done       map[string]store.Redeclaration
+	samples    []model.Sample
+	current    []model.Sample
+	set        store.SetChange
 }
 
-func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, dir secret.Name) (declaration, error) {
-	out := declaration{files: map[string]store.File{}, done: map[string]store.Redeclaration{}}
+func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, dir secret.Name) (*declaration, error) {
 	exp := fetched.Experiment
+	out := &declaration{experiment: exp.ID, accession: req.Accession, dir: dir, files: map[string]store.File{}, places: map[string]secret.Name{}, done: map[string]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)
 		for _, a := range s.Artifacts {
-			members = append(members, store.SetMember{ID: store.FileIDFor(sample, a.URL, ""), Label: secret.NewName(s.Accession + "/" + a.Name.String())})
+			members = append(members, store.SetMember{Identity: store.IdentityFor(sample, a.URL), Label: secret.NewName(s.Accession + "/" + a.Name.String())})
 		}
 	}
 	if err := run.SaveExperiment(ctx, store.Experiment{ID: exp.ID, Source: req.Source.ID(), Type: experimentType(req), ExpectedFileCount: len(members)}); err != nil {
@@ -310,6 +423,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		if err := run.SaveSample(ctx, sample); err != nil {
 			return out, err
 		}
+		out.current = append(out.current, s)
 		s.Artifacts = slices.Clone(s.Artifacts)
 		for i, a := range s.Artifacts {
 			base := a.Name.String()
@@ -322,7 +436,14 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 			if err != nil {
 				return out, err
 			}
-			out.files[name.String()] = f
+			name = re.Recorded.Name
+			if parent := secret.NewName(fsaccess.Resolve(name.Raw, ".")); parent.String() != dir.String() {
+				if err := fsaccess.MkdirAll(parent.Raw); err != nil {
+					return out, &downloader.DiskError{Name: parent, Op: "mkdir", Err: err}
+				}
+			}
+			out.files[name.String()] = re.Recorded
+			out.places[placeKey(s.Accession, a.Name)] = name
 			if re.Done && len(re.Changes) > 0 {
 				out.done[name.String()] = re
 				s.Artifacts[i].Size, s.Artifacts[i].MD5, s.Artifacts[i].SHA256 = re.Recorded.Size, re.Recorded.MD5, re.Recorded.SHA256

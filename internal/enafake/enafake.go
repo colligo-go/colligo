@@ -191,6 +191,34 @@ func (s *Server) Replace(accession, base string, data []byte) {
 	s.etag[filePath(accession, base)] = fmt.Sprintf(`"%x-swapped"`, len(data))
 }
 
+// Swap serves new bytes for a file under a new ETag and declares them in
+// the filereport, with the MD5, size and counts of the new bytes, as a
+// source that published another file under the same URL does.
+func (s *Server) Swap(accession, base string, data []byte) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.runs {
+		if r.accession != accession {
+			continue
+		}
+		var reads, bases int64
+		for i := range r.files {
+			if r.files[i].Base == base {
+				r.files[i].Data = data
+			}
+			n, b := count(s.t, r.files[i].Data)
+			if i == 0 {
+				reads = n
+			}
+			bases += b
+		}
+		r.readCount, r.baseCount = fmt.Sprint(reads), fmt.Sprint(bases)
+	}
+	s.content[filePath(accession, base)] = data
+	s.etag[filePath(accession, base)] = fmt.Sprintf(`"%x-swapped-%x"`, len(data), md5.Sum(data))
+}
+
 // Requests lists the path of every file request, in order.
 func (s *Server) Requests() []string {
 	s.mu.Lock()

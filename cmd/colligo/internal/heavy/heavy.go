@@ -523,9 +523,12 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			continue
 		}
-		done := 0
+		done, held := 0, 0
 		var problems []string
 		for _, f := range e.Files {
+			if f.Status != model.StatusSuperseded {
+				held++
+			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
 				continue
@@ -536,7 +539,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
-		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, len(e.Files)))
+		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, held))
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}

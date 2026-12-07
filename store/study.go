@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,13 @@ func SampleIDFor(experiment, accession string) SampleID {
 // file again finds the same row.
 func FileIDFor(sample SampleID, url secret.Endpoint, supersedes FileID) FileID {
 	return FileID(idOf(string(sample), url.String(), string(supersedes)))
+}
+
+// IdentityFor is the identity of a declared file, its sample and URL: the
+// id of the first row that holds it, which supersedes none. Every row of a
+// chain of superseding files has the same identity (RELIABILITY.md M6).
+func IdentityFor(sample SampleID, url secret.Endpoint) FileID {
+	return FileIDFor(sample, url, "")
 }
 
 // Source is a source of the study with its declared classification.
@@ -130,24 +138,28 @@ func (r *Run) SaveSample(ctx context.Context, s Sample) error {
 
 // File is a file the source declares for a sample. Name is its final path,
 // which must be inside the directory of the study: it is stored relative to
-// it, with the .part next to it.
+// it, with the .part next to it. Supersedes is the id of the row it
+// replaces, empty for the first file of its sample and URL.
 type File struct {
-	Sample SampleID
-	URL    secret.Endpoint
-	Name   secret.Name
-	Format string
-	Size   int64
-	MD5    string
-	SHA256 string
-	PairID string
+	Sample     SampleID
+	URL        secret.Endpoint
+	Name       secret.Name
+	Format     string
+	Size       int64
+	MD5        string
+	SHA256     string
+	PairID     string
+	Supersedes FileID
 }
 
-func (f File) ID() FileID { return FileIDFor(f.Sample, f.URL, "") }
+func (f File) ID() FileID { return FileIDFor(f.Sample, f.URL, f.Supersedes) }
 
 // Redeclaration is how the declaration of a file already recorded under
 // the same URL differs from what its source declares now (RELIABILITY.md
-// M2). Changes is empty when nothing differs. Recorded is the declaration
-// as it was recorded before this fetch: its Size, MD5 and SHA256.
+// M2). Changes is empty when nothing differs. Recorded is the file as it
+// was recorded before this fetch: the row that stands for its sample and
+// URL now, the last of its chain of superseding rows, with its path, the id
+// it supersedes and its declared Size, MD5 and SHA256.
 type Redeclaration struct {
 	Done     bool
 	Changes  []Change
@@ -164,13 +176,15 @@ type Change struct {
 
 // SaveFile records a declared file the first time it is seen, with a first
 // event that takes it from nothing to pending. A file already recorded keeps
-// its row and its journal; what it returns says whether the source now
-// declares another size, MD5 or SHA-256 for it. A file that is not done
-// takes the new declaration, which is what its download will be judged
-// against, and each change is an advisory discrepancy. A done file is never
-// written: its declaration stays the one its bytes were downloaded against,
-// and only a declared value that is new or different counts as a change,
-// for the caller to compare with the bytes.
+// its row and its journal: the row that stands for its sample and URL is
+// the one no other row superseded, whatever f names, and Recorded says
+// where it is. What it returns says whether the source now declares
+// another size, MD5 or SHA-256 for it. A file that is not done takes the
+// new declaration, which is what its download will be judged against, and
+// each change is an advisory discrepancy. A done file is never written: its
+// declaration stays the one its bytes were downloaded against, and only a
+// declared value that is new or different counts as a change, for the
+// caller to compare with the bytes.
 func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
 	if err != nil {
@@ -178,21 +192,22 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	}
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
-		out = Redeclaration{}
-		id := string(f.ID())
-		var status string
-		var size sql.NullInt64
-		var md5, sha256 sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT status, size_expected, md5_expected, sha256_expected FROM files WHERE id = ?`, id).Scan(&status, &size, &md5, &sha256)
+		out = Redeclaration{Recorded: f}
+		head, found, err := currentRow(ctx, tx, r.s.name.Raw, f.Sample, f.URL)
 		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return insertFile(ctx, tx, run, f, rel, r.s.timestamp())
 		case err != nil:
 			return err
+		case !found:
+			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source")
 		}
 		recorded := f
-		recorded.Size, recorded.MD5, recorded.SHA256 = size.Int64, md5.String, sha256.String
-		out.Done = status == string(model.StatusDone)
+		recorded.Name = head.name
+		recorded.Supersedes = head.supersedes
+		recorded.Size, recorded.MD5, recorded.SHA256 = head.size.Int64, head.md5.String, head.sha256.String
+		if recorded.ID() != head.id {
+			return fmt.Errorf("file %s: its id is not the one its sample, URL and supersedes give (%s)", head.id, recorded.ID())
+		}
+		out.Done = head.status == string(model.StatusDone)
 		out.Recorded = recorded
 		out.Changes = declarationChanges(recorded, f, out.Done)
 		if len(out.Changes) == 0 || out.Done {
@@ -200,13 +215,13 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 		}
 		at := r.s.timestamp()
 		if _, err := tx.ExecContext(ctx, `UPDATE files SET size_expected = ?, md5_expected = ?, sha256_expected = ?, updated_at = ? WHERE id = ?`,
-			declaredSize(f.Size), nullable(f.MD5), nullable(f.SHA256), at, id); err != nil {
+			declaredSize(f.Size), nullable(f.MD5), nullable(f.SHA256), at, string(head.id)); err != nil {
 			return err
 		}
 		for _, c := range out.Changes {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
 				VALUES (?, (SELECT experiment_id FROM samples WHERE id = ?), ?, ?, ?, ?, 'advisory', ?)`,
-				run, string(f.Sample), id, "redeclared_"+c.Field, nullable(c.Declared), nullable(c.Recorded), at); err != nil {
+				run, string(f.Sample), string(head.id), "redeclared_"+c.Field, nullable(c.Declared), nullable(c.Recorded), at); err != nil {
 				return err
 			}
 		}
@@ -215,20 +230,110 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	return out, err
 }
 
-func insertFile(ctx context.Context, tx *sql.Tx, run int64, f File, rel, at string) error {
+type row struct {
+	id          FileID
+	status      string
+	name        secret.Name
+	supersedes  FileID
+	size        sql.NullInt64
+	md5, sha256 sql.NullString
+}
+
+func currentRow(ctx context.Context, tx *sql.Tx, root func(fsaccess.FSAccess) string, sample SampleID, url secret.Endpoint) (row, bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected
+		FROM files WHERE sample_id = ? AND url = ? AND status != 'superseded'`, string(sample), url.String())
+	if err != nil {
+		return row{}, false, err
+	}
+	defer rows.Close()
+	var found []row
+	for rows.Next() {
+		var h row
+		var rel string
+		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256); err != nil {
+			return row{}, false, err
+		}
+		h.name = secret.NewName(fsaccess.Resolve(root, filepath.FromSlash(rel)))
+		found = append(found, h)
+	}
+	if err := rows.Err(); err != nil {
+		return row{}, false, err
+	}
+	switch len(found) {
+	case 0:
+		return row{}, false, nil
+	case 1:
+		return found[0], true, nil
+	}
+	return row{}, false, fmt.Errorf("%d rows that no row superseded stand for the same sample and URL (%s, %s)", len(found), found[0].id, found[1].id)
+}
+
+// Supersede records that the source swapped a done file under the same URL
+// (RELIABILITY.md M2, SPEC §4 done → superseded), in one transaction
+// committed at once: the row f.Supersedes goes from done to superseded with
+// the reason, keeping its root, its path and its bytes, and f is recorded
+// as a new file, pending, with the declaration of the source now and a
+// path of its own. A row that is not done is refused before anything is
+// written, and the run goes on; the same check runs again inside the
+// transaction, where a failure means another writer changed the row and
+// stops the run, as does a new file at the path of a row already recorded.
+func (r *Run) Supersede(ctx context.Context, f File, reason string) error {
+	if f.Supersedes == "" {
+		return fmt.Errorf("file %s supersedes no file", f.Name)
+	}
+	if !model.CanTransition(model.StatusDone, model.StatusSuperseded) {
+		return fmt.Errorf("the state machine has no transition from done to superseded")
+	}
+	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+	if err != nil {
+		return fmt.Errorf("file %s: %w", f.Name, err)
+	}
+	var status string
+	err = r.s.db.QueryRowContext(ctx, `SELECT status FROM files WHERE id = ? AND sample_id = ? AND url = ?`, string(f.Supersedes), string(f.Sample), f.URL.String()).Scan(&status)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("file %s is not a file of the same sample and URL, so it cannot be superseded", f.Supersedes)
+	case err != nil:
+		return err
+	case status != string(model.StatusDone):
+		return fmt.Errorf("file %s is %s, not done, so it cannot be superseded", f.Supersedes, status)
+	}
+	return r.write(ctx, durable, func(ctx context.Context, tx *sql.Tx, run int64) error {
+		at := r.s.timestamp()
+		res, err := tx.ExecContext(ctx, `UPDATE files SET status = 'superseded', updated_at = ? WHERE id = ? AND status = 'done' AND sample_id = ? AND url = ?`,
+			at, string(f.Supersedes), string(f.Sample), f.URL.String())
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return fmt.Errorf("file %s is not a done file of the same sample and URL, so it cannot be superseded (%d rows, %v)", f.Supersedes, n, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, 'done', 'superseded', ?, ?)`,
+			run, string(f.Supersedes), reason, at); err != nil {
+			return err
+		}
+		return insertFile(ctx, tx, run, f, rel, at, "declared by the source in place of "+string(f.Supersedes))
+	})
+}
+
+func insertFile(ctx context.Context, tx *sql.Tx, run int64, f File, rel, at, reason string) error {
 	id := string(f.ID())
 	query := 0
 	if f.URL.HasQuery() {
 		query = 1
 	}
+	var supersedes sql.NullString
+	if f.Supersedes != "" {
+		supersedes = sql.NullString{String: string(f.Supersedes), Valid: true}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, sample_id, origin, url, url_query_stripped, path, path_part, format, format_confidence,
-		size_expected, md5_expected, sha256_expected, pair_id, status, created_at, updated_at)
-		VALUES (?, ?, 'fetched', ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, 'pending', ?, ?)`,
+		size_expected, md5_expected, sha256_expected, pair_id, supersedes, status, created_at, updated_at)
+		VALUES (?, ?, 'fetched', ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 		id, string(f.Sample), f.URL.String(), query, rel, rel+".part", nullable(f.Format), declaredSize(f.Size),
-		nullable(f.MD5), nullable(f.SHA256), nullable(f.PairID), at, at); err != nil {
+		nullable(f.MD5), nullable(f.SHA256), nullable(f.PairID), supersedes, at, at); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, NULL, 'pending', 'declared by the source', ?)`, run, id, at)
+	_, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, NULL, 'pending', ?, ?)`, run, id, reason, at)
 	return err
 }
 

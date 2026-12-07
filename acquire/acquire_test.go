@@ -280,7 +280,7 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 		{Accession: "SRR1", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
 		{Accession: "SRR2", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
 	}}
-	plan := planFiles(decl, secret.NewName("/study"))
+	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
 	var refused *NameError
 	for _, p := range plan {
 		if !errors.As(p.file.Err, &refused) || refused.Severity() != model.Blocking || !strings.Contains(refused.Error(), "more than once") {
@@ -356,7 +356,7 @@ func TestNeedIsWhatNoFinalNameAndNoPartHoldsYet(t *testing.T) {
 	}}}}
 	mem.Put(fsaccess.Path(secret.NewName("/study/a.fastq.gz.part").Raw), make([]byte, 300))
 	mem.Put(fsaccess.Path(secret.NewName("/study/b.fastq.gz").Raw), make([]byte, 500))
-	need, err := stillToWrite(mem, planFiles(decl, secret.NewName("/study")))
+	need, err := stillToWrite(mem, planFiles(decl, Options{Dir: secret.NewName("/study")}))
 	if err != nil || need != 700+200 {
 		t.Fatalf("need %d, %v", need, err)
 	}
@@ -366,7 +366,7 @@ func TestPlanRefusesAnUnsafeNameFromTheSource(t *testing.T) {
 	decl := verifier.Declaration{Samples: []model.Sample{{Accession: "SRR1", Artifacts: []model.Artifact{
 		{Name: secret.NewName("../escape.fastq.gz")}, {Name: secret.NewName("ok.fastq.gz")},
 	}}}}
-	plan := planFiles(decl, secret.NewName("/study"))
+	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
 	var refused *NameError
 	if !errors.As(plan[0].file.Err, &refused) || plan[1].file.Err != nil {
 		t.Fatalf("errors %v / %v", plan[0].file.Err, plan[1].file.Err)

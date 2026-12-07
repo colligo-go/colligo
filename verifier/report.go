@@ -29,6 +29,9 @@ const (
 
 const SchemaVersion = 2
 
+// FileReport is the outcome of one file. PairAs, when set, is the name the
+// file pairs under in place of Name: a file kept in a directory of its own
+// pairs as if it were beside its mates.
 type FileReport struct {
 	Name       secret.Name       `json:"path"`
 	Status     string            `json:"status"`
@@ -42,8 +45,16 @@ type FileReport struct {
 	SHA256     string            `json:"sha256,omitempty"`
 	Assertions []model.Assertion `json:"assertions"`
 	Result     facts.Result      `json:"-"`
+	PairAs     secret.Name       `json:"-"`
 
 	passStatus string
+}
+
+func (r *FileReport) pairName() secret.Name {
+	if r.PairAs.String() != "" {
+		return r.PairAs
+	}
+	return r.Name
 }
 
 // String keeps fmt on the redacting path: a pointer printed under an

@@ -9,8 +9,8 @@ import (
 // Interruption is the last fetch or verify of the study when it never wrote
 // its end (the process was killed) or ended interrupted (exit 4), with files
 // still outside done, or, for a verify, done files it did not verify:
-// RELIABILITY.md M7. Experiments are the ones whose files are not all
-// done, for the command that resumes them.
+// RELIABILITY.md M7; a superseded file counts nowhere. Experiments are the
+// ones whose files are not all done, for the command that resumes them.
 type Interruption struct {
 	RunID       int64
 	Step        string
@@ -52,7 +52,7 @@ func (s *Store) findInterruption(ctx context.Context) error {
 		return nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id JOIN experiments e ON e.id = s.experiment_id
-		WHERE f.status <> 'done' GROUP BY e.source, e.id ORDER BY e.id`)
+		WHERE f.status NOT IN ('done', 'superseded') GROUP BY e.source, e.id ORDER BY e.id`)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
