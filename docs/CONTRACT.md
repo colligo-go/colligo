@@ -4,7 +4,9 @@ Shared normative document. An identical copy lives in `Colligo/docs/CONTRACT.md`
 
 This document defines everything the two tools write or read in common in the same database. Outside it, each one owns its own tables and neither writes to the other's tables.
 
-Contract version: **1**.
+Contract version: **2**.
+
+Version 2 lists in §3 every column of `files` that Scribo reads (the sample, the status and the verification baseline, besides the root and the path) and says in §6 how a file root maps to the status of the rows that hold it. No table changed, so a database written under version 1 needs no migration; a tool of version 1 that does not read `files.status` misses the invalidations of §6.
 
 ---
 
@@ -64,7 +66,12 @@ Colligo's `samples` table is the source of sample identity. Scribo reads: `id`, 
 
 ### `files` and `facts` — owner: Colligo
 
-Scribo reads `files.blake3_root`, `files.path` and the facts of `facts` indexed by root. This is how a result is linked to a verified input and how the input × result invariants (§5) obtain, for example, the input's read count.
+Scribo reads, from `files`, `blake3_root`, `path`, `sample_id`, `status` and the verification baseline (`verified_size`, `verified_mtime`, `verified_inode`), and the facts of `facts` indexed by root. This is how a result is linked to a verified input and how the input × result invariants (§5) obtain, for example, the input's read count.
+
+- `path` is relative to the directory that holds the database, with `/` as the separator.
+- `status` is one of the statuses of Colligo's file state machine. `done` is the only status whose root stands for the bytes at `path`; `stale`, `invalid` and `superseded` invalidate the root (§6).
+- The baseline is the `stat` taken with the last read of the file that passed every check, written together with `last_verified_at` and never by a `stat` alone: the size in bytes, the modification time in UTC to the nanosecond (`2006-01-02T15:04:05.000000000Z`, a `stat` and not an event, so not the millisecond timestamps of `tool_runs`), and the inode, 0 where the system has none. The three are NULL for a file no read has verified.
+- A row's `blake3_root` stands for the file at its `path` only while its `status` is `done` and the `stat` of the file equals its baseline. Otherwise the root is computed from the bytes, in a single read, and the input is not under custody.
 
 ### `result_inputs` — owner: Scribo
 
@@ -140,6 +147,8 @@ Scribo evaluates rules that link a result value to the facts of the inputs. Mini
 Nodes: file roots, result records and accessions. Edges: `result_inputs` (result → input) and Colligo's file → sample → accession relation.
 
 A result is **stale** if any node reachable from it is invalidated: a `stale`, `invalid` or `superseded` file; an accession suppressed at the source; an `identity_mismatch` signal; or a result it depends on that is already stale. Staleness is reachability in the graph, computed on demand, never stored as a column.
+
+A file root is invalidated when **any** row of `files` with that root has status `stale`, `invalid` or `superseded`, even if another row with the same root is `done`: when one copy of the bytes is in doubt, the results that used that root are stale until it is cleared. A root that no row of `files` holds is never invalidated by a file status. When Colligo replaces a file the source changed, the old row becomes `superseded` and keeps its root, and the new row is another file with another root and another `path`, so the results that used the old bytes become stale and the ones that use the new bytes do not.
 
 ---
 

@@ -8,7 +8,7 @@ import (
 
 // ContractVersion is the version of CONTRACT.md this store writes in
 // tool_runs.contract_version.
-const ContractVersion = 1
+const ContractVersion = 2
 
 // ToolRunsDDL is the tool_runs block of CONTRACT.md §3, byte for byte; a
 // test reads the document and compares.
