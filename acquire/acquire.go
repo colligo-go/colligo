@@ -56,17 +56,21 @@ type Options struct {
 	Progress   func(done, total int64)
 	Downloader []downloader.Option
 	Journal    func(run string, declared model.Artifact, name secret.Name) downloader.Journal
+	Place      func(run string, declared model.Artifact) secret.Name
 }
 
 // File is where one declared file stands after the run. Err is what ended
 // it in this run, nil when it is done and read again without a problem or
 // invalid with its assertions in Assertions. Facts are those of the single
 // read of a done file, or of the bytes an invalid file kept, so that the
-// report says why it failed.
+// report says why it failed. PairAs is the name it pairs under with its
+// mates, Dir/<the name the source gives it>: Name, unless Place put the
+// file elsewhere.
 type File struct {
 	Run        string
 	Declared   model.Artifact
 	Name       secret.Name
+	PairAs     secret.Name
 	Status     model.Status
 	Err        error
 	Facts      *facts.Result
@@ -84,10 +88,13 @@ type Excluded struct {
 // comparison with the source found nothing blocking: only then are the
 // samplesheet and the lock written, unless the run was permissive. Written
 // names what was written, Removed the outputs of an earlier run that no
-// longer hold and were taken away.
+// longer hold and were taken away. Empty lists the runs the source declares
+// without any file to download: each is blocking, so a run that holds one
+// is never complete (RELIABILITY.md M6).
 type Result struct {
 	Accession string
 	Files     []File
+	Empty     []string
 	Report    verifier.Report
 	Complete  bool
 	Entries   []samplesheet.Entry
@@ -154,7 +161,7 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 	if logger == nil {
 		logger = silent{}
 	}
-	plan := planFiles(decl, opts.Dir)
+	plan := planFiles(decl, opts)
 	need, err := stillToWrite(opts.FS, plan)
 	if err != nil {
 		return Result{}, err
@@ -193,16 +200,24 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 	}
 	_ = g.Wait()
 
-	out := Result{Accession: decl.Accession}
+	var files []File
 	for _, p := range plan {
-		out.Files = append(out.Files, p.file)
+		files = append(files, p.file)
 	}
 	if err := ctx.Err(); err != nil {
-		return out, err
+		return Result{Accession: decl.Accession, Files: files}, err
 	}
+	return Judge(files, decl), nil
+}
+
+// Judge compares files with what decl declares, from the facts of their
+// single read, and says whether the run is complete: every file done and
+// nothing blocking against the source. It reads nothing.
+func Judge(files []File, decl verifier.Declaration) Result {
+	out := Result{Accession: decl.Accession, Files: files, Empty: emptyRuns(decl)}
 	out.Report = report(out.Files, decl)
 	out.Complete = complete(out)
-	return out, nil
+	return out
 }
 
 func journalFor(opts Options, f File) downloader.Journal {
@@ -212,7 +227,7 @@ func journalFor(opts Options, f File) downloader.Journal {
 	return downloader.NewStateFile(opts.FS, downloader.StateFileFor(f.Name))
 }
 
-func planFiles(decl verifier.Declaration, dir secret.Name) []planned {
+func planFiles(decl verifier.Declaration, opts Options) []planned {
 	count := map[string]int{}
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
@@ -223,8 +238,12 @@ func planFiles(decl verifier.Declaration, dir secret.Name) []planned {
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
 			base := a.Name.String()
-			name := secret.NewName(fsaccess.Within(dir.Raw, base))
-			f := File{Run: s.Accession, Declared: a, Name: name, Status: model.StatusPending}
+			beside := secret.NewName(fsaccess.Within(opts.Dir.Raw, base))
+			name := beside
+			if opts.Place != nil {
+				name = opts.Place(s.Accession, a)
+			}
+			f := File{Run: s.Accession, Declared: a, Name: name, PairAs: beside, Status: model.StatusPending}
 			if reason := unsafeName(base); reason != "" {
 				f.Err = &NameError{Run: s.Accession, Name: a.Name, Reason: reason}
 			} else if count[base] > 1 {
@@ -313,14 +332,28 @@ func report(files []File, decl verifier.Declaration) verifier.Report {
 	var computed []verifier.Computed
 	for _, f := range files {
 		if f.Facts != nil {
-			computed = append(computed, verifier.Computed{Name: f.Name, Result: *f.Facts})
+			computed = append(computed, verifier.Computed{Name: f.Name, Result: *f.Facts, PairAs: f.PairAs})
 		}
 	}
 	return verifier.CheckComputedAgainstSource(computed, decl, verifier.Options{})
 }
 
+// NoFileListed is what get and fetch say of a run the source declares
+// without any file to download.
+const NoFileListed = "the source lists no FASTQ file to download"
+
+func emptyRuns(decl verifier.Declaration) []string {
+	var out []string
+	for _, s := range decl.Samples {
+		if len(s.Artifacts) == 0 {
+			out = append(out, s.Accession)
+		}
+	}
+	return out
+}
+
 func complete(r Result) bool {
-	if len(r.Files) == 0 {
+	if len(r.Files) == 0 || len(r.Empty) > 0 {
 		return false
 	}
 	for _, f := range r.Files {
@@ -360,6 +393,9 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 	for _, s := range decl.Samples {
 		files := byRun[s.Accession]
 		if len(files) == 0 {
+			if len(s.Artifacts) == 0 {
+				excluded = append(excluded, Excluded{Run: s.Accession, Reason: NoFileListed})
+			}
 			continue
 		}
 		reason := notDone(files, reports)
@@ -569,11 +605,11 @@ func (f File) Severity() model.Severity {
 
 // ExitCode follows RELIABILITY.md §1 over the files and the comparison with
 // the source: 2 for anything fatal, 3 for anything blocking or for a
-// source that declares no file, 0 otherwise.
+// source that declares no file for a run, 0 otherwise.
 // permissive turns 3 into 0 and never touches 2.
 func (r Result) ExitCode(permissive bool) int {
 	code := r.Report.ExitCode(permissive)
-	if len(r.Files) == 0 && !permissive && code == verifier.ExitOK {
+	if (len(r.Files) == 0 || len(r.Empty) > 0) && !permissive && code == verifier.ExitOK {
 		code = verifier.ExitIncomplete
 	}
 	for _, f := range r.Files {

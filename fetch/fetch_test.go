@@ -321,50 +321,6 @@ func TestAFileRedeclaredBeforeItIsDoneIsJudgedAndRecordedByTheNewDeclaration(t *
 	}
 }
 
-func TestADoneFileTheSourceSwappedIsBlockingAndKeptAsItWas(t *testing.T) {
-	s := newStudy(t)
-	old := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))
-	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: single, Data: old})
-	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
-		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
-	}
-	fresh := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'T'))
-	s.reupload(single, fresh)
-	res, err := s.run(s.enaRequest("PRJEB0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitOK {
-		t.Fatalf("complete %v code %d, permissive %d: a swap at the source is blocking, not fatal", res.Complete, res.ExitCode(false), res.ExitCode(true))
-	}
-	var swapped *SwappedError
-	if len(res.Files) != 1 || !errors.As(res.Files[0].Err, &swapped) || res.Files[0].Status != model.StatusDone {
-		t.Fatalf("files %+v: the file stays done and reports the swap", res.Files)
-	}
-	if msg := swapped.Error(); !strings.Contains(msg, "swapped") || !strings.Contains(msg, md5Of(fresh)) || !strings.Contains(msg, md5Of(old)) {
-		t.Fatalf("message %q names neither the swap nor both checksums", msg)
-	}
-	if requests := s.ena.Requests(); len(requests) != 0 {
-		t.Fatalf("the swapped file was requested: %v", requests)
-	}
-	disk, err := os.ReadFile(filepath.Join(s.root, "ena", "PRJEB0001", single))
-	if err != nil || md5Of(disk) != md5Of(old) {
-		t.Fatalf("the file on disk changed (%v)", err)
-	}
-	var md5Expected, status string
-	if err := s.query(`SELECT md5_expected, status FROM files`).Scan(&md5Expected, &status); err != nil || md5Expected != md5Of(old) || status != "done" {
-		t.Fatalf("row md5 %s status %s (%v): a done file is never written", md5Expected, status, err)
-	}
-	var want []string
-	if len(fresh) != len(old) {
-		want = append(want, fmt.Sprintf("swapped_size %d %d blocking", len(fresh), len(old)))
-	}
-	want = append(want, fmt.Sprintf("swapped_md5 %s %s blocking", md5Of(fresh), md5Of(old)))
-	if got := discrepancies(t, s); strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("discrepancies %q, want %q", got, want)
-	}
-}
-
 func TestADoneFileChangedOnDiskIsStillARecheckErrorWhenTheSourceSwappedItToo(t *testing.T) {
 	s := newStudy(t)
 	old := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))

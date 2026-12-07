@@ -106,3 +106,30 @@ func (r *Run) SaveDiscrepancy(ctx context.Context, d Discrepancy) error {
 		return err
 	})
 }
+
+// SaveRunsWithoutFiles keeps one open blocking run_without_files
+// discrepancy, with the run in declared, for each run of experiment the
+// source now declares without any file to download, and resolves the open
+// one of each run it now lists a file for (RELIABILITY.md M6). A run the
+// source no longer declares keeps its row open.
+func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty, listed []string) error {
+	if len(empty) == 0 && len(listed) == 0 {
+		return nil
+	}
+	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
+		for _, accession := range empty {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
+				SELECT ?, ?, NULL, 'run_without_files', ?, ?, 'blocking', ?
+				WHERE NOT EXISTS (SELECT 1 FROM discrepancies WHERE resolved = 0 AND field = 'run_without_files' AND experiment_id = ? AND declared = ?)`,
+				run, experiment, accession, accession+": the source lists no file to download", r.s.timestamp(), experiment, accession); err != nil {
+				return err
+			}
+		}
+		for _, accession := range listed {
+			if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND field = 'run_without_files' AND experiment_id = ? AND declared = ?`, experiment, accession); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -143,3 +143,17 @@ func TestAKilledVerifyIsReportedWithTheDoneFilesItDidNotRead(t *testing.T) {
 		t.Fatalf("a verify that ended still reports %+v", in)
 	}
 }
+
+func TestAnInterruptionCountsStaleFilesApartAndSupersededOnesNowhere(t *testing.T) {
+	name := freshName(t)
+	s := reopen(t, name)
+	seedFiles(t, s, map[string]string{"a1": "done", "a2": "superseded", "a3": "stale", "b1": "downloading"})
+	if _, err := s.BeginRun(context.Background(), RunMeta{Step: "fetch", ArgvShape: "fetch <arg>"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	in := reopen(t, name).Interrupted()
+	if in == nil || in.NotDone != 1 || in.Stale != 1 || len(in.Experiments) != 1 || in.Experiments[0].ID != "PRJ2" {
+		t.Fatalf("got %+v: one file a fetch moves, one stale, and the superseded one nowhere", in)
+	}
+}

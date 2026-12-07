@@ -164,3 +164,17 @@ func TestAnInterruptedVerifyIsReportedWithTheCommandThatResumesIt(t *testing.T) 
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestAnInterruptedVerifyTellsWhatToDoWithStaleFilesAndFilesNotDone(t *testing.T) {
+	in := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotVerified: 2, Stale: 1, NotDone: 1, Experiments: []store.ExperimentRef{{Source: "ena", ID: "PRJEB1"}}}
+	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	for _, want := range []string{"1 file is not done (ena:PRJEB1), which colligo fetch downloads", "1 file is stale", "no command repairs it", "removing it lets colligo fetch download it again", "to resume: colligo verify --config colligo.toml"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("no %q in %s", want, got)
+		}
+	}
+	only := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", Stale: 2}
+	if got := interruption(only, &fetchSettings{}); strings.Contains(got, "to resume") || !strings.Contains(got, "2 files are stale") {
+		t.Fatalf("%s: verify resumes nothing when only stale files are left", got)
+	}
+}

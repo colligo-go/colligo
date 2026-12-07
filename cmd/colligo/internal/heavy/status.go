@@ -147,6 +147,7 @@ type experimentStatusDoc struct {
 	Verified   int               `json:"verified"`
 	Complete   bool              `json:"complete"`
 	Samples    []sampleStatusDoc `json:"samples"`
+	Empty      []string          `json:"samples_without_files"`
 }
 
 type custodyDoc struct {
@@ -157,6 +158,13 @@ type custodyDoc struct {
 	Custody        custody.Custody `json:"custody"`
 	Reason         string          `json:"reason,omitempty"`
 	LastVerifiedAt *string         `json:"last_verified_at"`
+}
+
+type supersededDoc struct {
+	Path       secret.Name  `json:"path"`
+	Experiment string       `json:"experiment"`
+	Sample     string       `json:"sample"`
+	By         *secret.Name `json:"superseded_by"`
 }
 
 type discrepancyDoc struct {
@@ -175,6 +183,7 @@ type interruptionDoc struct {
 	Cancelled   bool   `json:"cancelled"`
 	NotDone     int    `json:"not_done"`
 	NotVerified int    `json:"not_verified"`
+	Stale       int    `json:"stale"`
 }
 
 type statusDoc struct {
@@ -185,6 +194,7 @@ type statusDoc struct {
 	Experiments   []experimentStatusDoc   `json:"experiments"`
 	Custody       map[custody.Custody]int `json:"custody"`
 	Files         []custodyDoc            `json:"files"`
+	Superseded    []supersededDoc         `json:"superseded"`
 	Open          map[model.Severity]int  `json:"open_discrepancies"`
 	Discrepancies []discrepancyDoc        `json:"discrepancies"`
 	Interrupted   *interruptionDoc        `json:"interrupted"`
@@ -197,7 +207,7 @@ func experimentToken(source, id string) string {
 
 func statusDocument(r custody.Report, code int) statusDoc {
 	doc := statusDoc{SchemaVersion: 1, At: r.At.UTC().Format(time.RFC3339), Window: custody.Days(r.Window), Complete: r.Complete(),
-		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
+		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Superseded: []supersededDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
@@ -208,8 +218,17 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		}
 		doc.Files = append(doc.Files, d)
 	}
+	for _, f := range r.Superseded {
+		paths[f.ID] = f.Path
+		d := supersededDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample}
+		if f.By.String() != "" {
+			by := f.By
+			d.By = &by
+		}
+		doc.Superseded = append(doc.Superseded, d)
+	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -227,7 +246,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Discrepancies = append(doc.Discrepancies, d)
 	}
 	if in := r.Interrupted; in != nil {
-		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, NotDone: in.NotDone, NotVerified: in.NotVerified}
+		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, NotDone: in.NotDone, NotVerified: in.NotVerified, Stale: in.Stale}
 	}
 	return doc
 }
@@ -251,7 +270,11 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		if e.ExpectedFileCount >= 0 {
 			expected = fmt.Sprintf("%d declared by the source", e.ExpectedFileCount)
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified))
+		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified)
+		if len(e.Empty) > 0 {
+			line += fmt.Sprintf("; %d %s without any file the source lists to download: %s", len(e.Empty), plural(len(e.Empty), "sample", "samples"), strings.Join(e.Empty, ", "))
+		}
+		lines = append(lines, line)
 		for _, sm := range e.Samples {
 			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
 		}
@@ -272,10 +295,20 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			}
 		}
 	}
+	for _, f := range r.Superseded {
+		by := "no file yet"
+		if f.By.String() != "" {
+			by = f.By.String()
+		}
+		lines = append(lines, fmt.Sprintf("  ~ %s  superseded by %s: the source swapped it under the same URL; it stays where it is, outside custody, and every result that used it is stale", f.Path, by))
+	}
 	open := r.OpenBySeverity()
 	lines = append(lines, fmt.Sprintf("open discrepancies: %d fatal, %d blocking, %d advisory", open[model.Fatal], open[model.Blocking], open[model.Advisory]))
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
+		paths[f.ID] = f.Path
+	}
+	for _, f := range r.Superseded {
 		paths[f.ID] = f.Path
 	}
 	sources := map[string]string{}
@@ -307,9 +340,18 @@ func statusVerdict(r custody.Report, code int) string {
 	case code == verifier.ExitFatal:
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
 	case !r.Complete():
-		return "INCOMPLETE  not every declared file is downloaded (--require-complete is Slice 5)  " + exit
+		return "INCOMPLETE  " + incompleteWhy(r) + " (--require-complete is Slice 5)  " + exit
 	case counts[custody.CustodyVerified] == len(r.Files):
 		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window  " + exit
 	}
 	return fmt.Sprintf("COMPLETE  %d of %d files verified within the window; colligo verify reads the others  %s", counts[custody.CustodyVerified], len(r.Files), exit)
+}
+
+func incompleteWhy(r custody.Report) string {
+	for _, e := range r.Experiments {
+		if !e.Complete && len(e.Empty) == 0 {
+			return "not every declared file is downloaded"
+		}
+	}
+	return "a sample has no file the source lists to download"
 }

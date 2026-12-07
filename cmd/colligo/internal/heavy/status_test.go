@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -173,5 +175,93 @@ func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testin
 	}
 	if code != verifier.ExitOK {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestASwapIsSupersededInFetchAndListedApartByStatus(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'G'))})
+	c.fetched()
+	c.ena.Swap("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'T')))
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
+	for _, want := range []string{"(PRJEB0001): 3 of 3 files done", "superseded: ", "the source swapped the file", "must run again"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d: the run that finds a swap is blocking", code)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "~ ena/PRJEB0001/SRR0000002.fastq.gz  superseded by ena/PRJEB0001/") || !strings.Contains(stdout, "custody: 3 verified") || !strings.Contains(stdout, "COMPLETE AND VERIFIED") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	var doc struct {
+		Superseded []struct {
+			Path string  `json:"path"`
+			By   *string `json:"superseded_by"`
+		} `json:"superseded"`
+		Files []struct{} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Superseded) != 1 || doc.Superseded[0].Path != "ena/PRJEB0001/SRR0000002.fastq.gz" || doc.Superseded[0].By == nil || !strings.HasSuffix(*doc.Superseded[0].By, "/SRR0000002.fastq.gz") || len(doc.Files) != 3 {
+		t.Fatalf("json %+v", doc)
+	}
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("the fetch after the swap: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestTheJSONOfAnInterruptionCountsStaleFilesApart(t *testing.T) {
+	r := custody.Report{Interrupted: &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotDone: 1, NotVerified: 2, Stale: 3}}
+	out, err := json.Marshal(statusDocument(r, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"not_done":1,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
+		t.Fatalf("%s: want %s", out, want)
+	}
+}
+
+func TestAStudyWithASampleWithoutFilesIsIncompleteInStatusAndSaysWhy(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	c.fetch("--config", c.conf, "ena:PRJEB0001")
+	code, stdout, _ := c.status("--config", c.conf)
+	for _, want := range []string{
+		"ena:PRJEB0001  incomplete: 2 files (2 declared by the source) → 2 downloaded → 2 verified; 1 sample without any file the source lists to download: ERR0000009",
+		"  ERR0000009  0 → 0 → 0",
+		"  blocking  run_without_files  ena:PRJEB0001: ERR0000009: the source lists no file to download",
+		"INCOMPLETE  a sample has no file the source lists to download",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "COMPLETE AND VERIFIED") || code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	var doc struct {
+		Complete    bool `json:"complete"`
+		Experiments []struct {
+			Complete bool `json:"complete"`
+			Samples  []struct {
+				Accession string `json:"accession"`
+				Declared  int    `json:"declared"`
+			} `json:"samples"`
+			Empty []string `json:"samples_without_files"`
+		} `json:"experiments"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, stdout)
+	}
+	e := doc.Experiments[0]
+	if doc.Complete || e.Complete || len(e.Samples) != 2 || e.Samples[1].Accession != "ERR0000009" || e.Samples[1].Declared != 0 || len(e.Empty) != 1 || e.Empty[0] != "ERR0000009" {
+		t.Fatalf("%+v", doc)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/checksum"
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/downloader"
@@ -358,12 +359,24 @@ func interruption(in *store.Interruption, s *fetchSettings) string {
 	}
 	var left []string
 	if in.NotDone > 0 {
-		left = append(left, fmt.Sprintf("%d %s not done (%s)", in.NotDone, plural(in.NotDone, "file is", "files are"), strings.Join(tokens, ", ")))
+		notDone := fmt.Sprintf("%d %s not done (%s)", in.NotDone, plural(in.NotDone, "file is", "files are"), strings.Join(tokens, ", "))
+		if in.Step != "fetch" {
+			notDone += ", which colligo fetch downloads"
+		}
+		left = append(left, notDone)
 	}
 	if in.NotVerified > 0 {
 		left = append(left, fmt.Sprintf("%d done %s not verified by it", in.NotVerified, plural(in.NotVerified, "file was", "files were")))
 	}
-	return fmt.Sprintf("colligo: the %s started at %s %s; %s\n  to resume: %s", in.Step, in.StartedAt, how, strings.Join(left, "; "), command)
+	if in.Stale > 0 {
+		left = append(left, fmt.Sprintf("%d %s stale: verify found %s no longer matching what was verified, and no command repairs %s; each stays where it is, and removing it lets colligo fetch download it again",
+			in.Stale, plural(in.Stale, "file is", "files are"), plural(in.Stale, "it", "them"), plural(in.Stale, "it", "them")))
+	}
+	msg := fmt.Sprintf("colligo: the %s started at %s %s; %s", in.Step, in.StartedAt, how, strings.Join(left, "; "))
+	if (in.Step == "fetch" && in.NotDone > 0) || (in.Step != "fetch" && in.NotVerified > 0) {
+		msg += "\n  to resume: " + command
+	}
+	return msg
 }
 
 func plural(n int, one, many string) string {
@@ -469,6 +482,7 @@ type experimentDoc struct {
 	Complete   bool       `json:"complete"`
 	Error      string     `json:"error,omitempty"`
 	Files      []fileDoc  `json:"files"`
+	Empty      []string   `json:"runs_without_files,omitempty"`
 	Assets     []assetDoc `json:"assets,omitempty"`
 	SourceSet  *setDoc    `json:"source_set_changed,omitempty"`
 }
@@ -499,6 +513,7 @@ func document(results []outcome, code int) fetchDoc {
 			}
 			e.Files = append(e.Files, d)
 		}
+		e.Empty = o.result.Empty
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
 		}
@@ -518,14 +533,19 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
+	empty, moves := false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
+			moves = true
 			continue
 		}
-		done := 0
+		done, held := 0, 0
 		var problems []string
 		for _, f := range e.Files {
+			if f.Status != model.StatusSuperseded {
+				held++
+			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
 				continue
@@ -536,7 +556,22 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
-		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, len(e.Files)))
+		switch {
+		case len(e.Files) == 0:
+			empty = true
+			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
+			continue
+		case done < held:
+			moves = true
+		case len(e.Empty) > 0:
+			empty = true
+		case !e.Complete:
+			moves = true
+		}
+		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, held))
+		for _, run := range e.Empty {
+			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
+		}
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
@@ -547,12 +582,22 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 		}
 	}
-	lines = append(lines, verdict(code))
+	lines = append(lines, verdict(code, empty && !moves))
 	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
 	return err
 }
 
-func verdict(code int) string {
+func nothingListed(source string) string {
+	if source == "ena" {
+		return "FASTQ file"
+	}
+	return "file"
+}
+
+func verdict(code int, stuck bool) string {
+	if code == verifier.ExitIncomplete && stuck {
+		return "the study is incomplete: the source lists nothing to download for a run above, and running colligo fetch again will not change that"
+	}
 	switch code {
 	case verifier.ExitOK:
 		return "every file is done and verified"

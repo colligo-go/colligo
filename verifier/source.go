@@ -289,9 +289,13 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 
 // Computed is a file whose facts were already taken by the single read that
 // brought it to disk, such as the download of get (SPEC §7, "Single read").
+// PairAs, when set, is the name the file pairs under instead of Name: a
+// file that superseded another sits in a directory of its own and still
+// pairs with the mates beside the name it replaced.
 type Computed struct {
 	Name   secret.Name
 	Result facts.Result
+	PairAs secret.Name
 }
 
 // CheckComputedAgainstSource is CheckAgainstSource over facts that were
@@ -307,6 +311,7 @@ func CheckComputedAgainstSource(files []Computed, decl Declaration, opts Options
 	reports := make([]*FileReport, len(files))
 	for i, f := range files {
 		reports[i] = reportFromFacts(newReport(f.Name, StatusVerified), f.Result, expected[i], opts)
+		reports[i].PairAs = f.PairAs
 	}
 	EvaluatePairs(reports)
 	return Report{Files: reports, Source: links.compare(reports, decl)}

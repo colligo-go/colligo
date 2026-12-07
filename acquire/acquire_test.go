@@ -280,7 +280,7 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 		{Accession: "SRR1", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
 		{Accession: "SRR2", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
 	}}
-	plan := planFiles(decl, secret.NewName("/study"))
+	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
 	var refused *NameError
 	for _, p := range plan {
 		if !errors.As(p.file.Err, &refused) || refused.Severity() != model.Blocking || !strings.Contains(refused.Error(), "more than once") {
@@ -356,7 +356,7 @@ func TestNeedIsWhatNoFinalNameAndNoPartHoldsYet(t *testing.T) {
 	}}}}
 	mem.Put(fsaccess.Path(secret.NewName("/study/a.fastq.gz.part").Raw), make([]byte, 300))
 	mem.Put(fsaccess.Path(secret.NewName("/study/b.fastq.gz").Raw), make([]byte, 500))
-	need, err := stillToWrite(mem, planFiles(decl, secret.NewName("/study")))
+	need, err := stillToWrite(mem, planFiles(decl, Options{Dir: secret.NewName("/study")}))
 	if err != nil || need != 700+200 {
 		t.Fatalf("need %d, %v", need, err)
 	}
@@ -366,7 +366,7 @@ func TestPlanRefusesAnUnsafeNameFromTheSource(t *testing.T) {
 	decl := verifier.Declaration{Samples: []model.Sample{{Accession: "SRR1", Artifacts: []model.Artifact{
 		{Name: secret.NewName("../escape.fastq.gz")}, {Name: secret.NewName("ok.fastq.gz")},
 	}}}}
-	plan := planFiles(decl, secret.NewName("/study"))
+	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
 	var refused *NameError
 	if !errors.As(plan[0].file.Err, &refused) || plan[1].file.Err != nil {
 		t.Fatalf("errors %v / %v", plan[0].file.Err, plan[1].file.Err)
@@ -522,5 +522,30 @@ func TestInterruptedGetWritesNothingAndSaysSo(t *testing.T) {
 	}
 	if _, ok := s.mem.Content(fsaccess.Path(secret.NewName("/study/samplesheet.csv").Raw)); ok {
 		t.Fatal("an interrupted get wrote a samplesheet")
+	}
+}
+
+func TestARunWithoutFilesIsBlockingAndLeftOutOfTheSamplesheet(t *testing.T) {
+	s := newStudy(t)
+	s.singleRun("SRR0000002", 15)
+	s.ena.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	res := s.get(false)
+	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || len(res.Empty) != 1 || res.Empty[0] != "ERR0000009" {
+		t.Fatalf("complete %v, exit %d, empty %v: a run the source declares without files is never complete", res.Complete, res.ExitCode(false), res.Empty)
+	}
+	if _, ok := s.file(SamplesheetName); ok {
+		t.Fatal("a samplesheet was written for a study with a run that has no file")
+	}
+	if len(res.Excluded) != 1 || res.Excluded[0].Run != "ERR0000009" || res.Excluded[0].Reason != NoFileListed {
+		t.Fatalf("excluded %+v", res.Excluded)
+	}
+	res = s.get(true)
+	if res.Complete || res.ExitCode(true) != verifier.ExitOK || res.ExitCode(false) != verifier.ExitIncomplete {
+		t.Fatalf("complete %v, exit %d / %d", res.Complete, res.ExitCode(true), res.ExitCode(false))
+	}
+	sheet, _ := s.file(SamplesheetName)
+	lock, _ := s.file("colligo.lock")
+	if !strings.Contains(sheet, "SRR0000002,") || strings.Contains(sheet, "ERR0000009") || strings.Contains(lock, "ERR0000009") {
+		t.Fatalf("permissive samplesheet:\n%s\nlock:\n%s", sheet, lock)
 	}
 }

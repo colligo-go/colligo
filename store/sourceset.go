@@ -11,16 +11,18 @@ import (
 	"lukechampine.com/blake3"
 )
 
-// SetMember is a file a source declares for an experiment: its identity,
-// and a label that names it in a message, such as the run and the file
-// name.
+// SetMember is a file a source declares for an experiment: its identity
+// (IdentityFor: its sample and URL), and a label that names it in a
+// message, such as the run and the file name.
 type SetMember struct {
-	ID    FileID
-	Label secret.Name
+	Identity FileID
+	Label    secret.Name
 }
 
 // SetHash is the hash of the sorted set of file identities (RELIABILITY.md
 // M6): BLAKE3 of the identities in order, each ended by a newline, in hex.
+// An identity is a sample and a URL, so a file that superseded another
+// under the same URL is the same member of the set.
 func SetHash(ids []FileID) string {
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
@@ -46,7 +48,8 @@ type SetChange struct {
 
 // SaveSourceSet records the hash of the set of files the source declares
 // now for the experiment and compares it with the one recorded at the last
-// fetch. When they differ, each file added is a blocking row of
+// fetch. The files the study holds are its rows that are not superseded,
+// each by its identity. When they differ, each file added is a blocking row of
 // discrepancies, source_set_added, and each file the study holds that the
 // source no longer declares a blocking source_set_removed with its file;
 // when the files held explain no difference (a file declared again after
@@ -56,7 +59,7 @@ type SetChange struct {
 func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []SetMember) (SetChange, error) {
 	ids := make([]FileID, len(members))
 	for i, m := range members {
-		ids[i] = m.ID
+		ids[i] = m.Identity
 	}
 	out := SetChange{Current: SetHash(ids)}
 	err := r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
@@ -85,8 +88,8 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 			return err
 		}
 		for _, m := range members {
-			declared[m.ID] = true
-			if _, ok := held[m.ID]; ok {
+			declared[m.Identity] = true
+			if _, ok := held[m.Identity]; ok {
 				continue
 			}
 			out.Added = append(out.Added, m.Label)
@@ -95,7 +98,7 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 			}
 		}
 		for _, h := range heldOrder(held) {
-			if declared[h.id] {
+			if declared[h.identity] {
 				continue
 			}
 			out.Removed = append(out.Removed, h.path)
@@ -112,12 +115,13 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 }
 
 type heldFile struct {
-	id   FileID
-	path secret.Name
+	id       FileID
+	identity FileID
+	path     secret.Name
 }
 
 func heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]heldFile, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT f.id, coalesce(f.path, '') FROM files f JOIN samples sm ON sm.id = f.sample_id
+	rows, err := tx.QueryContext(ctx, `SELECT f.id, f.sample_id, coalesce(f.url, ''), coalesce(f.path, '') FROM files f JOIN samples sm ON sm.id = f.sample_id
 		WHERE sm.experiment_id = ? AND f.status != 'superseded'`, experiment)
 	if err != nil {
 		return nil, err
@@ -126,12 +130,12 @@ func heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]h
 	out := map[FileID]heldFile{}
 	for rows.Next() {
 		var h heldFile
-		var path string
-		if err := rows.Scan(&h.id, &path); err != nil {
+		var sample, url, path string
+		if err := rows.Scan(&h.id, &sample, &url, &path); err != nil {
 			return nil, err
 		}
-		h.path = secret.NewName(path)
-		out[h.id] = h
+		h.identity, h.path = FileID(idOf(sample, url, "")), secret.NewName(path)
+		out[h.identity] = h
 	}
 	return out, rows.Err()
 }

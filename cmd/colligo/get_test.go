@@ -282,3 +282,35 @@ func TestGetDebugLogsEachDownloadAndNoBody(t *testing.T) {
 		t.Fatalf("debug log: %q", errs)
 	}
 }
+
+func TestGetNamesARunWithoutFilesAndPromisesItNoResume(t *testing.T) {
+	server, net := enaStudy(t)
+	server.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	dir := t.TempDir()
+	code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{"3 of 3 files done", "ERR0000009  the source lists no FASTQ file to download", "running colligo get again will not change that"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "to resume") {
+		t.Fatalf("a resume promised for a run nothing can download:\n%s", out)
+	}
+	code, out, _ = get(t, net, "--dir", dir, "--json", "--permissive", "PRJEB0001")
+	var doc struct {
+		Excluded []struct {
+			Run    string `json:"run"`
+			Reason string `json:"reason"`
+		} `json:"excluded"`
+		Samplesheet *string `json:"samplesheet"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if code != verifier.ExitOK || doc.Samplesheet == nil || len(doc.Excluded) != 1 || doc.Excluded[0].Run != "ERR0000009" || doc.Excluded[0].Reason != acquire.NoFileListed {
+		t.Fatalf("exit %d, %+v", code, doc)
+	}
+}

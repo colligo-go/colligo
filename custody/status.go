@@ -43,6 +43,19 @@ type FileCustody struct {
 	Gone           bool
 }
 
+// SupersededFile is a file the source swapped under the same URL
+// (RELIABILITY.md M2): it stays at Path, outside custody and the funnel,
+// and By is the path of the file that superseded it, empty when no row
+// supersedes it.
+type SupersededFile struct {
+	ID         store.FileID
+	Source     string
+	Experiment string
+	Sample     string
+	Path       secret.Name
+	By         secret.Name
+}
+
 // SampleSummary is the funnel of one sample: the files declared, those
 // done and those whose custody is verified. A superseded file is in none.
 type SampleSummary struct {
@@ -52,10 +65,12 @@ type SampleSummary struct {
 	Verified   int
 }
 
-// ExperimentSummary is the funnel of one experiment. ExpectedFileCount is
-// the number of files the source declared at the last fetch, -1 when none
-// recorded it. Complete follows RELIABILITY.md M6: every file done and as
-// many files as the source declared.
+// ExperimentSummary is the funnel of one experiment, with a line for every
+// sample recorded, one without any file included. ExpectedFileCount is the
+// number of files the source declared at the last fetch, -1 when none
+// recorded it. Empty lists the samples that hold no file. Complete follows
+// RELIABILITY.md M6: every file done, as many files as the source declared,
+// and no sample without a file.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
@@ -66,15 +81,19 @@ type ExperimentSummary struct {
 	Verified          int
 	Complete          bool
 	Samples           []SampleSummary
+	Empty             []string
 }
 
 // Report is the state of the study at At, under a window of Window.
-// Open holds every discrepancy not resolved, the most severe first.
+// Files holds every file under custody; Superseded the files the source
+// swapped, which have none. Open holds every discrepancy not resolved, the
+// most severe first.
 type Report struct {
 	At          time.Time
 	Window      time.Duration
 	Experiments []ExperimentSummary
 	Files       []FileCustody
+	Superseded  []SupersededFile
 	Open        []store.OpenDiscrepancy
 	Interrupted *store.Interruption
 }
@@ -171,11 +190,20 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			findings[d.File] = d
 		}
 	}
+	by := map[store.FileID]secret.Name{}
+	holding := map[string]bool{}
+	for _, f := range files {
+		if f.Supersedes != "" {
+			by[f.Supersedes] = f.Path
+		}
+		holding[sampleKey(f.Experiment, f.Sample)] = true
+	}
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
 		if f.Status == model.StatusSuperseded {
+			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
 		c := FileCustody{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, Status: f.Status, LastVerifiedAt: f.LastVerifiedAt}
@@ -183,7 +211,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		c.Custody, c.Reason, c.Gone = classify(f, finding, found, report.At, opts.Window)
 		report.Files = append(report.Files, c)
 	}
-	report.Experiments = summarize(experiments, report.Files)
+	report.Experiments = summarize(experiments, report.Files, holding)
 	return report, nil
 }
 
@@ -236,7 +264,9 @@ func Days(d time.Duration) string {
 	return d.String()
 }
 
-func summarize(experiments []store.ExperimentRecord, files []FileCustody) []ExperimentSummary {
+func sampleKey(experiment, sample string) string { return experiment + "\x00" + sample }
+
+func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool) []ExperimentSummary {
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
 		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount}
@@ -263,7 +293,15 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody) []Expe
 				s.Verified++
 			}
 		}
-		s.Complete = s.Declared > 0 && s.Declared == s.ExpectedFileCount && s.Downloaded == s.Declared
+		for _, accession := range e.Samples {
+			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] {
+				continue
+			}
+			samples[accession] = len(s.Samples)
+			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
+			s.Empty = append(s.Empty, accession)
+		}
+		s.Complete = s.Declared > 0 && s.Declared == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0
 		out = append(out, s)
 	}
 	return out

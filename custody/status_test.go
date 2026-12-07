@@ -151,6 +151,9 @@ func TestASupersededFileCountsNowhere(t *testing.T) {
 	if _, listed := custodyByPath(r)[big]; listed || len(r.Files) != 2 {
 		t.Fatalf("files %+v", r.Files)
 	}
+	if len(r.Superseded) != 1 || r.Superseded[0].Path.String() != big || r.Superseded[0].By.String() != "" || r.Counts()[CustodyVerified] != 2 {
+		t.Fatalf("superseded %+v counts %v: listed apart, outside custody", r.Superseded, r.Counts())
+	}
 	if e := r.Experiments[0]; e.Declared != 2 || e.Complete {
 		t.Fatalf("experiment %+v: 2 files held, 3 declared by the source", e)
 	}
@@ -173,5 +176,23 @@ func TestDaysWritesTheWindowAsTheConfigurationDoes(t *testing.T) {
 		if got := Days(d); got != want {
 			t.Errorf("Days(%s) = %s, want %s", d, got, want)
 		}
+	}
+}
+
+func TestASupersededFileNamesTheFileThatSupersededIt(t *testing.T) {
+	s := fetched(t)
+	var id, sample, url string
+	if err := s.query(`SELECT id, sample_id, url FROM files WHERE path = ?`, big).Scan(&id, &sample, &url); err != nil {
+		t.Fatal(err)
+	}
+	s.exec(`UPDATE files SET status = 'superseded' WHERE id = ?`, id)
+	s.exec(`INSERT INTO files (id, sample_id, origin, url, path, supersedes, status, created_at, updated_at)
+		VALUES ('n1', ?, 'fetched', ?, 'ena/PRJEB0001/abcd0123/x', ?, 'pending', 'now', 'now')`, sample, url, id)
+	r := s.status(StatusOptions{})
+	if len(r.Superseded) != 1 || r.Superseded[0].By.String() != "ena/PRJEB0001/abcd0123/x" {
+		t.Fatalf("superseded %+v", r.Superseded)
+	}
+	if f := custodyByPath(r)["ena/PRJEB0001/abcd0123/x"]; f.Custody != CustodyUnverified {
+		t.Fatalf("the new file %+v: under custody, not yet downloaded", f)
 	}
 }

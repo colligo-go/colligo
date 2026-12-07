@@ -130,7 +130,7 @@ func EvaluatePairs(reports []*FileReport) {
 	groups := map[string]*slot{}
 	var order []string
 	for _, r := range reports {
-		stem, n, ok := format.PairKey(r.Name)
+		stem, n, ok := format.PairKey(r.pairName())
 		if !ok {
 			continue
 		}
