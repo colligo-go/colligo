@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- The bioconda recipe draft pins the `v0.3.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.3.0`.
+
 ## [0.3.0] - 2026-12-07
 
 Slice 3: the heavy door. `colligo get` downloads what the ENA declares for an accession, resumes from the verified 8 MiB groups after a cut, verifies each file as it arrives with adaptive concurrency per domain, and delivers a validated `samplesheet.csv` and `colligo.lock` without a database. `colligo fetch`, `verify` and `status` keep a study in a SQLite database opened as CONTRACT v2 says, shared with Scribo: the custody of every file in time, a file the source swapped superseded beside the old one, and a changed source set or a run without files kept blocking. The resume protocol was model-checked in TLA+ before the code. Validated on real ENA studies, Oxford Nanopore and PacBio runs included, and on the GENCODE 44 genome FASTA end to end (`docs/VALIDATION.md`).
