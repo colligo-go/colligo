@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -129,6 +130,14 @@ func (s *Server) AddRun(study, accession, layout string, files ...File) {
 	s.runs = append(s.runs, r)
 	s.groups[study] = append(s.groups[study], accession)
 	s.groups[accession] = []string{accession}
+}
+
+// RemoveRun takes the run out of the filereport of the study, as a source
+// that no longer declares it; its files are still served.
+func (s *Server) RemoveRun(study, accession string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groups[study] = slices.DeleteFunc(s.groups[study], func(a string) bool { return a == accession })
 }
 
 // Declare changes what the filereport says about a run without changing

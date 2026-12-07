@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -151,5 +152,26 @@ func TestStatusUsageErrors(t *testing.T) {
 	}
 	if code, _, stderr := c.status("-h"); code != verifier.ExitOK || !strings.Contains(stderr, "usage: colligo status") {
 		t.Errorf("help: exit %d", code)
+	}
+}
+
+func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'G'))})
+	c.fetched()
+	c.ena.RemoveRun("PRJEB0001", "SRR0000002")
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
+	if code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ PRJEB0001: the source set changed since the last fetch: no longer declared ena/PRJEB0001/SRR0000002.fastq.gz") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	for _, want := range []string{"ena:PRJEB0001  incomplete: 3 files (2 declared by the source) → 3 downloaded → 3 verified", "blocking  source_set_removed  ena/PRJEB0001/SRR0000002.fastq.gz", "INCOMPLETE"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d", code)
 	}
 }

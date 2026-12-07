@@ -470,6 +470,13 @@ type experimentDoc struct {
 	Error      string     `json:"error,omitempty"`
 	Files      []fileDoc  `json:"files"`
 	Assets     []assetDoc `json:"assets,omitempty"`
+	SourceSet  *setDoc    `json:"source_set_changed,omitempty"`
+}
+
+type setDoc struct {
+	Added   []secret.Name `json:"added"`
+	Removed []secret.Name `json:"removed"`
+	Message string        `json:"message"`
 }
 
 type fetchDoc struct {
@@ -494,6 +501,9 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
+		}
+		if c := o.result.SetChanged; c != nil {
+			e.SourceSet = &setDoc{Added: append([]secret.Name{}, c.Added...), Removed: append([]secret.Name{}, c.Removed...), Message: c.Error()}
 		}
 		doc.Experiments = append(doc.Experiments, e)
 	}
@@ -527,6 +537,9 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
 		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, len(e.Files)))
+		if e.SourceSet != nil {
+			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
+		}
 		if !s.quiet {
 			lines = append(lines, problems...)
 			for _, a := range e.Assets {

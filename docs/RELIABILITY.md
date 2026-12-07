@@ -157,6 +157,8 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 - `colligo status --require-complete` exits with 3 if not complete. It is the line that goes at the top of your analysis script.
 - Export of an incomplete study **refuses** without `--permissive`.
 
+**What `fetch` and `status` do (session 3.6b).** `fetch` records `expected_file_count` and `expected_set_hash` before it saves the files of an experiment, and a later fetch whose set hashes otherwise is `blocking` `fetch.SourceSetError`, with `source_set_added`, `source_set_removed` (or `source_set_changed`) rows in `discrepancies` (SPEC §16, "`fetch`"). `status` computes completeness as written above: every file that is not `superseded` is `done`, and they are as many as `expected_file_count`. So a file the source removed keeps the study incomplete while its row is there: the study holds more than the source declares, and that is said rather than hidden. `--require-complete`, the export and "processed" are Slice 5. Tests: `TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff`, `TestAFileDeclaredAgainAfterItWasDroppedIsAChangeOfTheSet` (`fetch/`), `TestTheSetHashIsOfTheSetNotOfTheOrder` (`store/`), `TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete` (`cmd/colligo/internal/heavy`), `TestASupersededFileCountsNowhere`, `TestAStudyWithFewerFilesThanTheSourceDeclaredIsIncomplete` (`custody/`).
+
 ### M7 — Interrupted run, forgotten
 
 Ctrl+C, three days pass, you come back and forgot that partial state was left.

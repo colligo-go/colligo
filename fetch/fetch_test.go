@@ -275,7 +275,7 @@ func discrepancies(t *testing.T, s *study) []string {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT field, declared, observed, severity FROM discrepancies ORDER BY id`)
+	rows, err := db.Query(`SELECT field, coalesce(declared, ''), coalesce(observed, ''), severity FROM discrepancies ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -773,5 +773,70 @@ func TestAFetchOverAStaleFileWritesAndDeletesNothingUntilTheFileIsRemoved(t *tes
 	}
 	if disk, err := os.ReadFile(path); err != nil || md5Of(disk) == md5Of(data) {
 		t.Fatalf("the file was not downloaded again (%v)", err)
+	}
+}
+
+func TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || !res.Complete || res.SetChanged != nil {
+		t.Fatalf("first fetch complete %v set %+v (%v)", res.Complete, res.SetChanged, err)
+	}
+	var first string
+	if err := s.query(`SELECT expected_set_hash FROM experiments`).Scan(&first); err != nil || len(first) != 64 {
+		t.Fatalf("set hash %q (%v)", first, err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete || res.SetChanged != nil {
+		t.Fatalf("the same set: complete %v set %+v (%v)", res.Complete, res.SetChanged, err)
+	}
+	s.ena.RemoveRun("PRJEB0001", "SRR0000002")
+	s.ena.AddRun("PRJEB0001", "SRR0000004", "SINGLE",
+		enafake.File{Base: "SRR0000004.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000004", 20, 60, 'T'))})
+	res, err = s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.SetChanged
+	if c == nil || len(c.Added) != 1 || c.Added[0].String() != "SRR0000004/SRR0000004.fastq.gz" || len(c.Removed) != 1 || c.Removed[0].String() != "ena/PRJEB0001/"+single {
+		t.Fatalf("set change %+v", c)
+	}
+	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || c.Severity() != model.Blocking || !strings.Contains(c.Error(), "source set changed") {
+		t.Fatalf("complete %v exit %d: %v", res.Complete, res.ExitCode(false), c)
+	}
+	var second string
+	var count int
+	if err := s.query(`SELECT expected_set_hash, expected_file_count FROM experiments`).Scan(&second, &count); err != nil || second == first || count != 3 {
+		t.Fatalf("set hash %s count %d (%v)", second, count, err)
+	}
+	got := discrepancies(t, s)
+	want := []string{"source_set_added SRR0000004/SRR0000004.fastq.gz  blocking", "source_set_removed  ena/PRJEB0001/" + single + " blocking"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("discrepancies %q, want %q", got, want)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || res.SetChanged != nil || !res.Complete {
+		t.Fatalf("the next fetch: set %+v complete %v (%v): the set is the one recorded, and every file it declares is done", res.SetChanged, res.Complete, err)
+	}
+}
+
+func TestAFileDeclaredAgainAfterItWasDroppedIsAChangeOfTheSet(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	s.ena.RemoveRun("PRJEB0001", "SRR0000002")
+	if res, _ := s.run(s.enaRequest("PRJEB0001")); res.SetChanged == nil {
+		t.Fatal("a dropped run was not a change of the set")
+	}
+	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: single, Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))})
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil || res.SetChanged == nil || len(res.SetChanged.Added)+len(res.SetChanged.Removed) != 0 || !strings.Contains(res.SetChanged.Error(), "declared again") {
+		t.Fatalf("set %+v (%v)", res.SetChanged, err)
+	}
+	var n int
+	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'source_set_changed' AND severity = 'blocking'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d source_set_changed (%v)", n, err)
 	}
 }
