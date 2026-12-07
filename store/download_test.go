@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,7 +91,14 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := downloader.New(net)
+	var progressed atomic.Int64
+	var pastFirstGroup sync.Once
+	firstGroupClosed := make(chan struct{})
+	d, err := downloader.New(net, downloader.WithProgress(func(n int64) {
+		if progressed.Add(n) > facts.GroupSize {
+			pastFirstGroup.Do(func() { close(firstGroupClosed) })
+		}
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +129,11 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	req := downloader.Request{URL: url, Name: final, Format: "fastq", Expected: verifier.Expected{MD5: f.MD5, Size: &size}}
 
 	cancelled, cancel := context.WithCancel(ctx)
-	go func() { <-origin.stalled; cancel() }()
+	go func() {
+		<-origin.stalled
+		<-firstGroupClosed
+		cancel()
+	}()
 	if _, err := d.Get(cancelled, req, run.Journal(f.ID(), final)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the interrupted download gave %v", err)
 	}
