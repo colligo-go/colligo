@@ -119,7 +119,7 @@ Scope:
 
 Definition of done:
 
-- Download GENCODE FASTA and GTF end to end, validate, rename.
+- Download GENCODE FASTA and GTF end to end, validate, rename (done: the GTF and the transcripts FASTA in 3.6, the genome FASTA in 3.7, `VALIDATION.md` "GENCODE genome FASTA").
 - `colligo get` of a small ENA study delivers a validated samplesheet and lock.
 - `get` with full verification at most 5% above plain `curl`.
 - A fake server with limited capacity and 429: adaptive concurrency converges without exceeding the ceiling and without a permanent error.
@@ -138,7 +138,7 @@ Definition of done:
 
 What unlocks the terabytes that arrive from outside.
 
-Scope: several connections per file (SPEC §12 "Multi-connection download"), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE (845 MB) takes hours on one connection of 15 to 100 KB/s; `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19).
+Scope: several connections per file (SPEC §12 "Multi-connection download"), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `adopt/` individual and in batch by CSV; `stat` gate that decides what to read, without declaring anything verified; amortised scrub by `last_verified_at`; `manifest/` with root and outboard; `attest`; `colligo lock` and `check --lock`; duplicate across accessions by root (M19).
 
 Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice; export a manifest, corrupt one byte, and the attestation points at the exact index; change the release of a reference and the diff of `colligo.lock` shows only that line; a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1.
 

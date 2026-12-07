@@ -176,6 +176,16 @@ Its study, `PRJEB8672`, is the case that matters: 8 Nanopore runs, 3 with two FA
 
 Downloading submitted files is not in this slice.
 
+## GENCODE genome FASTA
+
+The download of a genome FASTA from GENCODE end to end, which session 3.6 left unmeasured: `colligo fetch --config colligo.toml --debug --json gencode:44` into a new study with `[reference] assets = ["fasta"]`, run by a loop that starts it again 30 s after any exit other than 0 or 1, from 00:09 to 14:03 on 2026-12-07, on one connection per file.
+
+- **The file.** `GRCh38.primary_assembly.genome.fa.gz`, 844,691,642 bytes, 101 groups of 8 MiB. It ended `done` with the asset `fasta`, GRCh38, release GENCODE 44, `confirmed`: its MD5 `9c3fc2ca260a767530dddb0f26721a6b` is the one of release 44 in the identity table and in the official `MD5SUMS`, which `md5sum` agrees with. `zcat | awk` counts 194 sequences and 3,099,750,718 bases.
+- **Time.** 13 h 54 min of wall clock, of which the machine slept 8 h (a suspend at 02:07:44 that `gsd-power` requested for idleness, until about 10:07): about 5 h 54 min awake, an average of about 40 KB/s. The link gave 70–100 KB/s at night and 8–22 KB/s in the late morning.
+- **Cuts and resumes.** 14 attempts ended early: `the body ended at byte 21375689`, `unexpected EOF` (10 times), `no data for 30s` (the connection the suspend killed, ended by the stall detector on wake), and twice a request that gave up after 4 tries (`TLS handshake timeout`, `connection refused`). Each attempt asked for the end of the contiguous verified groups and nothing before it: `bytes=16777216-` (2 groups), `41943040-` (5), `687865856-` (82, after the suspend), `754974720-` (90) and `796917760-` (95). No byte past a verified group was trusted, and none before one was asked again.
+- **Abandoned, then revived.** From 12:50 the server cut every connection within 20 s to 3 min, and at 15 KB/s a group needs about 9 min: three attempts in a row verified no new group, so the first `fetch` ended `abandoned` with exit 3 at 12:54, and the second did the same at 12:59. Each new `fetch` revived the file with a fresh budget, as SPEC §5 says, and the third one's last connection, opened at 13:04:25, held for 58 min and brought the last 6 groups. On a link whose connections die faster than a group arrives, the resume cannot advance; several connections per file, each on its own slice of groups, is what would finish groups sooner, and it moved to Slice 4.
+- **After.** `verify --deep` read the 844,691,642 bytes and verified the file, exit 0, in 5.1 s from the page cache; `status`: `complete: 1 file (1 declared by the source) → 1 downloaded → 1 verified`, `✓ COMPLETE AND VERIFIED`, exit 0.
+
 ## GENCODE
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
