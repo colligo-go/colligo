@@ -338,3 +338,54 @@ func TestMatesWithoutReadOrderAreAGapAndNotAClaim(t *testing.T) {
 		t.Fatalf("verdict %q", strings.SplitN(out, "\n", 2)[0])
 	}
 }
+
+func runWithoutFiles(accession string) *verifier.RunReport {
+	return &verifier.RunReport{Accession: accession, Layout: "SINGLE", Status: "public", Assertions: []model.Assertion{
+		{ID: diagnoses.CountMismatch, Severity: model.Blocking, Skipped: true, SkippedBy: verifier.NoFilesListed},
+	}}
+}
+
+func TestARunWithoutFilesIsNeverAMatch(t *testing.T) {
+	r := studyReport()
+	r.Source.Runs = []*verifier.RunReport{r.Source.Runs[0], runWithoutFiles("SRR4"), runWithoutFiles("SRR5")}
+	out := render(t, r, options(0))
+	verdict := strings.SplitN(out, "\n", 2)[0]
+	if verdict != "! VERIFIED  1 of 3 runs of PRJ1 match ENA; 2 list no file, with gaps: see Not checked  exit 0" {
+		t.Errorf("verdict %q", verdict)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "SRR4") || strings.HasPrefix(line, "SRR5") {
+			if strings.Contains(line, "✓") || strings.Contains(line, "matches") || !strings.HasSuffix(line, "– no file listed") {
+				t.Errorf("a run without files reads as a match: %q", line)
+			}
+		}
+		if strings.HasPrefix(line, "SRR1") && !strings.HasSuffix(line, "✓ matches") {
+			t.Errorf("a run with its file lost its match: %q", line)
+		}
+	}
+	if !strings.Contains(out, "3 runs: 1 match, 2 without a file listed") {
+		t.Errorf("the footer counts a run without files as a match:\n%s", out)
+	}
+	if !strings.Contains(out, "of run SRR4: ENA lists no file for the run") {
+		t.Errorf("Not checked does not name the run:\n%s", out)
+	}
+}
+
+func TestTheVerdictCountsOnlyRunsThatListFiles(t *testing.T) {
+	r := studyReport()
+	for _, c := range []struct {
+		runs []*verifier.RunReport
+		want string
+	}{
+		{[]*verifier.RunReport{runWithoutFiles("SRR4")}, "ENA lists no file for SRR4"},
+		{[]*verifier.RunReport{runWithoutFiles("SRR4"), runWithoutFiles("SRR5")}, "ENA lists no file for any of the 2 runs of PRJ1"},
+		{[]*verifier.RunReport{r.Source.Runs[0], r.Source.Runs[0], runWithoutFiles("SRR4")}, "2 of 3 runs of PRJ1 match ENA; 1 lists no file"},
+		{[]*verifier.RunReport{r.Source.Runs[0]}, "SRR1 matches ENA"},
+	} {
+		r.Source.Runs = c.runs
+		verdict := strings.SplitN(render(t, r, options(0)), "\n", 2)[0]
+		if !strings.Contains(verdict, "  "+c.want+"  exit") && !strings.Contains(verdict, "  "+c.want+", with") {
+			t.Errorf("verdict %q, want %q", verdict, c.want)
+		}
+	}
+}

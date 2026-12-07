@@ -89,14 +89,38 @@ func (v *view) sourceLabel() string {
 func (v *view) successSentence() string {
 	r := v.report
 	switch {
-	case r.Source != nil && len(r.Source.Runs) == 1:
-		return fmt.Sprintf("%s matches %s", r.Source.Runs[0].Accession, v.sourceLabel())
-	case r.Source != nil && len(r.Source.Runs) > 1:
-		return fmt.Sprintf("all %d runs of %s match %s", len(r.Source.Runs), r.Source.Accession, v.sourceLabel())
+	case r.Source != nil && len(r.Source.Runs) > 0:
+		return v.runsSentence()
 	case r.FromSamplesheet:
 		return "samplesheet: " + passing(len(r.Files))
 	}
 	return passing(len(r.Files))
+}
+
+func (v *view) runsSentence() string {
+	runs := v.report.Source.Runs
+	empty := 0
+	for _, run := range runs {
+		if len(run.Files) == 0 {
+			empty++
+		}
+	}
+	label := v.sourceLabel()
+	switch {
+	case len(runs) == 1 && empty == 0:
+		return fmt.Sprintf("%s matches %s", runs[0].Accession, label)
+	case len(runs) == 1:
+		return fmt.Sprintf("%s lists no file for %s", label, runs[0].Accession)
+	case empty == 0:
+		return fmt.Sprintf("all %d runs of %s match %s", len(runs), v.report.Source.Accession, label)
+	case empty == len(runs):
+		return fmt.Sprintf("%s lists no file for any of the %d runs of %s", label, len(runs), v.report.Source.Accession)
+	}
+	verb := "list"
+	if empty == 1 {
+		verb = "lists"
+	}
+	return fmt.Sprintf("%d of %d runs of %s match %s; %d %s no file", len(runs)-empty, len(runs), v.report.Source.Accession, label, empty, verb)
 }
 
 func (v *view) failureSentence() string {
