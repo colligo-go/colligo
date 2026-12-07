@@ -524,3 +524,28 @@ func TestInterruptedGetWritesNothingAndSaysSo(t *testing.T) {
 		t.Fatal("an interrupted get wrote a samplesheet")
 	}
 }
+
+func TestARunWithoutFilesIsBlockingAndLeftOutOfTheSamplesheet(t *testing.T) {
+	s := newStudy(t)
+	s.singleRun("SRR0000002", 15)
+	s.ena.AddRun("PRJEB0001", "ERR0000009", "SINGLE")
+	res := s.get(false)
+	if res.Complete || res.ExitCode(false) != verifier.ExitIncomplete || len(res.Empty) != 1 || res.Empty[0] != "ERR0000009" {
+		t.Fatalf("complete %v, exit %d, empty %v: a run the source declares without files is never complete", res.Complete, res.ExitCode(false), res.Empty)
+	}
+	if _, ok := s.file(SamplesheetName); ok {
+		t.Fatal("a samplesheet was written for a study with a run that has no file")
+	}
+	if len(res.Excluded) != 1 || res.Excluded[0].Run != "ERR0000009" || res.Excluded[0].Reason != NoFileListed {
+		t.Fatalf("excluded %+v", res.Excluded)
+	}
+	res = s.get(true)
+	if res.Complete || res.ExitCode(true) != verifier.ExitOK || res.ExitCode(false) != verifier.ExitIncomplete {
+		t.Fatalf("complete %v, exit %d / %d", res.Complete, res.ExitCode(true), res.ExitCode(false))
+	}
+	sheet, _ := s.file(SamplesheetName)
+	lock, _ := s.file("colligo.lock")
+	if !strings.Contains(sheet, "SRR0000002,") || strings.Contains(sheet, "ERR0000009") || strings.Contains(lock, "ERR0000009") {
+		t.Fatalf("permissive samplesheet:\n%s\nlock:\n%s", sheet, lock)
+	}
+}

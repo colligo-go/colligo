@@ -163,6 +163,8 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 
 **The set is of identities (session 3.7).** A member of the set is a file's identity, its sample and URL (`store.IdentityFor`), not its row: a row that supersedes another under the same URL (M2) has another `files.id` and is the same member. The study's side of the comparison is its rows that are not `superseded`, each by its identity. The identity is the id the first row of a URL always had (`FileIDFor(sample, URL, "")`), so the `expected_set_hash` of a study fetched before this session is unchanged and its first `fetch` after the update sees no change. Tests: `TestTheRunAfterASwapIsCompleteAndTheSetUnchanged` (`fetch/`), `TestTheSourceSetIsOfIdentitiesSoASupersedingRowChangesNothing` (`store/`).
 
+**A run without files (session 3.7).** A run the source declares with no file to download, an ENA run without `fastq_ftp`, is one of the 50: the files of the other runs being done is not the study being complete. In `get`, `acquire.Result.Empty` lists such runs, the result is never complete, the exit code is 3 (0 with `--permissive`), and the run is left out of the samplesheet and the lock with `the source lists no FASTQ file to download`. Before, a study of one such run and one with files ended exit 0 and wrote both. Tests: `TestARunWithoutFilesIsBlockingAndLeftOutOfTheSamplesheet` (`acquire/`), `TestGetNamesARunWithoutFilesAndPromisesItNoResume` (`cmd/colligo`).
+
 ### M7 — Interrupted run, forgotten
 
 Ctrl+C, three days pass, you come back and forgot that partial state was left.

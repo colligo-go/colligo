@@ -66,6 +66,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- A run the source declares without any file to download (an ENA run without `fastq_ftp`) beside runs with files no longer lets `colligo get` end complete with exit 0: it is `blocking` (`acquire.Result.Empty`), exit 3 (0 with `--permissive`), named with `the source lists no FASTQ file to download`, and left out of the samplesheet and the lock (RELIABILITY M6).
 - A superseding file in its own directory pairs with its mates as if it were beside them (`acquire.File.PairAs`, `verifier.Computed.PairAs`): without it, a swapped R1 would have left its pair with the `advisory` `pair_missing` and none of the pair checks, found by the first test of the swap on a pair.
 - A repeated `verify --deep` over a file whose check fails no longer records the finding again while one for the same file and field is open (`store.Run.SaveFinding`).
 - `samplesheet.Reference`, and so `samplesheet.Row` and `samplesheet.Sheet`, printed a restricted path or a URL with its query raw under `%v`; it now prints through `secret.Name` and `secret.Endpoint`. The redaction test now covers `samplesheet`, `acquire` and `render/json`.

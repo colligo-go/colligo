@@ -307,11 +307,21 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 		}
 	}
 	head := fmt.Sprintf("colligo get %s: %d of %s done", res.Accession, done, rformat.Plural(len(res.Files), "file", "files"))
+	empty := map[string]bool{}
+	for _, run := range res.Empty {
+		empty[run] = true
+		if len(res.Files) > 0 {
+			lines = append(lines, fmt.Sprintf("  %s %s  %s", t.Apply(theme.Bad, t.Failed), run, acquire.NoFileListed))
+		}
+	}
 	if len(res.Files) == 0 {
-		head = fmt.Sprintf("colligo get %s: the source lists no FASTQ file to download", res.Accession)
+		head = fmt.Sprintf("colligo get %s: %s", res.Accession, acquire.NoFileListed)
 	}
 	out := append([]string{head}, lines...)
 	for _, e := range res.Excluded {
+		if empty[e.Run] {
+			continue
+		}
 		out = append(out, fmt.Sprintf("  %s %s not in the samplesheet: %s", t.Apply(theme.Warn, t.Advisory), e.Run, e.Reason))
 	}
 	if doc.Samplesheet != nil {

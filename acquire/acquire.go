@@ -88,10 +88,13 @@ type Excluded struct {
 // comparison with the source found nothing blocking: only then are the
 // samplesheet and the lock written, unless the run was permissive. Written
 // names what was written, Removed the outputs of an earlier run that no
-// longer hold and were taken away.
+// longer hold and were taken away. Empty lists the runs the source declares
+// without any file to download: each is blocking, so a run that holds one
+// is never complete (RELIABILITY.md M6).
 type Result struct {
 	Accession string
 	Files     []File
+	Empty     []string
 	Report    verifier.Report
 	Complete  bool
 	Entries   []samplesheet.Entry
@@ -211,7 +214,7 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 // single read, and says whether the run is complete: every file done and
 // nothing blocking against the source. It reads nothing.
 func Judge(files []File, decl verifier.Declaration) Result {
-	out := Result{Accession: decl.Accession, Files: files}
+	out := Result{Accession: decl.Accession, Files: files, Empty: emptyRuns(decl)}
 	out.Report = report(out.Files, decl)
 	out.Complete = complete(out)
 	return out
@@ -335,8 +338,22 @@ func report(files []File, decl verifier.Declaration) verifier.Report {
 	return verifier.CheckComputedAgainstSource(computed, decl, verifier.Options{})
 }
 
+// NoFileListed is what get and fetch say of a run the source declares
+// without any file to download.
+const NoFileListed = "the source lists no FASTQ file to download"
+
+func emptyRuns(decl verifier.Declaration) []string {
+	var out []string
+	for _, s := range decl.Samples {
+		if len(s.Artifacts) == 0 {
+			out = append(out, s.Accession)
+		}
+	}
+	return out
+}
+
 func complete(r Result) bool {
-	if len(r.Files) == 0 {
+	if len(r.Files) == 0 || len(r.Empty) > 0 {
 		return false
 	}
 	for _, f := range r.Files {
@@ -376,6 +393,9 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 	for _, s := range decl.Samples {
 		files := byRun[s.Accession]
 		if len(files) == 0 {
+			if len(s.Artifacts) == 0 {
+				excluded = append(excluded, Excluded{Run: s.Accession, Reason: NoFileListed})
+			}
 			continue
 		}
 		reason := notDone(files, reports)
@@ -585,11 +605,11 @@ func (f File) Severity() model.Severity {
 
 // ExitCode follows RELIABILITY.md §1 over the files and the comparison with
 // the source: 2 for anything fatal, 3 for anything blocking or for a
-// source that declares no file, 0 otherwise.
+// source that declares no file for a run, 0 otherwise.
 // permissive turns 3 into 0 and never touches 2.
 func (r Result) ExitCode(permissive bool) int {
 	code := r.Report.ExitCode(permissive)
-	if len(r.Files) == 0 && !permissive && code == verifier.ExitOK {
+	if (len(r.Files) == 0 || len(r.Empty) > 0) && !permissive && code == verifier.ExitOK {
 		code = verifier.ExitIncomplete
 	}
 	for _, f := range r.Files {
