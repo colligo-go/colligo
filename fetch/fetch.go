@@ -294,6 +294,10 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 	index := map[string]int{}
 	for _, i := range swapped {
 		old := &res.Files[i]
+		var why *SwappedError
+		if !errors.As(old.Err, &why) {
+			return fmt.Errorf("%s: only a file the source swapped is superseded, and its error is another: %w", old.Name, old.Err)
+		}
 		recorded := d.files[old.Name.String()]
 		sample, a, ok := d.declaredNow(old.Run, old.Declared.Name)
 		if !ok {
@@ -305,8 +309,6 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		if err := fsaccess.MkdirAll(sub.Raw); err != nil {
 			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
 		}
-		var why *SwappedError
-		errors.As(old.Err, &why)
 		if err := run.Supersede(ctx, f, swapReason(why, f.ID())); err != nil {
 			return err
 		}

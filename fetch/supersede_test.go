@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
@@ -375,5 +377,17 @@ func TestAKilledDownloadOfASwappedFileResumesInItsDirectory(t *testing.T) {
 	}
 	if swaps := openSwaps(t, s); strings.Contains(strings.Join(swaps, ","), " 0") {
 		t.Fatalf("swaps %q", swaps)
+	}
+}
+
+func TestOnlyASwappedFileIsSuperseded(t *testing.T) {
+	other := errors.New("the file is not a swap")
+	res := &Result{Files: []acquire.File{{Name: secret.NewName("/study/a.fastq.gz"), Err: other}}}
+	err := (&declaration{}).supersede(context.Background(), nil, nil, Options{}, res, []int{0}, source.Fetched{})
+	if !errors.Is(err, other) || !strings.Contains(err.Error(), "only a file the source swapped is superseded") {
+		t.Fatalf("%v: a file whose error is not a SwappedError must be refused, not superseded", err)
+	}
+	if res.Files[0].Status == model.StatusSuperseded {
+		t.Fatal("the file was marked superseded")
 	}
 }
