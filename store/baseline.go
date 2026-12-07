@@ -38,8 +38,9 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 
 // MarkVerified records what a read of a done file that passed every check
 // found: its BLAKE3 root, the time of the read in last_verified_at and the
-// baseline of the stat taken with it. A file that is not done is refused:
-// only a read that passed takes a file to verified.
+// baseline of the stat taken with it, and closes what an earlier verify
+// found failing in the file. A file that is not done is refused: only a
+// read that passed takes a file to verified.
 func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseline) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()
@@ -51,6 +52,7 @@ func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseli
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return fmt.Errorf("file %s is not done, so no read can mark it verified (%d rows, %v)", id, n, err)
 		}
-		return nil
+		_, err = tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND run_id IN (SELECT id FROM tool_runs WHERE step = 'verify')`, string(id))
+		return err
 	})
 }

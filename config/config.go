@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"lukechampine.com/blake3"
 
@@ -628,3 +631,21 @@ func (c Config) Hash() (string, error) {
 
 // Getenv is the environment of the process, for ApplyEnv.
 func Getenv(variable string) string { return os.Getenv(variable) }
+
+// Window is a duration of the configuration ("90d", "12h", "30m", "45s")
+// as a time.Duration: the scrub window of [verify], the recheck window of
+// [upstream].
+func Window(text string) (time.Duration, error) {
+	if !durationValue.MatchString(text) {
+		return 0, fmt.Errorf("%q is not a duration such as \"30d\", \"12h\", \"90m\" or \"45s\"", text)
+	}
+	n, err := strconv.ParseInt(text[:len(text)-1], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%q is too long a duration", text)
+	}
+	unit := map[byte]time.Duration{'s': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}[text[len(text)-1]]
+	if n > int64(math.MaxInt64/unit) {
+		return 0, fmt.Errorf("%q is too long a duration", text)
+	}
+	return time.Duration(n) * unit, nil
+}

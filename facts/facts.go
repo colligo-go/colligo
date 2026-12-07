@@ -37,6 +37,10 @@ type Options struct {
 	// goroutine beside the hashes and extractors: the .part writer of a
 	// download is one. An error from a sink ends the read and is returned.
 	Sinks []io.Writer
+	// SkipExtractors runs no format extractor: the read computes only the
+	// hashes, and the facts come from the store, keyed by the root
+	// (WithStored). Content stays unknown for a compressed file.
+	SkipExtractors bool
 }
 
 type Result struct {
@@ -88,11 +92,17 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 		inner  format.Extractor
 		contnr format.Extractor
 	)
-	if res.Container == format.ContainerNone {
+	switch {
+	case res.Container == format.ContainerNone:
 		res.Content = format.DetectContent(head)
-		inner = contentExtractor(opts.Format, res.Content, opts.Identify)
-	} else if v, ok := format.Lookup(res.Container); ok {
-		contnr = v.NewExtractor()
+		if !opts.SkipExtractors {
+			inner = contentExtractor(opts.Format, res.Content, opts.Identify)
+		}
+	case opts.SkipExtractors:
+	default:
+		if v, ok := format.Lookup(res.Container); ok {
+			contnr = v.NewExtractor()
+		}
 	}
 
 	var consumers []consumer

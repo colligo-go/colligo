@@ -35,9 +35,19 @@ import (
 )
 
 // Commands are the commands of the heavy door.
-var Commands = []string{"fetch"}
+var Commands = []string{"fetch", "verify"}
+
+// Run runs the heavy command named by command.
+func Run(command string, args []string, stdout, stderr io.Writer) int {
+	switch command {
+	case "verify":
+		return Verify(args, stdout, stderr)
+	}
+	return Fetch(args, stdout, stderr, nil)
+}
 
 type fetchSettings struct {
+	command     string
 	configFile  string
 	db          string
 	journalMode string
@@ -76,7 +86,7 @@ flags:
 // the real one.
 func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int {
 	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
-	s := &fetchSettings{}
+	s := &fetchSettings{command: "fetch"}
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on a network one")
@@ -196,14 +206,18 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
-	if given(fs, "jobs") {
-		if s.jobs < 1 {
-			return cfg, errors.New("--jobs takes a number of files above 0")
-		}
+	jobs := given(fs, "jobs")
+	if jobs && s.jobs < 1 {
+		return cfg, errors.New("--jobs takes a number of files above 0")
+	}
+	if jobs && s.command == "fetch" {
 		flags.Jobs = s.jobs
 	}
 	if err := cfg.ApplyFlags(flags); err != nil {
 		return cfg, err
+	}
+	if jobs && s.command == "verify" {
+		cfg.Verify.Workers = s.jobs
 	}
 	abs, err := fsaccess.Absolute(cfg.Study.DB.Raw)
 	if err != nil {
@@ -292,7 +306,7 @@ func codeOf(err error) int {
 }
 
 func argvShape(fs *flag.FlagSet) string {
-	parts := []string{"fetch"}
+	parts := []string{fs.Name()}
 	var names []string
 	fs.Visit(func(f *flag.Flag) { names = append(names, f.Name) })
 	sort.Strings(names)
@@ -328,21 +342,33 @@ func interruption(in *store.Interruption, s *fetchSettings) string {
 	for _, e := range in.Experiments {
 		tokens = append(tokens, resumeToken(e))
 	}
-	command := "colligo fetch"
+	command := "colligo " + in.Step
 	if s.configFile != "" {
 		command += " --config " + shellQuote(s.configFile)
 	}
 	if s.db != "" {
 		command += " --db " + shellQuote(s.db)
 	}
-	for _, t := range tokens {
-		command += " " + shellQuote(t)
+	if in.Step == "fetch" {
+		for _, t := range tokens {
+			command += " " + shellQuote(t)
+		}
 	}
-	files := "files are"
-	if in.NotDone == 1 {
-		files = "file is"
+	var left []string
+	if in.NotDone > 0 {
+		left = append(left, fmt.Sprintf("%d %s not done (%s)", in.NotDone, plural(in.NotDone, "file is", "files are"), strings.Join(tokens, ", ")))
 	}
-	return fmt.Sprintf("colligo: the %s started at %s %s; %d %s not done (%s)\n  to resume: %s", in.Step, in.StartedAt, how, in.NotDone, files, strings.Join(tokens, ", "), command)
+	if in.NotVerified > 0 {
+		left = append(left, fmt.Sprintf("%d done %s not verified by it", in.NotVerified, plural(in.NotVerified, "file was", "files were")))
+	}
+	return fmt.Sprintf("colligo: the %s started at %s %s; %s\n  to resume: %s", in.Step, in.StartedAt, how, strings.Join(left, "; "), command)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func shellQuote(v string) string {

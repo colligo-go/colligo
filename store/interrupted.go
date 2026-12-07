@@ -8,14 +8,16 @@ import (
 
 // Interruption is the last fetch or verify of the study when it never wrote
 // its end (the process was killed) or ended interrupted (exit 4), with files
-// still outside done: RELIABILITY.md M7. Experiments are the ones whose
-// files are not all done, for the command that resumes them.
+// still outside done, or, for a verify, done files it did not verify:
+// RELIABILITY.md M7. Experiments are the ones whose files are not all
+// done, for the command that resumes them.
 type Interruption struct {
 	RunID       int64
 	Step        string
 	StartedAt   string
 	Cancelled   bool
 	NotDone     int
+	NotVerified int
 	Experiments []ExperimentRef
 }
 
@@ -67,7 +69,12 @@ func (s *Store) findInterruption(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
-	if in.NotDone > 0 {
+	if in.Step == "verify" {
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE status = 'done' AND (last_verified_at IS NULL OR last_verified_at < ?)`, in.StartedAt).Scan(&in.NotVerified); err != nil {
+			return &OpenError{Name: s.name, Reason: "cannot count the files the interrupted verify did not read", Err: err}
+		}
+	}
+	if in.NotDone > 0 || in.NotVerified > 0 {
 		s.interrupted = &in
 	}
 	return nil
