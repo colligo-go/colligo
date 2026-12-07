@@ -175,3 +175,41 @@ func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testin
 		t.Fatalf("exit %d", code)
 	}
 }
+
+func TestASwapIsSupersededInFetchAndListedApartByStatus(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
+		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'G'))})
+	c.fetched()
+	c.ena.Swap("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 20, 60, 'T')))
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
+	for _, want := range []string{"(PRJEB0001): 3 of 3 files done", "superseded: ", "the source swapped the file", "must run again"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
+		}
+	}
+	if code != verifier.ExitIncomplete {
+		t.Fatalf("exit %d: the run that finds a swap is blocking", code)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "~ ena/PRJEB0001/SRR0000002.fastq.gz  superseded by ena/PRJEB0001/") || !strings.Contains(stdout, "custody: 3 verified") || !strings.Contains(stdout, "COMPLETE AND VERIFIED") {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	var doc struct {
+		Superseded []struct {
+			Path string  `json:"path"`
+			By   *string `json:"superseded_by"`
+		} `json:"superseded"`
+		Files []struct{} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Superseded) != 1 || doc.Superseded[0].Path != "ena/PRJEB0001/SRR0000002.fastq.gz" || doc.Superseded[0].By == nil || !strings.HasSuffix(*doc.Superseded[0].By, "/SRR0000002.fastq.gz") || len(doc.Files) != 3 {
+		t.Fatalf("json %+v", doc)
+	}
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("the fetch after the swap: exit %d\n%s", code, stdout)
+	}
+}

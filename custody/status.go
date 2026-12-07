@@ -43,6 +43,19 @@ type FileCustody struct {
 	Gone           bool
 }
 
+// SupersededFile is a file the source swapped under the same URL
+// (RELIABILITY.md M2): it stays at Path, outside custody and the funnel,
+// and By is the path of the file that superseded it, empty when no row
+// supersedes it.
+type SupersededFile struct {
+	ID         store.FileID
+	Source     string
+	Experiment string
+	Sample     string
+	Path       secret.Name
+	By         secret.Name
+}
+
 // SampleSummary is the funnel of one sample: the files declared, those
 // done and those whose custody is verified. A superseded file is in none.
 type SampleSummary struct {
@@ -69,12 +82,15 @@ type ExperimentSummary struct {
 }
 
 // Report is the state of the study at At, under a window of Window.
-// Open holds every discrepancy not resolved, the most severe first.
+// Files holds every file under custody; Superseded the files the source
+// swapped, which have none. Open holds every discrepancy not resolved, the
+// most severe first.
 type Report struct {
 	At          time.Time
 	Window      time.Duration
 	Experiments []ExperimentSummary
 	Files       []FileCustody
+	Superseded  []SupersededFile
 	Open        []store.OpenDiscrepancy
 	Interrupted *store.Interruption
 }
@@ -171,11 +187,18 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			findings[d.File] = d
 		}
 	}
+	by := map[store.FileID]secret.Name{}
+	for _, f := range files {
+		if f.Supersedes != "" {
+			by[f.Supersedes] = f.Path
+		}
+	}
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
 		if f.Status == model.StatusSuperseded {
+			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
 		c := FileCustody{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, Status: f.Status, LastVerifiedAt: f.LastVerifiedAt}

@@ -121,6 +121,7 @@ var domainTypes = map[string]reflect.Type{
 	"custody.FileCustody":          reflect.TypeOf(custody.FileCustody{}),
 	"custody.Report":               reflect.TypeOf(custody.Report{}),
 	"custody.SampleSummary":        reflect.TypeOf(custody.SampleSummary{}),
+	"custody.SupersededFile":       reflect.TypeOf(custody.SupersededFile{}),
 	"custody.StatusOptions":        reflect.TypeOf(custody.StatusOptions{}),
 	"custody.FileResult":           reflect.TypeOf(custody.FileResult{}),
 	"custody.Mode":                 reflect.TypeOf(custody.Mode(0)),

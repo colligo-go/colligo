@@ -159,6 +159,13 @@ type custodyDoc struct {
 	LastVerifiedAt *string         `json:"last_verified_at"`
 }
 
+type supersededDoc struct {
+	Path       secret.Name  `json:"path"`
+	Experiment string       `json:"experiment"`
+	Sample     string       `json:"sample"`
+	By         *secret.Name `json:"superseded_by"`
+}
+
 type discrepancyDoc struct {
 	Severity   model.Severity `json:"severity"`
 	Field      string         `json:"field"`
@@ -185,6 +192,7 @@ type statusDoc struct {
 	Experiments   []experimentStatusDoc   `json:"experiments"`
 	Custody       map[custody.Custody]int `json:"custody"`
 	Files         []custodyDoc            `json:"files"`
+	Superseded    []supersededDoc         `json:"superseded"`
 	Open          map[model.Severity]int  `json:"open_discrepancies"`
 	Discrepancies []discrepancyDoc        `json:"discrepancies"`
 	Interrupted   *interruptionDoc        `json:"interrupted"`
@@ -197,7 +205,7 @@ func experimentToken(source, id string) string {
 
 func statusDocument(r custody.Report, code int) statusDoc {
 	doc := statusDoc{SchemaVersion: 1, At: r.At.UTC().Format(time.RFC3339), Window: custody.Days(r.Window), Complete: r.Complete(),
-		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
+		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Superseded: []supersededDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
@@ -207,6 +215,15 @@ func statusDocument(r custody.Report, code int) statusDoc {
 			d.LastVerifiedAt = &at
 		}
 		doc.Files = append(doc.Files, d)
+	}
+	for _, f := range r.Superseded {
+		paths[f.ID] = f.Path
+		d := supersededDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample}
+		if f.By.String() != "" {
+			by := f.By
+			d.By = &by
+		}
+		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
 		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}}
@@ -272,10 +289,20 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			}
 		}
 	}
+	for _, f := range r.Superseded {
+		by := "no file yet"
+		if f.By.String() != "" {
+			by = f.By.String()
+		}
+		lines = append(lines, fmt.Sprintf("  ~ %s  superseded by %s: the source swapped it under the same URL; it stays where it is, outside custody, and every result that used it is stale", f.Path, by))
+	}
 	open := r.OpenBySeverity()
 	lines = append(lines, fmt.Sprintf("open discrepancies: %d fatal, %d blocking, %d advisory", open[model.Fatal], open[model.Blocking], open[model.Advisory]))
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
+		paths[f.ID] = f.Path
+	}
+	for _, f := range r.Superseded {
 		paths[f.ID] = f.Path
 	}
 	sources := map[string]string{}
