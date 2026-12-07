@@ -132,6 +132,27 @@ On 2026-12-06, from the same machine and connection as `get` (41.7 KB/s measured
 
 The study database after the two runs: 2 rows of `tool_runs` with the same `config_hash` (exit 2, then 0), 24 files `done` with their BLAKE3 root, 38 groups `verified`, 147 rows of `file_events`, 4 responses in `raw_responses` (11,838 bytes kept as 4,395 with zstd), 24 `digests` facts plus the format facts of each extractor (`fastq-5`, `gtf-2`, `fasta-3`, `gzip-1`) recorded once each, 2 `reference_assets` (`gtf` and `transcripts`, GRCh38, `confirmed`) and no discrepancy.
 
+## `colligo verify` and `colligo status`
+
+On 2026-12-06, `colligo fetch --config colligo.toml ena:PRJDB2953` into a new study (22 files, 26,045,733 bytes, exit 0 in about 2 minutes), then, on the same machine with the files in the page cache:
+
+| Command                     | Outcome                                                                                       | Time    |
+| --------------------------- | --------------------------------------------------------------------------------------------- | ------- |
+| `status`                    | complete, `22 → 22 → 22`, 22 `verified` (the read of the download is the funnel), exit 0      | 0.06 s  |
+| `verify`                    | 0 bytes read, 22 `unchanged`, and the line that says a `stat` is not a verification, exit 0   | 0.06 s  |
+| `verify --deep`             | 26,045,733 bytes read, 22 `verified`, facts reused by the root (no extractor ran), exit 0     | 0.34 s  |
+| `verify --deep`, again      | the same                                                                                      | 0.37 s  |
+
+On a copy of the study (`cp -a`; the original was never touched):
+
+- The first gated `verify` read all 22 files (0.44 s) and verified them: a copy has new inodes, so no `stat` equals its baseline. Copying or restoring a study costs one full read, and then the gate holds again.
+- One byte at offset 1,109,091 of `DRR021373_2.fastq.gz` (2,218,183 bytes) was inverted in place, and `touch -r` put back its modification time: size, mtime to the nanosecond and inode unchanged.
+- The gated `verify` read nothing and said `NOTHING FOUND … 22 not read (stat unchanged)`, exit 0 (0.05 s), and `status` still showed 22 `verified`: the gate cannot see it, and the output says it did not look.
+- `verify --deep` (0.60 s): `21 verified, 1 stale`, `group 0 of 1 no longer matches the chaining value verified when the file was downloaded`, exit 2. The files of PRJDB2953 are all below 8 MiB, so each has one group; the tests cover a byte in group 1 of 3 (`TESTING.md` §6.8).
+- `status`: `incomplete: 22 files … → 21 downloaded → 21 verified`, the file `invalid` with its reason, `1 fatal` open `groups_diverged` naming it, exit 2 (0.04 s).
+- `fetch` over it: the first attempt never reached the ENA (the filereport timed out four times, exit 2, nothing written); the second ended `21 of 22 files done` and the file `stale: … the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch`, exit 2. Its MD5 was unchanged, no `.part` appeared and its status stayed `stale`.
+- With the file removed, `fetch` downloaded it again under a new journal (`file_events`: `done → stale`, then `NULL → pending` with "a new journal: the file was stale and its bytes are gone", then up to `done`), exit 0 in 25 s, and `status` was complete and verified again, with the `fatal` discrepancy closed by the read that passed.
+
 ## GENCODE
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
