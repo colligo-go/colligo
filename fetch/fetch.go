@@ -189,7 +189,11 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		if f.Status != model.StatusDone || f.Err != nil {
 			continue
 		}
-		if err := run.SetRoot(ctx, file.ID(), f.Facts.RootHex()); err != nil {
+		baseline, err := store.StatBaseline(f.Name)
+		if err != nil {
+			return res, &downloader.DiskError{Name: f.Name, Op: "stat", Err: err}
+		}
+		if err := run.MarkVerified(ctx, file.ID(), f.Facts.RootHex(), baseline); err != nil {
 			return res, err
 		}
 		if re, ok := declared.done[f.Name.String()]; ok {

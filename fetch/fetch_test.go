@@ -179,6 +179,52 @@ func TestASecondFetchReadsAgainAndNeverRecordsAFactTwice(t *testing.T) {
 	}
 }
 
+func (s *study) baseline(path string) (store.Baseline, sql.NullString) {
+	s.t.Helper()
+	var b store.Baseline
+	var at sql.NullString
+	var size, inode sql.NullInt64
+	var mtime sql.NullString
+	if err := s.query(`SELECT last_verified_at, verified_size, verified_mtime, verified_inode FROM files WHERE path = ?`, path).Scan(&at, &size, &mtime, &inode); err != nil {
+		s.t.Fatal(err)
+	}
+	b.Size, b.MTime, b.Inode = size.Int64, mtime.String, inode.Int64
+	return b, at
+}
+
+func TestAFileDoneByFetchHasItsReadAndBaselineRecorded(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if _, err := s.run(s.enaRequest("PRJEB0001")); err != nil {
+		t.Fatal(err)
+	}
+	var unverified int
+	if err := s.query(`SELECT count(*) FROM files WHERE status = 'done' AND (last_verified_at IS NULL OR verified_size IS NULL OR verified_mtime IS NULL OR verified_inode IS NULL)`).Scan(&unverified); err != nil || unverified != 0 {
+		t.Fatalf("%d done files without their read and baseline (%v)", unverified, err)
+	}
+	rel := "ena/PRJEB0001/SRR0000002.fastq.gz"
+	name := secret.NewName(filepath.Join(s.root, rel))
+	want, err := store.StatBaseline(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, first := s.baseline(rel)
+	if got != want || want.Inode == 0 {
+		t.Fatalf("baseline %+v, the stat of the file is %+v", got, want)
+	}
+	later := time.Now().Add(time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(s.root, rel), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("second fetch complete %v: %v", res.Complete, err)
+	}
+	again, second := s.baseline(rel)
+	if again.MTime != later.UTC().Format("2006-01-02T15:04:05.000000000Z") || again.Size != want.Size || second.String < first.String || !second.Valid {
+		t.Fatalf("after a read that passed: baseline %+v at %s, before %+v at %s", again, second.String, got, first.String)
+	}
+}
+
 func TestAFileThatFailsLeavesTheStudyIncomplete(t *testing.T) {
 	s := newStudy(t)
 	s.pairedAndSingle()

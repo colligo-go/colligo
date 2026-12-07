@@ -140,6 +140,7 @@ var domainTypes = map[string]reflect.Type{
 	"config.SyntaxError":           reflect.TypeOf(config.SyntaxError{}),
 	"config.Upstream":              reflect.TypeOf(config.Upstream{}),
 	"config.Verify":                reflect.TypeOf(config.Verify{}),
+	"store.Baseline":               reflect.TypeOf(store.Baseline{}),
 	"store.Change":                 reflect.TypeOf(store.Change{}),
 	"store.ContractError":          reflect.TypeOf(store.ContractError{}),
 	"store.ExperimentRef":          reflect.TypeOf(store.ExperimentRef{}),
