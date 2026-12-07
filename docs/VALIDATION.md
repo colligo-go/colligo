@@ -153,6 +153,21 @@ On a copy of the study (`cp -a`; the original was never touched):
 - `fetch` over it: the first attempt never reached the ENA (the filereport timed out four times, exit 2, nothing written); the second ended `21 of 22 files done` and the file `stale: … the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch`, exit 2. Its MD5 was unchanged, no `.part` appeared and its status stayed `stale`.
 - With the file removed, `fetch` downloaded it again under a new journal (`file_events`: `done → stale`, then `NULL → pending` with "a new journal: the file was stale and its bytes are gone", then up to `done`), exit 0 in 25 s, and `status` was complete and verified again, with the `fatal` discrepancy closed by the read that passed.
 
+## Long reads
+
+On 2026-12-07, before any download, the path of a FASTQ line was searched for a buffer with a fixed limit and none was found: the extractor keeps at most 64 KiB of a line, for the read ID, and counts the length of every line whole (`facts/longread_test.go`, reads up to 3.1 Mb). Then four public runs of the ENA, chosen by `fastq_bytes` for a link of 30–150 KB/s per connection, two Oxford Nanopore and two PacBio, were downloaded with `colligo get` into one directory each and with `colligo fetch` into one study. Independent count: `zcat | awk` over each file and `md5sum` against the `fastq_md5` of a fresh filereport, sharing no code with Colligo.
+
+| Run | Platform, model | Bytes | Reads | Bases | Longest read | `get` | `fetch` |
+|---|---|---|---|---|---|---|---|
+| DRR287333 | Nanopore, MinION | 2,039,159 | 486 | 2,067,369 | 42,874 | exit 0, 39 s | exit 0, 26 s |
+| DRR1081657 | Nanopore, MinION | 2,119,728 | 4,748 | 3,152,385 | 315,250 | exit 0, 34 s | exit 0, 88 s |
+| SRR20314339 | PacBio, Sequel (subreads) | 816,063 | 2 | 2,833,760 | 2,786,781 | exit 0, 6 s | exit 0, 18 s |
+| SRR23435627 | PacBio, RS II (subreads) | 645,860 | 3 | 2,251,884 | 1,929,825 | exit 0, 11 s | exit 0, 175 s |
+
+On all four, the reads and bases of Colligo, of `zcat | awk` and of `read_count`/`base_count` are the same numbers, and the MD5 equals `fastq_md5`; each run matches the ENA (`count_mismatch` and `read_count_unexplained` pass, `layout_mismatch` passes for a SINGLE run with no pair). A single-end long-read run is one read per spot, so `read_count` counts reads directly. The longest read, 2,786,781 bases in a sequence line of 2.8 MB and a quality line of the same length, went through the download, the extractor and the `.colligo.json` without a difference. `verify --deep` over the study read 5,620,810 bytes (the four files) and verified all four, exit 0; `status` showed each run `complete`, `1 → 1 → 1`, 4 `verified`, 0 discrepancies. The times are those of the connection: none of these files is larger than one 8 MiB group, and no attempt failed.
+
+A run without `fastq_ftp` is an observation, not something built in this session: `ERR1713485` (Nanopore, MinION) lists only its submitted files in the native format (`OXFORDNANOPORE_NATIVE`, 1,891,344,841 bytes) and `read_count` 0. `colligo get` says `the source lists no FASTQ file to download`, writes no samplesheet, skips the three count checks with `ENA lists no file for the run`, and exits 3. `colligo fetch` exits 3 too, but says only `0 of 0 files done` and `run colligo fetch again to resume what can move`, which no run will change, and `status` shows the experiment `incomplete: 0 files (0 declared by the source)` with no discrepancy. The message of `fetch` should say what `get` says; that, and downloading submitted files, are not in this slice.
+
 ## GENCODE
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
