@@ -499,3 +499,43 @@ func TestTheExitCodeOfAVerify(t *testing.T) {
 		}
 	}
 }
+
+func TestAFileWhoseSizeChangedIsStaleAndSaysHow(t *testing.T) {
+	s := fetched(t)
+	rel := "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	info, err := os.Stat(s.path(rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(s.path(rel), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("tail")); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	res := s.verify(Options{})
+	got := byPath(res)[rel]
+	want := fmt.Sprintf("its size is %d bytes instead of %d, and group 0 of 1 no longer matches", info.Size()+4, info.Size())
+	if got.Outcome != Stale || got.Severity != model.Fatal || !strings.Contains(got.Reason, want) {
+		t.Fatalf("result %+v", got)
+	}
+	if err := os.Truncate(s.path(big), facts.GroupSize+10); err != nil {
+		t.Fatal(err)
+	}
+	got = byPath(s.verify(Options{}))[big]
+	if got.Outcome != Stale || !strings.Contains(got.Reason, "and groups 1 and 2 of 3 no longer match") || len(got.Diverging) != 2 || got.Diverging[1] != 2 {
+		t.Fatalf("truncated %+v", got)
+	}
+}
+
+func TestTrustMtimeOnAFileWithoutABaselineSaysSoAndReadsNothing(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE files SET verified_size = NULL, verified_mtime = NULL, verified_inode = NULL WHERE path = ?`, big)
+	res := s.verify(Options{Mode: TrustMtime})
+	got := byPath(res)[big]
+	if got.Outcome != Changed || got.Severity != model.Blocking || got.Read != 0 || !strings.Contains(got.Reason, "no baseline") || res.ExitCode(false) != verifier.ExitIncomplete {
+		t.Fatalf("result %+v exit %d", got, res.ExitCode(false))
+	}
+}
