@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/model"
@@ -680,5 +681,97 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 	var events int
 	if err := s.query(`SELECT count(DISTINCT run_id) FROM file_events`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("events from %d runs, want the killed one and the resume (%v)", events, err)
+	}
+}
+
+func (s *study) markStale(rel string) {
+	s.t.Helper()
+	st, err := store.Open(context.Background(), s.db, store.WithStudy("test", "public"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer st.Close()
+	run, err := st.BeginRun(context.Background(), store.RunMeta{Step: "verify", ArgvShape: "verify"})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var id string
+	if err := s.query(`SELECT id FROM files WHERE path = ?`, rel).Scan(&id); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := run.MarkStale(context.Background(), store.FileID(id), []int{0}, store.Finding{Field: "groups_diverged", Observed: "group 0 of 1 no longer matches"}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := run.End(verifier.ExitFatal); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func TestAFetchOverAStaleFileWritesAndDeletesNothingUntilTheFileIsRemoved(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
+	}
+	rel := "ena/PRJEB0001/" + single
+	path := filepath.Join(s.root, filepath.FromSlash(rel))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[20] ^= 0xff
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.markStale(rel)
+	requests := len(s.ena.Requests())
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stale *downloader.StaleError
+	var got *acquire.File
+	for i := range res.Files {
+		if res.Files[i].Name.String() == path {
+			got = &res.Files[i]
+		}
+	}
+	if got == nil || !errors.As(got.Err, &stale) || got.Status != model.StatusStale || res.Complete || res.ExitCode(true) != verifier.ExitFatal {
+		t.Fatalf("file %+v complete %v exit %d", got, res.Complete, res.ExitCode(true))
+	}
+	if msg := stale.Error(); !strings.Contains(msg, "stays where it is") || !strings.Contains(msg, "remove it and run fetch") {
+		t.Fatalf("message %q", msg)
+	}
+	if after := s.ena.Requests(); len(after) != requests {
+		t.Fatalf("the stale file was requested: %v", after[requests:])
+	}
+	if disk, err := os.ReadFile(path); err != nil || md5Of(disk) != md5Of(data) {
+		t.Fatalf("the stale file changed on disk (%v)", err)
+	}
+	if _, err := os.Stat(path + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a .part was written next to the stale file (%v)", err)
+	}
+	var status string
+	if err := s.query(`SELECT status FROM files WHERE path = ?`, rel).Scan(&status); err != nil || status != "stale" {
+		t.Fatalf("status %s (%v)", status, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("fetch after the stale file was removed: complete %v (%v) %+v", res.Complete, err, res.Files)
+	}
+	var reason, diverged string
+	if err := s.query(`SELECT status,
+		(SELECT reason FROM file_events WHERE file_id = files.id AND from_status IS NULL ORDER BY id DESC LIMIT 1),
+		(SELECT group_concat(state) FROM file_groups WHERE file_id = files.id)
+		FROM files WHERE path = ?`, rel).Scan(&status, &reason, &diverged); err != nil {
+		t.Fatal(err)
+	}
+	if status != "done" || !strings.Contains(reason, "the file was stale and its bytes are gone") || diverged != "verified" {
+		t.Fatalf("status %s, new journal %q, groups %s", status, reason, diverged)
+	}
+	if disk, err := os.ReadFile(path); err != nil || md5Of(disk) == md5Of(data) {
+		t.Fatalf("the file was not downloaded again (%v)", err)
 	}
 }

@@ -101,6 +101,7 @@ var domainTypes = map[string]reflect.Type{
 	"downloader.AbandonedError":    reflect.TypeOf(downloader.AbandonedError{}),
 	"downloader.StateError":        reflect.TypeOf(downloader.StateError{}),
 	"downloader.RecheckError":      reflect.TypeOf(downloader.RecheckError{}),
+	"downloader.StaleError":        reflect.TypeOf(downloader.StaleError{}),
 	"downloader.LowSpaceError":     reflect.TypeOf(downloader.LowSpaceError{}),
 	"downloader.SpaceGuard":        reflect.TypeOf(downloader.SpaceGuard{}),
 	"verifier.Computed":            reflect.TypeOf(verifier.Computed{}),

@@ -671,6 +671,19 @@ func (s *session) recheck(ctx context.Context) (Result, error) {
 	return s.outcome(), nil
 }
 
+func (s *session) overStale(ctx context.Context) (Result, error) {
+	there, err := s.d.fs.Exists(s.req.Name.Raw)
+	if err != nil {
+		return s.outcome(), &DiskError{Name: s.req.Name, Op: "stat", Err: err}
+	}
+	if there {
+		return s.outcome(), &StaleError{Name: s.req.Name}
+	}
+	s.d.logger.Warn("file recorded as stale was removed; downloading it again", logf.Name("file", s.req.Name))
+	s.state, s.validator = NewState(), ""
+	return s.run(ctx)
+}
+
 func (s *session) reexamine(ctx context.Context) (Result, error) {
 	target, err := s.keptBytes()
 	if err != nil {

@@ -160,8 +160,8 @@ func (s State) Validate() error {
 
 // Succeeds reports whether s may follow prev in a journal. Events are only
 // appended: s must hold every event of prev, in order, and may add more. The
-// one exception is a new journal for a file that was done or invalid and
-// whose bytes are gone (Downloader.Get starts it with NewState): its events
+// one exception is a new journal for a file that was done, invalid or stale
+// and whose bytes are gone (Downloader.Get starts it with NewState): its events
 // start again from pending, and the journal keeps the earlier ones.
 func (s State) Succeeds(prev State) error {
 	if len(s.Events) >= len(prev.Events) && sameEvents(s.Events[:len(prev.Events)], prev.Events) {
@@ -180,7 +180,7 @@ func (s State) Restart(prev State) bool {
 }
 
 func restartable(status model.Status) bool {
-	return status == model.StatusDone || status == model.StatusInvalid
+	return status == model.StatusDone || status == model.StatusInvalid || status == model.StatusStale
 }
 
 func sameEvents(a, b []Event) bool {

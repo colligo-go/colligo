@@ -235,6 +235,20 @@ func (e *StateError) Error() string {
 
 func (*StateError) Severity() model.Severity { return model.Fatal }
 
+// StaleError is a file that verify found no longer matching what was
+// verified when it was downloaded (status stale) and that is still under
+// its final name. Repairing it is not built: nothing is written or deleted,
+// and removing the file is what lets the next fetch download it again.
+type StaleError struct {
+	Name secret.Name
+}
+
+func (e *StaleError) Error() string {
+	return fmt.Sprintf("%s: stale: verify found it no longer matches what was verified when it was downloaded; the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch", e.Name)
+}
+
+func (*StaleError) Severity() model.Severity { return model.Fatal }
+
 // RecheckError is a file whose journal says done but whose bytes, read
 // again, are not the ones that were verified: a journal is a claim, and a
 // claim never stands in for reading the file. The journal is left as it is,

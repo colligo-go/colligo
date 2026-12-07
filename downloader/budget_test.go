@@ -1,10 +1,13 @@
 package downloader
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -181,5 +184,65 @@ func TestDoneWhoseFileIsGoneIsDownloadedAgainUnderANewJournal(t *testing.T) {
 	want := []model.Status{model.StatusQueued, model.StatusDownloading, model.StatusVerifying, model.StatusValidating, model.StatusDone}
 	if got := statusesOf(r.durableState()); !equalStatuses(got, want) {
 		t.Fatalf("events %v: the journal of the lost file was kept", got)
+	}
+}
+
+func (r *rig) markStale() {
+	r.t.Helper()
+	st, err := r.durableState().transition(model.StatusStale, time.Unix(0, 0))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := r.journal().Commit(context.Background(), st, Durable); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestStaleIsNeverRepairedWhileTheFileIsThere(t *testing.T) {
+	r := newRig(t, largeContent())
+	r.expectDone(r.get())
+	if !r.mem.Damage(r.req.Name.Raw, facts.GroupSize+100) {
+		t.Fatal("cannot damage the final file")
+	}
+	damaged, _ := r.final()
+	damaged = append([]byte(nil), damaged...)
+	r.markStale()
+	before := r.durableState()
+	requests := r.origin.requestCount()
+	res, err := r.get()
+	var stale *StaleError
+	if !errors.As(err, &stale) || stale.Severity() != model.Fatal || res.Status != model.StatusStale {
+		t.Fatalf("status %s error %v", res.Status, err)
+	}
+	if r.origin.requestCount() != requests {
+		t.Fatal("a stale file was requested")
+	}
+	if got, _ := r.final(); !bytes.Equal(got, damaged) {
+		t.Fatal("the stale file changed")
+	}
+	if _, there := r.part(); there {
+		t.Fatal("a .part was written for a stale file")
+	}
+	if got := r.durableState(); len(got.Events) != len(before.Events) {
+		t.Fatalf("the journal changed: %v", statusesOf(got))
+	}
+	for _, op := range r.faulty.Ops() {
+		if op.Kind == fsaccess.OpRead && op.Base == "reads.fastq" {
+			t.Fatal("a stale file was read: there is nothing to check it against until it is downloaded again")
+		}
+	}
+}
+
+func TestStaleWhoseFileWasRemovedIsDownloadedAgainUnderANewJournal(t *testing.T) {
+	r := newRig(t, smallContent())
+	r.expectDone(r.get())
+	r.markStale()
+	if err := r.mem.Remove(r.req.Name.Raw); err != nil {
+		t.Fatal(err)
+	}
+	r.expectDone(r.get())
+	want := []model.Status{model.StatusQueued, model.StatusDownloading, model.StatusVerifying, model.StatusValidating, model.StatusDone}
+	if got := statusesOf(r.durableState()); !equalStatuses(got, want) {
+		t.Fatalf("events %v", got)
 	}
 }
