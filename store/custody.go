@@ -177,12 +177,16 @@ func GroupList(groups []int, total int) string {
 
 // SaveFinding records a check that a read of a done file failed, with the
 // severity of the assertion; it stays open until a later read of the file
-// passes (MarkVerified).
+// passes (MarkVerified). A finding a verify already holds open for the same
+// file and field is not recorded again: a second read of the same content
+// fails the same check.
 func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity model.Severity) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
-			VALUES (?, (SELECT sm.experiment_id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE f.id = ?), ?, ?, ?, ?, ?, ?)`,
-			run, string(id), string(id), f.Field, nullable(f.Declared), nullable(f.Observed), string(severity), r.s.timestamp())
+			SELECT ?, (SELECT sm.experiment_id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE f.id = ?), ?, ?, ?, ?, ?, ?
+			WHERE NOT EXISTS (SELECT 1 FROM discrepancies d JOIN tool_runs t ON t.id = d.run_id
+				WHERE d.file_id = ? AND d.field = ? AND d.resolved = 0 AND t.step = 'verify')`,
+			run, string(id), string(id), f.Field, nullable(f.Declared), nullable(f.Observed), string(severity), r.s.timestamp(), string(id), f.Field)
 		return err
 	})
 }

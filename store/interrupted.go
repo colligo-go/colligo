@@ -9,8 +9,11 @@ import (
 // Interruption is the last fetch or verify of the study when it never wrote
 // its end (the process was killed) or ended interrupted (exit 4), with files
 // still outside done, or, for a verify, done files it did not verify:
-// RELIABILITY.md M7; a superseded file counts nowhere. Experiments are the
-// ones whose files are not all done, for the command that resumes them.
+// RELIABILITY.md M7. NotDone counts the files a fetch would still move,
+// neither stale nor superseded; Stale the files verify found no longer
+// matching, which no command resumes; a superseded file counts nowhere.
+// Experiments are the ones with files not done, for the command that
+// resumes them.
 type Interruption struct {
 	RunID       int64
 	Step        string
@@ -18,6 +21,7 @@ type Interruption struct {
 	Cancelled   bool
 	NotDone     int
 	NotVerified int
+	Stale       int
 	Experiments []ExperimentRef
 }
 
@@ -52,7 +56,7 @@ func (s *Store) findInterruption(ctx context.Context) error {
 		return nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id JOIN experiments e ON e.id = s.experiment_id
-		WHERE f.status NOT IN ('done', 'superseded') GROUP BY e.source, e.id ORDER BY e.id`)
+		WHERE f.status NOT IN ('done', 'stale', 'superseded') GROUP BY e.source, e.id ORDER BY e.id`)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
@@ -69,12 +73,15 @@ func (s *Store) findInterruption(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE status = 'stale'`).Scan(&in.Stale); err != nil {
+		return &OpenError{Name: s.name, Reason: "cannot count the stale files", Err: err}
+	}
 	if in.Step == "verify" {
 		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE status = 'done' AND (last_verified_at IS NULL OR last_verified_at < ?)`, in.StartedAt).Scan(&in.NotVerified); err != nil {
 			return &OpenError{Name: s.name, Reason: "cannot count the files the interrupted verify did not read", Err: err}
 		}
 	}
-	if in.NotDone > 0 || in.NotVerified > 0 {
+	if in.NotDone > 0 || in.NotVerified > 0 || in.Stale > 0 {
 		s.interrupted = &in
 	}
 	return nil

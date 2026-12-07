@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -211,5 +213,16 @@ func TestASwapIsSupersededInFetchAndListedApartByStatus(t *testing.T) {
 	}
 	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
 		t.Fatalf("the fetch after the swap: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestTheJSONOfAnInterruptionCountsStaleFilesApart(t *testing.T) {
+	r := custody.Report{Interrupted: &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotDone: 1, NotVerified: 2, Stale: 3}}
+	out, err := json.Marshal(statusDocument(r, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"not_done":1,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
+		t.Fatalf("%s: want %s", out, want)
 	}
 }

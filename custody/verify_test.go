@@ -451,6 +451,12 @@ func TestACheckThatFailsOnTheSameContentStaysOpenUntilAReadPasses(t *testing.T) 
 	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'checksum_mismatch' AND resolved = 0`).Scan(&open); err != nil || open != 1 {
 		t.Fatalf("%d open checksum_mismatch (%v)", open, err)
 	}
+	if res := s.verify(Options{Mode: Deep}); byPath(res)[rel].Outcome != Invalid {
+		t.Fatalf("result %+v", byPath(res)[rel])
+	}
+	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'checksum_mismatch' AND resolved = 0`).Scan(&open); err != nil || open != 1 {
+		t.Fatalf("%d open checksum_mismatch after a second --deep (%v): the finding already open is not recorded again", open, err)
+	}
 	s.exec(`UPDATE files SET md5_expected = ? WHERE path = ?`, md5, rel)
 	if res := s.verify(Options{Mode: Deep}); byPath(res)[rel].Outcome != Verified {
 		t.Fatalf("result %+v", byPath(res)[rel])

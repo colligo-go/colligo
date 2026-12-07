@@ -358,12 +358,24 @@ func interruption(in *store.Interruption, s *fetchSettings) string {
 	}
 	var left []string
 	if in.NotDone > 0 {
-		left = append(left, fmt.Sprintf("%d %s not done (%s)", in.NotDone, plural(in.NotDone, "file is", "files are"), strings.Join(tokens, ", ")))
+		notDone := fmt.Sprintf("%d %s not done (%s)", in.NotDone, plural(in.NotDone, "file is", "files are"), strings.Join(tokens, ", "))
+		if in.Step != "fetch" {
+			notDone += ", which colligo fetch downloads"
+		}
+		left = append(left, notDone)
 	}
 	if in.NotVerified > 0 {
 		left = append(left, fmt.Sprintf("%d done %s not verified by it", in.NotVerified, plural(in.NotVerified, "file was", "files were")))
 	}
-	return fmt.Sprintf("colligo: the %s started at %s %s; %s\n  to resume: %s", in.Step, in.StartedAt, how, strings.Join(left, "; "), command)
+	if in.Stale > 0 {
+		left = append(left, fmt.Sprintf("%d %s stale: verify found %s no longer matching what was verified, and no command repairs %s; each stays where it is, and removing it lets colligo fetch download it again",
+			in.Stale, plural(in.Stale, "file is", "files are"), plural(in.Stale, "it", "them"), plural(in.Stale, "it", "them")))
+	}
+	msg := fmt.Sprintf("colligo: the %s started at %s %s; %s", in.Step, in.StartedAt, how, strings.Join(left, "; "))
+	if (in.Step == "fetch" && in.NotDone > 0) || (in.Step != "fetch" && in.NotVerified > 0) {
+		msg += "\n  to resume: " + command
+	}
+	return msg
 }
 
 func plural(n int, one, many string) string {
