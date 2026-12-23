@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -85,11 +86,11 @@ func TestJournalModeFollowsTheFilesystem(t *testing.T) {
 		mode    JournalMode
 		warning string
 	}{
-		{"local", Filesystem{Type: "0xef53", Known: true}, nil, JournalWAL, ""},
-		{"nfs", Filesystem{Type: "nfs", Network: true, Known: true}, nil, JournalDelete, "database on nfs: journal mode DELETE"},
-		{"unknown", Filesystem{Type: "unknown"}, nil, JournalDelete, "cannot be told"},
-		{"override on local", Filesystem{Type: "0xef53", Known: true}, []Option{WithJournalMode(JournalDelete)}, JournalDelete, "journal mode delete, as asked"},
-		{"override that agrees", Filesystem{Type: "nfs", Network: true, Known: true}, []Option{WithJournalMode(JournalDelete)}, JournalDelete, "database on nfs"},
+		{"local", Filesystem{Type: "ext4", Local: true}, nil, JournalWAL, ""},
+		{"nfs", Filesystem{Type: "nfs"}, nil, JournalDelete, "database on nfs: journal mode DELETE"},
+		{"unknown", Filesystem{Type: "0x2bad1dea"}, nil, JournalDelete, "database on 0x2bad1dea: journal mode DELETE"},
+		{"override on local", Filesystem{Type: "ext4", Local: true}, []Option{WithJournalMode(JournalDelete)}, JournalDelete, "journal mode delete, as asked"},
+		{"override that agrees", Filesystem{Type: "nfs"}, []Option{WithJournalMode(JournalDelete)}, JournalDelete, "database on nfs"},
 	}
 	for _, c := range cases {
 		t.Run(c.label, func(t *testing.T) {
@@ -113,12 +114,46 @@ func TestJournalModeFollowsTheFilesystem(t *testing.T) {
 	}
 }
 
-func TestWALIsRefusedOnANetworkFilesystem(t *testing.T) {
-	name := freshName(t)
-	_, err := Open(context.Background(), name, onFilesystem(Filesystem{Type: "nfs", Network: true, Known: true}), WithJournalMode(JournalWAL))
-	var open *OpenError
-	if !errors.As(err, &open) || !strings.Contains(err.Error(), "WAL refused on filesystem nfs") {
-		t.Fatalf("got %v", err)
+func TestWALIsRefusedOnAFilesystemNotKnownToBeLocal(t *testing.T) {
+	for _, kind := range []string{"nfs", "0x2bad1dea"} {
+		_, err := Open(context.Background(), freshName(t), onFilesystem(Filesystem{Type: kind}), WithJournalMode(JournalWAL))
+		var open *OpenError
+		if !errors.As(err, &open) || !strings.Contains(err.Error(), "WAL refused on filesystem "+kind) {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
+func TestTheFilesystemIsTheOneBehindASymbolicLink(t *testing.T) {
+	target := freshName(t)
+	s, err := openLocal(t, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	scratch, err := filepath.EvalSymlinks(filepath.Dir(rawPath(target)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := freshName(t)
+	if err := os.Symlink(rawPath(target), rawPath(link)); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(context.Background(), link, withDetector(func(dir string) (Filesystem, error) {
+		return Filesystem{Type: "lustre", Local: dir != scratch}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.JournalMode() != JournalDelete {
+		t.Fatalf("journal mode %s: only the link is on a local filesystem", s.JournalMode())
+	}
+	if s.root != filepath.Dir(rawPath(link)) {
+		t.Fatalf("the files of the study are looked for in %s, not beside the link", s.root)
 	}
 }
 

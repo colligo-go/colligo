@@ -113,19 +113,23 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 }
 
 func (s *Store) resolveJournalMode(o options) error {
-	fs, err := o.detect(s.root)
+	dir, err := fsaccess.RealDir(s.name.Raw)
+	if err != nil {
+		return &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
+	}
+	fs, err := o.detect(dir)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot read the filesystem of its directory", Err: err}
 	}
 	s.filesystem = fs
-	s.mode = JournalWAL
-	if fs.Network || !fs.Known {
-		s.mode = JournalDelete
+	s.mode = JournalDelete
+	if fs.Local {
+		s.mode = JournalWAL
 	}
 	switch {
 	case o.mode == "":
 	case o.mode == JournalWAL && s.mode == JournalDelete:
-		return &OpenError{Name: s.name, Reason: fmt.Sprintf("journal mode WAL refused on filesystem %s: WAL on a network filesystem corrupts in silence (CONTRACT.md §2)", fs.Type)}
+		return &OpenError{Name: s.name, Reason: fmt.Sprintf("journal mode WAL refused on filesystem %s, not known to be local: WAL on a network filesystem corrupts in silence (CONTRACT.md §2)", fs.Type)}
 	default:
 		s.overridden = o.mode != s.mode
 		s.mode = o.mode
@@ -133,10 +137,8 @@ func (s *Store) resolveJournalMode(o options) error {
 	switch {
 	case s.overridden:
 		s.warnings = append(s.warnings, fmt.Sprintf("journal mode %s, as asked, instead of %s", s.mode, JournalWAL))
-	case fs.Network:
-		s.warnings = append(s.warnings, fmt.Sprintf("database on %s: journal mode DELETE instead of WAL, because WAL on a network filesystem corrupts in silence (CONTRACT.md §2)", fs.Type))
-	case !fs.Known:
-		s.warnings = append(s.warnings, "the filesystem of the database cannot be told: journal mode DELETE instead of WAL (CONTRACT.md §2)")
+	case !fs.Local:
+		s.warnings = append(s.warnings, fmt.Sprintf("database on %s: journal mode DELETE instead of WAL, which is safe only on a filesystem known to be local (CONTRACT.md §2)", fs.Type))
 	}
 	return nil
 }

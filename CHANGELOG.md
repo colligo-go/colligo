@@ -6,6 +6,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.
+- `store.Filesystem` has `Type` and `Local`; `Network` and `Known` are gone.
 - Built with Go 1.26.12. With 1.26.3, `govulncheck` finds 23 known vulnerabilities of the standard library that the code reaches, 14 of them in `net/http`; with 1.26.12, none.
 - The bioconda recipe draft pins the `v0.3.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.3.0`.
 
