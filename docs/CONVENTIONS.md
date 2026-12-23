@@ -38,7 +38,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 ## Database
 
-**Never write to a Scribo table.** `result_inputs` and `input_signals` are read-only for Colligo. `CONTRACT.md` is identical in both repositories; CI compares the copies.
+**Never write to a Scribo table.** `result_inputs` and `input_signals` are read-only for Colligo. `CONTRACT.md` is identical in both repositories. Scribo's CI compares its copy with the one on `main` here, so a change to it is merged here first.
 
 **State transitions never overwrite.** They are new rows in `file_events`, always with `run_id`. The database is the canonical state; TSV and manifest are exports.
 
@@ -46,7 +46,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **All writes go through the writer goroutine.** Workers do not write directly to SQLite.
 
-**PRAGMAs always, in the DSN, and read back.** No connection opens without `foreign_keys=ON`, journal mode resolved by the filesystem (`WAL` local, `DELETE` on a network), `synchronous=NORMAL`, `busy_timeout=5000` and `_txlock=immediate` — and without confirming that they took effect. Opening identical to Scribo's, per `CONTRACT.md` §2. Never `db.Exec("PRAGMA …")` on a `*sql.DB`: it is a pool, and only one connection receives it.
+**PRAGMAs always, in the DSN, and read back.** No connection opens without `foreign_keys=ON`, journal mode resolved by the filesystem (`WAL` on one known to be local, `DELETE` on any other), `synchronous=NORMAL`, `busy_timeout=5000` and `_txlock=immediate` — and without confirming that they took effect. Opening identical to Scribo's, per `CONTRACT.md` §2. Never `db.Exec("PRAGMA …")` on a `*sql.DB`: it is a pool, and only one connection receives it.
 
 **A migration runs in a transaction**, together with the record in `schema_migrations`. Half an applied migration is a state that nobody knows how to reconstruct.
 

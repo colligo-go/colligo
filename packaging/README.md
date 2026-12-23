@@ -6,7 +6,7 @@ Both target `v0.3.0`, the latest release, tagged on 2026-12-07; the recipe pins 
 
 ## `bioconda/`
 
-`meta.yaml`, `build.sh` and `tiny.fastq` (the recipe test). The recipe builds with `compiler('go-nocgo')`, `-trimpath` and `CGO_ENABLED=0`. The binary is static, so it needs no `stdlib('c')`; `compiler('go')` is not used because it resolved a Go older than the 1.26.3 that `go.mod` asks for, while `go-nocgo` resolves the newest one.
+`meta.yaml`, `build.sh` and `tiny.fastq` (the recipe test). The recipe builds with `compiler('go-nocgo')`, `-trimpath` and `CGO_ENABLED=0`. The binary is static, so it needs no `stdlib('c')`; `compiler('go')` is not used because it resolved a Go older than the one `go.mod` asks for, while `go-nocgo` resolves the newest one.
 
 **Source: the release tarball, with its checksum.** bioconda requires a checksum for every source, so the recipe downloads the GitHub tarball of tag `v{{ version }}` and pins its `sha256`. A tarball has no `.git`, so `go build` writes no VCS stamp; `build.sh` therefore injects the version and the commit of the tag with `-ldflags -X` into `internal/buildinfo`, which uses them only when the binary has no stamp (a git checkout and `go install …@v…` keep reading the stamp). The code still holds no version constant: without stamp or injection the binary says `colligo dev (unknown)`.
 

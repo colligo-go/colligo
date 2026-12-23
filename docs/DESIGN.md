@@ -198,9 +198,11 @@ Consequence: the documentation does **not** claim "all stdlib". It is "stdlib + 
 
 ### PRAGMAs read back
 
-`foreign_keys=ON` because SQLite does not enforce FKs by default — without it, referential integrity is decorative. `journal_mode` resolved by the filesystem — `WAL` on a local disk, `DELETE` on a network filesystem, where WAL is silent corruption (`CONTRACT.md` §2) —, `synchronous=NORMAL` (safe under WAL, much faster than FULL), `busy_timeout=5000`, write transactions with `BEGIN IMMEDIATE`.
+`foreign_keys=ON` because SQLite does not enforce FKs by default — without it, referential integrity is decorative. `journal_mode` resolved by the filesystem — `WAL` on one known to be local, `DELETE` on any other, since WAL on a network filesystem is silent corruption (`CONTRACT.md` §2) —, `synchronous=NORMAL` (safe under WAL, much faster than FULL), `busy_timeout=5000`, write transactions with `BEGIN IMMEDIATE`.
 
 An earlier version forced WAL always. With Scribo detecting a network filesystem and Colligo not, a database shared on NFS would be protected by one tool and corrupted by the other. The rule is now single and lives in the contract.
+
+The list of the rule names the local filesystems, and not the network ones as it did until contract version 2. A list of networks is never complete (CephFS and BeeGFS, common in clusters, were not on it and got `WAL`), and the two mistakes do not cost the same: a local filesystem left out is only slower.
 
 New: the values are **read back** after the SET. A PRAGMA that did not take effect is exactly the kind of silent failure this project hunts.
 

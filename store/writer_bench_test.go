@@ -26,7 +26,7 @@ func BenchmarkCommit(b *testing.B) {
 					b.Cleanup(func() { os.RemoveAll(dir) })
 				}
 				s, err := Open(context.Background(), secret.NewName(filepath.Join(dir, "bench.db")),
-					withDetector(func(string) (Filesystem, error) { return Filesystem{Type: "local", Known: true}, nil }), WithJournalMode(mode))
+					withDetector(func(string) (Filesystem, error) { return Filesystem{Type: "local", Local: true}, nil }), WithJournalMode(mode))
 				if err != nil {
 					b.Fatal(err)
 				}

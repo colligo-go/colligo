@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,7 +37,7 @@ func databaseFrom(t *testing.T, script string) secret.Name {
 
 func openLocal(t *testing.T, name secret.Name, opts ...Option) (*Store, error) {
 	t.Helper()
-	opts = append([]Option{withDetector(func(string) (Filesystem, error) { return Filesystem{Type: "ext4", Known: true}, nil })}, opts...)
+	opts = append([]Option{withDetector(func(string) (Filesystem, error) { return Filesystem{Type: "ext4", Local: true}, nil })}, opts...)
 	return Open(context.Background(), name, opts...)
 }
 
@@ -175,18 +177,60 @@ func tableCount(t *testing.T, name secret.Name) int {
 	return n
 }
 
-func contractBlock(t *testing.T, table string) string {
+func contractDocument(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "docs", "CONTRACT.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return string(raw)
+}
+
+func contractBlock(t *testing.T, table string) string {
+	t.Helper()
 	re := regexp.MustCompile("(?s)### `" + table + "`[^\n]*\n.*?```sql\n(.*?)```")
-	m := re.FindStringSubmatch(string(raw))
+	m := re.FindStringSubmatch(contractDocument(t))
 	if m == nil {
 		t.Fatalf("CONTRACT.md has no SQL block for %s", table)
 	}
 	return m[1]
+}
+
+func TestContractVersionIsTheOneOfTheDocument(t *testing.T) {
+	if want := fmt.Sprintf("Contract version: **%d**.", ContractVersion); !strings.Contains(contractDocument(t), want) {
+		t.Fatalf("CONTRACT.md does not say %q", want)
+	}
+}
+
+func TestTheContractListsEveryTableColligoCreates(t *testing.T) {
+	m := regexp.MustCompile("(?s)### Names\n.*?```\n(.*?)```").FindStringSubmatch(contractDocument(t))
+	if m == nil {
+		t.Fatal("CONTRACT.md §3 has no list of names")
+	}
+	s, err := openLocal(t, freshName(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rows, err := s.db.Query(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'tool_runs' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var created []string
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		created = append(created, table)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if listed := strings.Fields(m[1]); !slices.Equal(listed, created) {
+		t.Fatalf("the contract lists  %v\nColligo creates     %v\nScribo refuses to write only to the tables of the list", listed, created)
+	}
 }
 
 func TestContractDDLIsTheOneOfTheDocument(t *testing.T) {
