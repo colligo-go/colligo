@@ -6,6 +6,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- Built with Go 1.26.12. With 1.26.3, `govulncheck` finds 23 known vulnerabilities of the standard library that the code reaches, 14 of them in `net/http`; with 1.26.12, none.
 - The bioconda recipe draft pins the `v0.3.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.3.0`.
 
 ## [0.3.0] - 2026-12-07
