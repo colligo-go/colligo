@@ -1,0 +1,1 @@
+colligo attest: give --manifest, the manifest that says what the files must be

@@ -25,6 +25,17 @@ func (e *changedError) Error() string {
 	return fmt.Sprintf("the file changed while it was being read (%s)", e.observed)
 }
 
+// Tree reads the file at name once for its BLAKE3 root and its groups alone. A
+// file that another program wrote meanwhile is an error.
+func Tree(ctx context.Context, name secret.Name, progress *Progress) (facts.Result, error) {
+	f, err := fsaccess.Open(name.Raw)
+	if err != nil {
+		return facts.Result{}, err
+	}
+	defer f.Close()
+	return readOnce(ctx, name, countingSource{readSource: f, progress: progress}, facts.Options{Tree: true, SkipExtractors: true})
+}
+
 func readOnce(ctx context.Context, name secret.Name, f readSource, opts facts.Options) (facts.Result, error) {
 	info, err := f.Stat()
 	if err != nil {

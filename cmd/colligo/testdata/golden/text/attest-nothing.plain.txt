@@ -1,0 +1,6 @@
+✗ NOTHING ATTESTED  the manifest of the study demo lists no file  exit 3
+
+Not checked
+  – files the manifest does not list: colligo does not look for them
+
+0 files · 0 B read · manifest of 2026-12-24T09:00:00Z · <time>

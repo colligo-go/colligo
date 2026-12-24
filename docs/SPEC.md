@@ -833,7 +833,24 @@ It never contains: salt, credential, URL of a restricted study, real name of a r
 
 `colligo attest --manifest m.json --root dir` compares the local collection against the manifest and reports, per file: missing, size divergent, diverging groups with indexes, or conforming. The verification is slice against root: whoever attests does not need to trust whoever produced the manifest beyond the root. Readable output and `--json`. Exit code 0 if everything conforms, 3 if not.
 
-Attestation works with a redacted manifest, because hashes are not sensitive.
+**The outboard.** A file of more than one group has `outboard`: the name, relative to the manifest, of a file with the inner nodes of its BLAKE3 tree in the Bao format, down to groups of 8 MiB (§7). They are in the folder `<manifest>.outboard`, each named after its root (`<root>.obao13`), 64 bytes for each group but one: 8 kB for a file of 1 GB. They are written before the manifest, and those of an earlier export stay. A file of one group has none, since its root is the group.
+
+**The attestation.** `colligo attest --manifest m.json --root dir` compares the files of a folder with the manifest. A file that has the size the manifest gives is read once, for its root and its groups alone. Its `state` is:
+
+| State            | When                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `conforming`     | its bytes lead to the root of the manifest                                                               |
+| `diverging`      | they do not; `diverging_groups` holds the index of each 8 MiB group that differs, counted from 0         |
+| `size_divergent` | it has another size, and was not read                                                                    |
+| `missing`        | no file has its name                                                                                     |
+| `unreadable`     | it cannot be read, is not a regular file, or changed during the read                                     |
+| `not_attestable` | the study never read it, so the manifest has no root for it                                              |
+
+Whoever attests needs to trust nothing of the manifest but the roots. The nodes of an outboard are checked against the root before they are used, so a damaged or a forged outboard never points at the wrong group: the file is `diverging`, without its groups, and the reason says why. Exit code 0 if every file conforms, 3 if one does not or if the manifest lists none. Files of the folder that the manifest does not list are not looked for, and the report says so.
+
+A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, or when a root, a size or a group size is not one it can use (`manifest.FormatError`, exit 1).
+
+A redacted manifest comes with the restricted mode (Slice 6). Hashes are not sensitive, so it will be attested in the same way, once there is a list of which file each opaque name stands for; until then `attest` refuses one.
 
 ### Certificate
 
@@ -987,6 +1004,7 @@ Implemented today: `check`, `validate`, `get` (see "`get`" below), `identify` (F
 | `get`                   | 3     | accession → download with overlapped verification → `samplesheet.csv` + `colligo.lock`; no database (implemented, see below)     |
 | `lock`                  | 4     | pins loose files, or those of a study, in a `colligo.lock` (implemented, see "`lock`" below)                                     |
 | `check --lock`          | 4     | checks the files a `colligo.lock` pins and fails closed (implemented, see "`lock`" below)                                        |
+| `attest`                | 4     | compares the files of a folder with the manifest that came with them (implemented, see "`attest`" below)                         |
 | `compat`                | 6     | compares coordinate systems between FASTA, `.fai`, BAM, VCF, GTF, BED                                                            |
 | `verify` (no database)  | —     | standalone with `--expected` or a checksums file; today `check --expected` and `check --cross-check` cover the use; `verify` without a study database exits 1 and says so |
 | `check --cross-extract` | —     | runs the Go and an external extractor on the same file and compares the facts; only with an external extractor present           |
@@ -1065,6 +1083,21 @@ The `--json` document of `get` (`render/json.GetSchemaVersion`, 1) is an object 
 - The bytes are the pinned ones and the lock says of them what the content does not (`reads=21` where there are 20, another release than the one an official checksum confirms): `lock_field_mismatch`, `blocking`. Something the lock says and this colligo cannot tell from the content (`coord=`, a `release=` that its table does not have) is the same assertion with `skipped: true` and `skipped_by: "not_derived"`: it is listed under "Not checked", and the verdict says it has gaps.
 - `--permissive`, `--quick`, `--expected`, `--format`, `--samplesheet`, `--files-from`, `--source`, `--recursive` and paths do not go with it and are usage errors: a file that is not the pinned one always fails, and the lock says which files to read. `--json`, `--jobs`, `--cross-check` and `--certificate` work as in `check`.
 - A file of the folder that the lock does not list is not looked for, and the report says so.
+
+### `attest`
+
+`colligo attest --manifest <manifest.json> [--root <dir>]` compares the files of a folder with the manifest that came with them (§13): no database, no configuration and no network. The library is `manifest.Attest`.
+
+- **Flags.** `--root` (the folder of the manifest by default), `--jobs`, `--json`, `--quiet`, `--verbose` and `--color`. A path argument is a usage error: the manifest says which files to read.
+- **Output.** A verdict (`✓ CONFORMS  3 files of the study demo are what its manifest lists  exit 0`, `✗ DOES NOT CONFORM`, `✗ NOTHING ATTESTED` for a manifest without files), a line per file that does not conform with its state and the reason (`✗ aligned.bam  diverging: groups 0 and 2 of 4 differ`), the ones that do with `--verbose`, checked and not checked, and a footer with the count of each state, the bytes read and the date of the manifest. Under "Not checked" are the files the manifest does not list and, when there are such, how many files that conform the study itself did not hold as `verified` when it wrote the manifest. `--json` writes `{schema_version: 1, manifest, root, study_id, created_at, files[]: {id, name, state, diverging_groups, reason, custody_state}, exit_code}`.
+
+| Exit | When                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| 0    | every file the manifest lists conforms                                                          |
+| 1    | usage, a manifest that is not there or cannot be used, or a `--root` that is not a folder       |
+| 2    | fatal: colligo itself failed (`RELIABILITY.md` M9)                                              |
+| 3    | a file is `diverging`, `size_divergent`, `missing`, `unreadable` or `not_attestable`, or there is none |
+| 4    | interrupted                                                                                     |
 
 ### `identify`
 
@@ -1183,8 +1216,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `verify`        | 3, 4  | with a database: funnel of §7 and `--scrub` (implemented, see "`verify`" below)                                       |
 | `status`        | 3     | state of the study (implemented, see "`status`" below); `--require-complete` (Slice 5) exits 3 if incomplete             |
 | `adopt`         | 4     | takes files already on disk under custody (implemented, see "`adopt`" below)                                          |
-| `manifest`      | 4     | exports a portable manifest                                                                                             |
-| `attest`        | 4     | compares the collection against a manifest                                                                              |
+| `manifest`      | 4     | `manifest export` writes the portable manifest of a study (implemented, see "`manifest export`" below)                  |
 | `recheck`       | 5     | `--upstream`: re-queries the source and compares with the stored one                                                    |
 | `doctor`        | 7     | environment diagnosis                                                                                                   |
 | `redact-report` | 7     | bug report safe to publish                                                                                              |

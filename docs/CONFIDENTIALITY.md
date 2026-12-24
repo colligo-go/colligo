@@ -206,6 +206,8 @@ The manifest is made to circulate. It is the end of highest risk.
 | accession          | real     | opaque id    |
 | salt               | never    | never        |
 
+Today only a public study can be opened, so only the first column is built. The second one is Slice 6, with the reading of a redacted manifest: until then `colligo attest` refuses one.
+
 A restricted study's manifest carries `"classification": "restricted"` and `"redacted": true` in the header, so that the recipient knows the names are opaque.
 
 A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive.

@@ -227,7 +227,7 @@ func IdentifyAll(ctx context.Context, names []secret.Name, table identity.Table,
 	for _, option := range options {
 		option(&config)
 	}
-	config.progress.expect(names)
+	config.progress.Expect(names)
 	for _, name := range names {
 		answer, err := identifyFile(ctx, name, table, config.progress)
 		if err != nil {

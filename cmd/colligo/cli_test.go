@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/manifest"
+	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -76,6 +79,24 @@ func TestAnAdoptAndAVerifyInterruptedWhileReadingExit4(t *testing.T) {
 		if stdout, stderr := interrupted(t, args...); !strings.Contains(stdout, "! INTERRUPTED") {
 			t.Fatalf("%s: stdout %q stderr %q", args[0], stdout, stderr)
 		}
+	}
+}
+
+func TestAnAttestationInterruptedWhileReadingExits4(t *testing.T) {
+	dir := t.TempDir()
+	big := put(t, dir, "big.raw", nil)
+	size := int64(64 << 30)
+	if err := os.Truncate(big, size); err != nil {
+		t.Skipf("no sparse file here: %v", err)
+	}
+	m := manifest.New("demo", time.Now())
+	m.Files = append(m.Files, manifest.File{Name: secret.NewName("big.raw"), Size: &size, GroupSize: facts.GroupSize, BLAKE3Root: strings.Repeat("0", 64)})
+	path := filepath.Join(dir, "study.json")
+	if err := m.Write(secret.NewName(path)); err != nil {
+		t.Fatal(err)
+	}
+	if stdout, stderr := interrupted(t, "attest", "--manifest", path); stdout != "" || !strings.Contains(stderr, "interrupted; nothing was saved") {
+		t.Fatalf("stdout %q stderr %q", stdout, stderr)
 	}
 }
 
@@ -286,10 +307,23 @@ func TestNothingInANameOrInAFileActsOnTheTerminal(t *testing.T) {
 	fasta := put(t, dir, "a.fa", []byte(">"+act+"\nACGT\n>"+act+"\nACGT\n"))
 	sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2,strandedness\n"+act+","+act+"_R1.fastq,none"+act+".fastq,auto\n"))
 	missing := filepath.Join(dir, act+".fastq")
+	document := func(name string, edit func(text string) string) string {
+		m := manifest.New(act, time.Now())
+		m.Files = append(m.Files, manifest.File{Name: secret.NewName(act), CustodyState: act}, manifest.File{Name: secret.NewName("a.fa"), CustodyState: act})
+		m.CreatedAt = act
+		text, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return put(t, dir, name, []byte(edit(string(text))))
+	}
+	attested := document("m.json", func(text string) string { return text })
+	twice := document("twice.json", func(text string) string { return strings.Replace(text, `"a.fa"`, strconv.Quote("../"+act), 1) })
 	for _, args := range [][]string{
 		{"check", broken}, {"check", r1, r2}, {"check", gtf, fasta}, {"check", missing}, {"check", dir}, {"check", "--verbose", dir},
 		{"check", "--source", "ena:" + act, r1}, {"check", "--samplesheet", sheet}, {"check", "--samplesheet", broken},
 		{"validate", broken}, {"identify", gtf, fasta}, {"identify", missing}, {"get", act}, {act}, {"check", "--" + act}, {"explain", act},
+		{"attest", "--manifest", attested}, {"attest", "--manifest", twice}, {"attest", "--manifest", missing}, {"attest", "--manifest", attested, "--root", missing}, {"attest", act}, {"lock", "--out", broken, r1},
 	} {
 		_, out, errText := invoke(args...)
 		if out+errText == "" {

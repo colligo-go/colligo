@@ -1,0 +1,1 @@
+colligo attest: <dir>/gone does not exist

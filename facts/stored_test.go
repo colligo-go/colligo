@@ -120,3 +120,18 @@ func TestAStudyThatKeptNoWholeDigestIsNotBelieved(t *testing.T) {
 		t.Errorf("an empty file: %+v (%v)", got, err)
 	}
 }
+
+func TestAReadOfTheTreeAloneFindsTheSameRootAndNothingElse(t *testing.T) {
+	data := gz(t, makeFastq(500))
+	full, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Compute(context.Background(), bytes.NewReader(data), Options{Tree: true, SkipExtractors: true})
+	if err != nil || got.Root != full.Root || !slices.Equal(got.Groups, full.Groups) || got.Size != full.Size {
+		t.Fatalf("%x of %d bytes, want %x of %d (%v)", got.Root, got.Size, full.Root, full.Size, err)
+	}
+	if got.MD5 != [16]byte{} || got.SHA256 != [32]byte{} || len(got.Facts) != 0 {
+		t.Fatalf("a read of the tree alone also computed %x %x %+v", got.MD5, got.SHA256, got.Facts)
+	}
+}

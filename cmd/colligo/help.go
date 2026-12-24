@@ -25,6 +25,7 @@ const exitCodes = `exit codes:
 type helpText struct {
 	does     string
 	examples []string
+	exits    string
 }
 
 var helpTexts = map[string]helpText{
@@ -74,6 +75,20 @@ var helpTexts = map[string]helpText{
 			"colligo check --lock colligo.lock            later, or at the start of a pipeline",
 		},
 	},
+	"attest": {
+		does: "Compares the files of a folder with a manifest that colligo manifest export wrote: every file it lists is read once, and its bytes must be\nthe ones the study held. A file that differs is told by the 8 MiB groups that do, when the folder <manifest>.outboard came along.\nIt needs no study and trusts nothing of the manifest but the BLAKE3 roots: take it from who holds the data.",
+		examples: []string{
+			"colligo attest --manifest study.json              the files are in the folder of the manifest",
+			"colligo attest --manifest study.json --root data  the files are in data/",
+			"colligo attest --manifest study.json --json",
+		},
+		exits: `exit codes:
+  0  every file the manifest lists is there, with the bytes it gives
+  1  usage error, or a manifest that cannot be used: nothing was read
+  2  fatal: colligo itself failed
+  3  blocking: a file is missing, cannot be read or has other bytes
+  4  interrupted`,
+	},
 	"explain": {
 		does: "Prints the long explanation of a diagnosis id from a report: what it means, why it happens and what to do. It works offline.",
 		examples: []string{
@@ -93,7 +108,11 @@ func printHelp(w io.Writer, command string, fs *flag.FlagSet) {
 			fmt.Fprintf(&b, "  %s\n", e)
 		}
 	}
-	b.WriteString("\n" + exitCodes + "\n\nflags:\n")
+	exits := exitCodes
+	if text.exits != "" {
+		exits = text.exits
+	}
+	b.WriteString("\n" + exits + "\n\nflags:\n")
 	io.WriteString(w, b.String())
 	fs.SetOutput(w)
 	fs.PrintDefaults()
@@ -106,6 +125,9 @@ func argumentsOf(command string) string {
 	}
 	if command == "get" {
 		return "<accession>"
+	}
+	if command == "attest" {
+		return "--manifest <manifest.json>"
 	}
 	return "<path>..."
 }

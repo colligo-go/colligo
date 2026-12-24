@@ -136,7 +136,7 @@ func checkFiles(ctx context.Context, names []secret.Name, opts Options, expected
 	}
 	reports := make([]*FileReport, len(names))
 	if !opts.Quick {
-		opts.Progress.expect(names)
+		opts.Progress.Expect(names)
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(jobs)

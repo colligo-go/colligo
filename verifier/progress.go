@@ -34,7 +34,8 @@ func (p *Progress) Done() int64 {
 	return p.done.Load()
 }
 
-func (p *Progress) expect(names []secret.Name) {
+// Expect adds the size of each file about to be read to the total.
+func (p *Progress) Expect(names []secret.Name) {
 	if p == nil {
 		return
 	}

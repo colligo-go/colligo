@@ -1,0 +1,1 @@
+colligo attest: <dir>/aligned.bam is not a folder

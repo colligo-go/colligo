@@ -36,6 +36,8 @@ commands:
              an nf-core samplesheet.csv and a colligo.lock
   lock       pin the files of an analysis, or of a study, in a colligo.lock
              to keep in version control beside it
+  attest     compare the files of a folder with the manifest that came with
+             them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
   fetch      download ENA runs and GENCODE releases into a study database,
@@ -92,6 +94,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return verifier.ExitFatal
 		}
 		return runLock(args[1:], stdout, stderr, table)
+	case "attest":
+		return runAttest(args[1:], stdout, stderr)
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
 	case "version", "--version":

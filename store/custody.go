@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -30,9 +28,9 @@ const (
 	OriginAdopted = "adopted"
 )
 
-// FileRecord is a file of the study as the store holds it. Name is the
-// absolute path, Path the one relative to the study root. Baseline is nil
-// and LastVerifiedAt empty for a file no read has verified.
+// FileRecord is a file of the study as the store holds it: Name is absolute and
+// Path relative to the study root. One that no read has verified has no Baseline
+// and no LastVerifiedAt.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -151,24 +149,6 @@ func (r *Run) MarkStale(ctx context.Context, id FileID, diverging []int, f Findi
 		}
 		return addDiscrepancy(ctx, tx, run, id, model.Assertion{ID: f.Field, Declared: f.Declared, Observed: f.Observed, Severity: model.Fatal}, at)
 	})
-}
-
-// GroupList names group indices as a person reads them: "groups 2, 5 and
-// 7 of 9", counting from 0 as file_groups does.
-func GroupList(groups []int, total int) string {
-	parts := make([]string, len(groups))
-	for i, g := range groups {
-		parts[i] = strconv.Itoa(g)
-	}
-	word := "groups "
-	if len(groups) == 1 {
-		word = "group "
-	}
-	list := strings.Join(parts, ", ")
-	if n := len(parts); n > 1 {
-		list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
-	}
-	return fmt.Sprintf("%s%s of %d", word, list, total)
 }
 
 // SaveFinding records a check that a read by verify failed. It stays open

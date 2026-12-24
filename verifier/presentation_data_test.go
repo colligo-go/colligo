@@ -46,7 +46,7 @@ func TestCountingNeverChangesTheResult(t *testing.T) {
 func TestANilProgressIsHarmless(t *testing.T) {
 	var progress *Progress
 	progress.advance(10)
-	progress.expect(nil)
+	progress.Expect(nil)
 	if progress.Total() != 0 || progress.Done() != 0 {
 		t.Fatal("a nil progress counted something")
 	}

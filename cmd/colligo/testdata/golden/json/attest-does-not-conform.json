@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "manifest": "<dir>/study.json",
+  "root": "<dir>",
+  "study_id": "demo",
+  "created_at": "2026-12-24T09:00:00Z",
+  "files": [
+    {
+      "id": "reads/sample_R1.fastq",
+      "name": "reads/sample_R1.fastq",
+      "state": "size_divergent",
+      "reason": "it has 599 bytes, and the manifest gives it 631; it was not read",
+      "custody_state": "verified"
+    },
+    {
+      "id": "reads/sample_R2.fastq",
+      "name": "reads/sample_R2.fastq",
+      "state": "conforming",
+      "custody_state": "stale"
+    },
+    {
+      "id": "aligned.bam",
+      "name": "aligned.bam",
+      "state": "diverging",
+      "diverging_groups": [
+        0,
+        2
+      ],
+      "reason": "groups 0 and 2 of 4 differ",
+      "custody_state": "adopted"
+    },
+    {
+      "id": "gone.fastq",
+      "name": "gone.fastq",
+      "state": "missing",
+      "reason": "no file has this name",
+      "custody_state": "verified"
+    },
+    {
+      "id": "late.fastq",
+      "name": "late.fastq",
+      "state": "not_attestable",
+      "reason": "the study never read it (unverified), so the manifest cannot say what it holds",
+      "custody_state": "unverified"
+    }
+  ],
+  "exit_code": 3
+}
