@@ -38,8 +38,8 @@ func (s *study) interruptAfterAGroup(t *testing.T, data []byte) {
 
 func TestAFileReplacedWhileItDownloadedIsDownloadedByTheNextFetch(t *testing.T) {
 	s := newStudy(t)
-	s.interruptAfterAGroup(t, enafake.Gzip(t, enafake.RandomFASTQ("SRR0000002", 120000, 100, 9)))
-	fresh := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000002", 121000, 100, 10))
+	s.interruptAfterAGroup(t, enafake.Large(t, "SRR0000002", 2))
+	fresh := enafake.Gzip(t, enafake.FASTQ("SRR0000002", 31, 70, 'T'))
 	s.reupload(single, fresh)
 
 	res, err := s.run(s.enaRequest("PRJEB0001"))

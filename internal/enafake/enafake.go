@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/colligo-go/colligo/facts"
 )
 
 // File is one FASTQ of a run, gzipped as ENA serves it, under its base name.
@@ -65,8 +66,13 @@ func New(t *testing.T) *Server {
 // Gzip compresses plain FASTQ as a file of ENA is.
 func Gzip(t *testing.T, plain []byte) []byte {
 	t.Helper()
+	return gzipped(t, plain, gzip.BestSpeed)
+}
+
+func gzipped(t *testing.T, plain []byte, level int) []byte {
+	t.Helper()
 	var b bytes.Buffer
-	w, err := gzip.NewWriterLevel(&b, gzip.BestSpeed)
+	w, err := gzip.NewWriterLevel(&b, level)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,24 +95,15 @@ func FASTQ(accession string, n, length int, base byte) []byte {
 	return b.Bytes()
 }
 
-// RandomFASTQ makes n reads of random bases and qualities, so the gzip of
-// it stays large: about 0.9 byte per base. The reads are slices of a pool
-// far larger than the 32 KiB gzip looks back over.
-func RandomFASTQ(accession string, n, length int, seed uint64) []byte {
-	const pool = 1 << 20
-	rng := rand.New(rand.NewPCG(seed, seed))
-	seq, qual := make([]byte, pool), make([]byte, pool)
-	for j := range pool {
-		seq[j] = "ACGT"[rng.IntN(4)]
-		qual[j] = byte('!' + rng.IntN(41))
-	}
-	var b bytes.Buffer
-	b.Grow(n * (2*length + 32))
-	for i := 1; i <= n; i++ {
-		at, from := rng.IntN(pool-length), rng.IntN(pool-length)
-		fmt.Fprintf(&b, "@%s.%d %d/1\n%s\n+\n%s\n", accession, i, i, seq[at:at+length], qual[from:from+length])
-	}
-	return b.Bytes()
+// Large makes a .fastq.gz of the given number of 8 MiB groups, the last one
+// a third full. Its bytes are stored and not compressed, so it is quick to
+// build and to read.
+func Large(t *testing.T, accession string, groups int) []byte {
+	t.Helper()
+	const length = 140
+	record := len(FASTQ(accession, 1, length, 'A'))
+	reads := ((groups-1)*facts.GroupSize + facts.GroupSize/3) / record
+	return gzipped(t, FASTQ(accession, reads, length, 'A'), gzip.NoCompression)
 }
 
 // AddRun publishes a run of the study with its files. The declared

@@ -1,6 +1,7 @@
 package fsaccess
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
@@ -171,6 +172,31 @@ func (m *Mem) Lock(p Path) (io.Closer, error) {
 	}
 	m.locked[path] = true
 	return memLock{m: m, path: path}, nil
+}
+
+// Clone is the same disk in the same state, with no lock held: what the next
+// process finds, for a test that tries more than one from there.
+func (m *Mem) Clone() *Mem {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := NewMem()
+	out.space, out.inodes = m.space, m.inodes
+	copies := map[*memNode]*memNode{}
+	copyOf := func(node *memNode) *memNode {
+		if _, ok := copies[node]; !ok {
+			same := *node
+			same.cached, same.durable = bytes.Clone(node.cached), bytes.Clone(node.durable)
+			copies[node] = &same
+		}
+		return copies[node]
+	}
+	for path, node := range m.names {
+		out.names[path] = copyOf(node)
+	}
+	for path, node := range m.durable {
+		out.durable[path] = copyOf(node)
+	}
+	return out
 }
 
 // PowerLoss keeps only what reached the durable level: every name that a

@@ -20,7 +20,7 @@ import (
 
 func TestASecondGetInTheSameDirectoryIsRefusedAndTheFirstArrivesWhole(t *testing.T) {
 	s := newStudy(t)
-	data := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000002", 120000, 100, 9))
+	data := enafake.Large(t, "SRR0000002", 2)
 	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE", enafake.File{Base: "SRR0000002.fastq.gz", Data: data})
 	decl := s.declaration("PRJEB0001")
 	dir := t.TempDir()

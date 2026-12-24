@@ -243,10 +243,7 @@ func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 
 func TestGetServerThatIgnoresRangesEndsAbandonedAndNeverCutsThePart(t *testing.T) {
 	server, net := enaStudy(t)
-	big := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000003", 75000, 150, 3))
-	if len(big) <= facts.GroupSize+4096 {
-		t.Fatalf("the file holds %d bytes, not more than one group", len(big))
-	}
+	big := enafake.Large(t, "SRR0000003", 2)
 	server.AddRun("PRJEB0002", "SRR0000003", "SINGLE", enafake.File{Base: "SRR0000003.fastq.gz", Data: big})
 	server.CutOnce("SRR0000003", "SRR0000003.fastq.gz", facts.GroupSize+4096)
 	server.IgnoreRanges("SRR0000003", "SRR0000003.fastq.gz")
