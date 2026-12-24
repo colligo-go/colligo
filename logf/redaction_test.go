@@ -62,7 +62,7 @@ func TestNameFieldNeverLeaksARestrictedPath(t *testing.T) {
 }
 
 func TestSecretFieldNeverLeaksTheSecret(t *testing.T) {
-	f := Secret("token", planted[secret.Secret](t, map[string]any{"v": redactionCanary}))
+	f := Secret("token", secret.NewSecret(redactionCanary))
 	requireNoCanary(t, f)
 	if got := f.String(); got != "token=[REDACTED]" {
 		t.Errorf("String() = %q", got)

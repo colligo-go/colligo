@@ -73,6 +73,7 @@ type Client struct {
 	logger         Logger
 	observe        func(Signal)
 	spacing        *spacer
+	keys           []key
 }
 
 var _ Transport = (*Client)(nil)
@@ -115,12 +116,17 @@ func New(hosts []string, opts ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
+	for _, k := range c.keys {
+		if !reaches(allowed, k.host) {
+			return nil, fmt.Errorf("transport: the key for %q goes to a host that the client does not contact", k.host)
+		}
+	}
 	client := *c.http
 	client.CheckRedirect = keepTLS
 	if client.Transport == nil {
 		client.Transport = http.DefaultTransport
 	}
-	client.Transport = gate{hosts: allowed, next: client.Transport}
+	client.Transport = gate{hosts: allowed, keys: c.keys, next: client.Transport}
 	c.http = &client
 	return c, nil
 }
