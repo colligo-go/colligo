@@ -26,10 +26,8 @@ func (e *FetchError) Error() string { return e.Err.Error() }
 func (e *FetchError) Unwrap() error { return e.Err }
 
 // Check runs the checks a request asks for, whichever form of input produced
-// it: a samplesheet declares which files are mates, a source reference is
-// compared after it is fetched, both can be given together, and anything else
-// is a plain check. The source is queried once, after the files are resolved
-// and before any is read in full.
+// it. The source is queried once, after the files are resolved and before any
+// is read in full.
 func Check(ctx context.Context, req request.Request, fetch Fetch, opts Options) (Report, error) {
 	started := time.Now()
 	var (

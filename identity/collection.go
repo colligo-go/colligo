@@ -14,7 +14,6 @@ import (
 // ExtractorVersion must change whenever the digest or the fact layout changes.
 const ExtractorVersion = "seqcol-1"
 
-// FactKind is the kind of the fact that carries the collection digest.
 const FactKind = "seqcol"
 
 const (
@@ -186,7 +185,6 @@ func (c *Collector) fail(err error) {
 	}
 }
 
-// Collection ends the parse and returns what was read.
 func (c *Collector) Collection() (Collection, error) {
 	c.endRecord()
 	if c.failure != nil {

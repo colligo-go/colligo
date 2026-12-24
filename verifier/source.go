@@ -260,23 +260,9 @@ func releaseMatesFoundByContent(reports []*FileReport, samples []model.Sample, c
 	}
 }
 
-// CheckAgainstSource checks the files and then compares them with what the
-// source declares, following RELIABILITY.md M15 and M16: the bases of every
-// file of a run are the blocking comparison, read_count is matched against
-// the readings seen in real runs and is never blocking, a single label on a
-// pair is advisory, and a status other than public is blocking. Each file the
-// source lists and each file checked appears in the report, linked or not.
-//
-// A local file stands for the declared file of the same name, or of the same
-// name plus .gz, because a locally extracted FASTQ is the case M15 exists for.
-// Only an exact name is held to the published MD5 and size. A declared file
-// that no name reached is then matched, after the read, to the unclaimed local
-// file with the same MD5 and size, which is how a renamed download is found;
-// equal MD5 and size already are the integrity check of that file. A name
-// always wins over a content match, and two files with the same content for one
-// declared file are ambiguous. The files of a run
-// that fails get source_run_failed rather than a copy of the run assertion,
-// whose observed count is not the count of any one file.
+// CheckAgainstSource compares the files with what the source declares
+// (RELIABILITY.md M15 and M16). A local file stands for the declared one of its
+// name, with or without .gz, or else for the one with its MD5 and size.
 func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declaration, opts Options) (report Report, err error) {
 	start := time.Now()
 	defer func() { report.Elapsed = time.Since(start) }()
@@ -289,21 +275,16 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
 }
 
-// Computed is a file whose facts were already taken by the single read that
-// brought it to disk, such as the download of get (SPEC §7, "Single read").
-// PairAs, when set, is the name the file pairs under instead of Name: a
-// file that superseded another sits in a directory of its own and still
-// pairs with the mates beside the name it replaced.
+// Computed is a file whose facts were already taken, by the read that brought
+// it to disk. PairAs, when set, is the name it pairs under instead of Name.
 type Computed struct {
 	Name   secret.Name
 	Result facts.Result
 	PairAs secret.Name
 }
 
-// CheckComputedAgainstSource is CheckAgainstSource over facts that were
-// already computed: no file is opened or read again. The facts must be those
-// of the whole file, read in one pass; each file is held to what the source
-// declares exactly as CheckAgainstSource holds a file it read.
+// CheckComputedAgainstSource is CheckAgainstSource over facts already
+// computed: no file is opened. They must come from one read of the whole file.
 func CheckComputedAgainstSource(files []Computed, decl Declaration, opts Options) Report {
 	names := make([]secret.Name, len(files))
 	for i, f := range files {

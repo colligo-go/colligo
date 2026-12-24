@@ -15,10 +15,8 @@ import (
 
 const maxStateFileBytes = 64 << 20
 
-// StateFile is the Journal of get: a JSON file next to the data. A commit
-// writes a temporary file, syncs it, renames it over the state file and
-// syncs the directory (RELIABILITY.md M20, first premise), so every commit
-// is durable, whatever Durability asks.
+// StateFile is the Journal of get: a JSON file next to the data. Every commit
+// is durable, whatever Durability asks (RELIABILITY.md M20, first premise).
 type StateFile struct {
 	fs     fsaccess.FS
 	name   secret.Name
@@ -32,7 +30,6 @@ func NewStateFile(fsys fsaccess.FS, name secret.Name) *StateFile {
 	return &StateFile{fs: fsys, name: name}
 }
 
-// StateFileFor names the state file of the file at name.
 func StateFileFor(name secret.Name) secret.Name { return name.WithSuffix(".colligo.json") }
 
 func (s *StateFile) Load(ctx context.Context) (State, error) {

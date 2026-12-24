@@ -1,7 +1,6 @@
-// Package fsaccess issues the capability that authorizes secret.Name.Raw
-// to return a real path, and performs the filesystem operations that need
-// one. No other package can construct an FSAccess: the only constructor is
-// private to this package. Errors never carry the path.
+// Package fsaccess performs the filesystem operations that need a real path,
+// and issues the capability secret.Name.Raw asks for. Errors never carry the
+// path.
 package fsaccess
 
 import (
@@ -119,7 +118,6 @@ func Stat(name func(FSAccess) string) (os.FileInfo, error) {
 	return info, sanitize(err)
 }
 
-// MkdirAll creates the directory name and its parents, as mkdir -p does.
 func MkdirAll(name func(FSAccess) string) error {
 	return sanitize(os.MkdirAll(Reveal(name), 0o755))
 }

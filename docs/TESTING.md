@@ -11,16 +11,21 @@ Premise: human review does not scale and is not reliable for API parsing logic t
 The core publishes `sourcetest`. The contributor does not write the invariant tests.
 
 ```go
-func TestGENCODE(t *testing.T) {
-    sourcetest.Run(t, sourcetest.Config{
-        New:       func() colligo.Source { return gencode.New() },
-        Fixtures:  "testdata/synthetic",
-        Accession: "GENCODE_44_GRCh38",
+func TestConformance(t *testing.T) {
+    sourcetest.Run(t, sourcetest.Case{
+        New:          func(net transport.Transport) source.Source { return gencode.New(gencode.WithTransport(net)) },
+        Found:        "44",
+        FoundBody:    recorded,
+        NotFound:     "99",
+        NotFoundBody: empty,
+        ContentType:  "text/plain",
     })
 }
 ```
 
-What `sourcetest.Run` asserts, without the contributor being able to turn it off:
+What `sourcetest.Run` asserts today, without the contributor being able to turn it off: the adapter reaches its source only through the transport it is given; the same answers give the same result, from the same adapter called at the same time and from another one; an answer without a row is `model.NotFoundError`, and a transport that fails is `model.SourceError`; the response is in `Raw`, also when it cannot be parsed; and nothing the adapter returns prints the query of an address.
+
+The table is the whole contract; the rows the paragraph above does not name arrive with the adapters of Slice 5:
 
 | Invariant                      | Verification                                                              |
 | ------------------------------ | ------------------------------------------------------------------------- |
@@ -378,11 +383,11 @@ The verification runs while the bytes arrive, so below its ceiling `get` costs w
 | gzip with a huge ratio                     | 2 GiB of zeros, ~2 MiB compressed, generated in streaming                  | terminates, exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline                                                                                        |
 | 20 million short reads (`COLLIGO_SLOW=1`)  | ~1.1 GiB generated in streaming, lengths 20 to 24                          | exact histogram, `read_ends`, MD5 and counts; peak ≤ 32 MiB; last quarter does not grow                                                                              |
 | file that shrinks or grows during the read | truncated or appended when half was read                                   | `Compute`: size and hashes are of the bytes actually read and it does not flag the change; what flags it is `CheckFile` (`changed_during_read`, `RELIABILITY.md` M2) |
-| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 8 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                            |
+| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
 | single read                                | `CheckFile` and `CheckAll`, measured by `rchar` of `/proc/self/io` (Linux) | each byte read exactly once; `Discover` reads at most 64 KiB per file                                                                                                |
 | long reads (`facts/longread_test.go`)      | Nanopore and PacBio headers, reads of 1 b to 3.1 Mb (one of 2 MiB), `\n` and `\r\n`, plain and gzip | every read and base counted, the 2 MiB and 3.1 Mb lengths in the histogram, `read_ends` of the first and last read; a long read cut inside its sequence or quality, plain or inside a whole gzip, is invalid; 5000 distinct lengths fill the 4096 buckets and count the rest in `length_overflow` with every base still counted |
 
-The limits start from the structural floor, not from what today's machine does: the read ring has 8 buffers of 1 MiB and the decompressor plus the extractor stay below 1 MiB, so the measured peak is between 8 and 13 MiB and the 32 MiB ceiling leaves headroom for the garbage collector. Retaining more than 1.5% of the decompressed output (32 MiB of 2 GiB) already exceeds the ceiling. The measured allocation slope is zero within noise (at most one allocation and a few hundred bytes per MiB); the limits catch one allocation per record (thousands per MiB) or a new buffer per chunk (1 MiB per MiB).
+The limits start from the structural floor, not from what today's machine does: the read ring has 8 buffers of 1 MiB, made as they are needed, the ring of the content 4 of 256 KiB, and the decompressor plus the extractor stay below 1 MiB, so the measured peak is between 4 and 13 MiB and the 32 MiB ceiling leaves headroom for the garbage collector. Retaining more than 1.5% of the decompressed output (32 MiB of 2 GiB) already exceeds the ceiling. The measured allocation slope is one or two allocations per MiB on an idle machine and up to some tens on a busy one, where the goroutines take turns more often; the limits catch one allocation per record (thousands per MiB) or a new buffer per chunk (1 MiB per MiB).
 
 Long reads (session 3.7) are the first data of their kind. The FASTQ extractor keeps at most 64 KiB of a line, enough for any read ID, and counts the length of every line whole, so a sequence or quality line of any length costs no memory beyond that; detection reads the first byte, and `check --quick` the first 64 KiB and the last byte, so neither needs a whole record. The search for a line buffer with a fixed limit (`bufio.Scanner`, whose default is 64 KiB, or a fixed array) found none on the path of a FASTQ line; the tests fix that.
 
@@ -399,7 +404,9 @@ None of them depends on someone remembering.
 | Core does not import `source/*`    | test with `x/tools/go/packages`, or `depguard`    |
 | Light door does not import `store` | same import-graph test                            |
 | Raw `string` where `secret.*` fits | own `go/analysis` analyzer                        |
-| No `init()` with side effects      | custom lint                                       |
+| No `init()` with side effects      | test in `internal/archtest`                       |
+| Comments are short GoDoc           | test in `internal/archtest`                       |
+| No `go run` in a workflow          | test in `internal/archtest`                       |
 | Stable public surface              | `apidiff` against the last tag                    |
 | Race                               | `go test -race -count=2 ./...`                    |
 | Goroutine leak                     | `goleak` in every concurrency test                |

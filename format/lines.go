@@ -58,8 +58,7 @@ func (l *lineReader) end(prefix []byte, raw int) {
 	l.carry, l.length, l.last = l.carry[:0], 0, 0
 }
 
-// partial is the length of a last line that has no line break.
-func (l *lineReader) partial() int {
+func (l *lineReader) lengthWithoutBreak() int {
 	if l.last == '\r' {
 		return l.length - 1
 	}

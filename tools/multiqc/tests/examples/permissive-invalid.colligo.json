@@ -6,10 +6,10 @@
       "status": "invalid",
       "container": "gzip",
       "content": "fastq",
-      "size": 59641,
-      "blake3_root": "f86b07ad7c4576b657af5811582e70b05da8aa7a7b2ae5eee41f3ee1244c519f",
-      "md5": "6c7f2856c98bfe845ba40a76c1acaee3",
-      "sha256": "a097f3ae07daf1c3e269e2137d22a5792af28eb57d4b77edff1cef69617f398d",
+      "size": 59640,
+      "blake3_root": "91c29598ae6a546da550c36fcf9bddec741af1a6b8c74c1a849ead11431ccb16",
+      "md5": "9392f61f60e5fbd784d0d0a5b85e316e",
+      "sha256": "ecbf648fb6f1a6593bffd4b89c9aa866c5a9f1d40b35375fd1880b823c06f7c9",
       "assertions": [
         {
           "id": "html_body",
@@ -33,8 +33,8 @@
           "severity": "blocking",
           "passed": false,
           "declared": "valid",
-          "observed": "unexpected EOF (at byte 59641)",
-          "observation": "The gzip structure is broken: unexpected EOF (at byte 59641).",
+          "observed": "unexpected EOF (at byte 59640)",
+          "observation": "The gzip structure is broken: unexpected EOF (at byte 59640).",
           "probable_cause": "The file ends before it should or contains damaged data, as a cut-off download or a failed write does.",
           "suggested_action": "Download the file again; tools downstream may accept it silently and produce plausible but wrong numbers."
         },

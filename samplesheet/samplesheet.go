@@ -42,10 +42,8 @@ var (
 	remoteScheme     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 )
 
-// FormatError describes a samplesheet that cannot be read as one of the
-// supported formats. It is a usage error: nothing was checked. Line is the
-// 1-based line of the file, or 0 when the problem is not tied to one. It
-// never carries a path or the content of a field.
+// FormatError is a samplesheet that cannot be read. Line is 1-based, or 0 when
+// the problem has none. It never carries a path or the content of a field.
 type FormatError struct {
 	Line   int
 	Reason string

@@ -55,10 +55,9 @@ func DetectContainer(head []byte) string {
 	return ContainerGzip
 }
 
-// DetectContent names the content that starts head. Besides the formats
-// Colligo checks, it recognises by magic bytes a few files people hand it by
-// mistake (an SRA archive, an alignment, a ZIP archive), so the report can
-// say what the file is instead of "unknown".
+// DetectContent names the content that starts head. It also knows files people
+// hand it by mistake, such as an SRA archive or an alignment, so that the
+// report can say what the file is.
 func DetectContent(head []byte) string {
 	switch {
 	case bytes.HasPrefix(head, sraMagic):
@@ -90,10 +89,6 @@ func DetectContent(head []byte) string {
 	return ContentUnknown
 }
 
-// isGTF tells an annotation from the many other texts whose comments start
-// with #: it has a header line of its own, or its first line of data is laid
-// out as a feature. Comments that fill the head decide nothing: they stay an
-// annotation, unless they start as a VCF.
 func isGTF(head []byte) bool {
 	for text := head; len(text) > 0; {
 		line, rest, _ := bytes.Cut(text, []byte{'\n'})

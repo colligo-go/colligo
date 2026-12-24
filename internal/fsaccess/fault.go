@@ -41,10 +41,9 @@ var ErrShortWrite = errors.New("fault: short write without an error")
 // operation does nothing at all, a write included.
 var ErrHalted = errors.New("fault: the process is gone")
 
-// Faulty wraps an FS for tests. Before each operation it asks the rule, and
-// an error from the rule is what the operation returns: a write stores the
-// first half of its bytes first, as a disk that fills up mid-write does;
-// every other operation does nothing. It records every operation it saw.
+// Faulty wraps an FS for tests: before each operation it asks the rule, whose
+// error the operation returns. A write that fails stores half of its bytes
+// first, as a disk that fills up does.
 type Faulty struct {
 	inner FS
 	rule  func(Op) error
@@ -62,7 +61,6 @@ func NewFaulty(inner FS, rule func(Op) error) *Faulty {
 	return &Faulty{inner: inner, rule: rule}
 }
 
-// Ops returns the operations seen so far, in order.
 func (f *Faulty) Ops() []Op {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -54,10 +54,8 @@ var defaultContentTypes = []string{
 	"text/xml",
 }
 
-// Client is a Transport for metadata and data: GET only, rate limited per
-// domain, retrying what is transient before the body, bounded in time. A
-// metadata body is bounded in size and media type; a data body, asked for
-// with a ByteRange, is streamed. It is safe for concurrent use.
+// Client is the Transport over HTTP: GET only, rate limited per domain,
+// retrying what is transient before the body. It is safe for concurrent use.
 type Client struct {
 	http           *http.Client
 	userAgent      string

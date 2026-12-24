@@ -1,8 +1,6 @@
-// Package downloader fetches a file to a .part next to its final name and
-// follows the resume contract of SPEC §5 in the order spec/resume.tla
-// checks: every group is on disk before it is verified, a restart trusts
-// the disk over the journal, and the final name appears only after every
-// assertion passed. It never imports store: the journal is an interface.
+// Package downloader fetches a file to a .part next to its final name, in the
+// order spec/resume.tla checks (SPEC §5). It never imports store: the journal
+// is an interface.
 package downloader
 
 import (
@@ -26,10 +24,8 @@ const (
 	copyBufferSize     = 1 << 20
 )
 
-// Request names one file to fetch. Name is the final path; the .part and
-// the state file sit next to it. Format is the declared format, empty when
-// the source declares none. Expected holds what the source declares about
-// the whole file.
+// Request names one file to fetch. Name is the final path: the .part and the
+// state file sit next to it. Format is empty when the source declares none.
 type Request struct {
 	URL      secret.Endpoint
 	Name     secret.Name
@@ -142,10 +138,8 @@ func WithLogger(logger Logger) Option {
 	}
 }
 
-// WithMaxAttempts bounds the attempts in a row that verified no new group:
-// failed → retrying while the journal counts fewer, failed → abandoned
-// after. An attempt that moved the safe offset forward starts the count
-// again, so a file whose every attempt makes progress is never abandoned.
+// WithMaxAttempts bounds the attempts in a row that verify no new group. An
+// attempt that moved the safe offset starts the count again.
 func WithMaxAttempts(n int) Option {
 	return func(d *Downloader) error {
 		if n < 0 {
@@ -156,8 +150,6 @@ func WithMaxAttempts(n int) Option {
 	}
 }
 
-// WithRetryDelay sets the first delay and the cap of the exponential wait
-// between two attempts.
 func WithRetryDelay(base, limit time.Duration) Option {
 	return func(d *Downloader) error {
 		if base <= 0 || limit < base {
@@ -176,23 +168,9 @@ func (d *Downloader) retryDelay(attempt int) time.Duration {
 	return min(delay, d.retryCap)
 }
 
-// Get runs the protocol for one file until it needs nothing more in this
-// call: done, invalid, superseded or abandoned, each returned in Result, or
-// an error that ends the session. The journal is the one of this file.
-//
-// A journal that was abandoned in an earlier call is resumed from its
-// verified groups with a fresh budget (abandoned → retrying). A journal
-// already done is never taken at its word: the file under the final name is
-// read again and checked against its groups, the declared checksums and the
-// assertions (RecheckError when it no longer matches), and a file that is
-// gone is downloaded again under a new journal. A journal already invalid
-// stays invalid, and the bytes it kept are read again so that Result carries
-// the assertions that failed: a StateError when they now pass every check,
-// a new download under a new journal when they are gone. A journal stale
-// (verify found its bytes no longer match) is never repaired here: while
-// the file is under its final name Get writes and deletes nothing and
-// returns a StaleError; once it is removed, it is downloaded again under a
-// new journal.
+// Get runs the protocol for one file until it is done, invalid, superseded or
+// abandoned, or until an error ends the session. A journal is never taken at
+// its word: SPEC §5 says what each status it may hold leads to.
 func (d *Downloader) Get(ctx context.Context, req Request, journal Journal) (Result, error) {
 	st, err := journal.Load(ctx)
 	if err != nil {

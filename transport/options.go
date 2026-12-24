@@ -68,7 +68,6 @@ func WithAttemptTimeout(d time.Duration) Option {
 	}
 }
 
-// WithBackoff sets the first delay and the cap of the exponential backoff.
 func WithBackoff(base, limit time.Duration) Option {
 	return func(c *Client) error {
 		if base <= 0 || limit < base {
@@ -112,7 +111,6 @@ func WithMaxBodyBytes(n int64) Option {
 	}
 }
 
-// WithContentTypes replaces the media types accepted on a 2xx answer.
 func WithContentTypes(types ...string) Option {
 	return func(c *Client) error {
 		allowed := make(map[string]bool, len(types))

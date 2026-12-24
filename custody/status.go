@@ -25,7 +25,6 @@ const (
 	CustodyInvalid    Custody = "invalid"
 )
 
-// Custodies lists the custody states in the order they are reported.
 var Custodies = []Custody{CustodyVerified, CustodyStale, CustodyUnverified, CustodyInvalid}
 
 // FileCustody is the custody of one file of the study. Gone says a done
@@ -44,9 +43,8 @@ type FileCustody struct {
 }
 
 // SupersededFile is a file the source swapped under the same URL
-// (RELIABILITY.md M2): it stays at Path, outside custody and the funnel,
-// and By is the path of the file that superseded it, empty when no row
-// supersedes it.
+// (RELIABILITY.md M2): it stays at Path, outside custody. By is the path of
+// the file that superseded it, empty when none does.
 type SupersededFile struct {
 	ID         store.FileID
 	Source     string
@@ -65,12 +63,9 @@ type SampleSummary struct {
 	Verified   int
 }
 
-// ExperimentSummary is the funnel of one experiment, with a line for every
-// sample recorded, one without any file included. ExpectedFileCount is the
-// number of files the source declared at the last fetch, -1 when none
-// recorded it. Empty lists the samples that hold no file. Complete follows
-// RELIABILITY.md M6: every file done, as many files as the source declared,
-// and no sample without a file.
+// ExperimentSummary is the funnel of one experiment, a line for each sample
+// recorded. ExpectedFileCount is -1 when no fetch recorded it. Complete
+// follows RELIABILITY.md M6.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
@@ -84,10 +79,9 @@ type ExperimentSummary struct {
 	Empty             []string
 }
 
-// Report is the state of the study at At, under a window of Window.
-// Files holds every file under custody; Superseded the files the source
-// swapped, which have none. Open holds every discrepancy not resolved, the
-// most severe first.
+// Report is the state of the study at At, under a window of Window. Files
+// holds the files under custody, Superseded the ones the source swapped, and
+// Open the discrepancies not resolved, the most severe first.
 type Report struct {
 	At          time.Time
 	Window      time.Duration
@@ -98,7 +92,6 @@ type Report struct {
 	Interrupted *store.Interruption
 }
 
-// Counts returns the number of files in each custody state.
 func (r Report) Counts() map[Custody]int {
 	out := map[Custody]int{}
 	for _, c := range Custodies {
@@ -110,7 +103,6 @@ func (r Report) Counts() map[Custody]int {
 	return out
 }
 
-// OpenBySeverity returns the number of open discrepancies of each severity.
 func (r Report) OpenBySeverity() map[model.Severity]int {
 	out := map[model.Severity]int{model.Fatal: 0, model.Blocking: 0, model.Advisory: 0}
 	for _, d := range r.Open {
@@ -133,8 +125,6 @@ func (r Report) Fatal() bool {
 	return false
 }
 
-// Complete reports whether the study has an experiment and every one is
-// complete.
 func (r Report) Complete() bool {
 	for _, e := range r.Experiments {
 		if !e.Complete {

@@ -19,11 +19,9 @@ const (
 // within its last BGZFMaxBlock bytes.
 const BGZFMaxBlock = 64 << 10
 
-// EndsOnBGZFBlock reports whether tail, the end of a BGZF file, finishes with
-// a whole block: one whose BSIZE reaches exactly the last byte and whose
-// deflate data inflates to the length and CRC-32 of its trailer. A file cut
-// inside its last block does not; a file without the EOF block, whose last
-// data block is whole, does. tail needs at most the last BGZFMaxBlock bytes.
+// EndsOnBGZFBlock reports whether tail finishes with a whole block, which a
+// file cut inside its last block does not. It needs at most the last
+// BGZFMaxBlock bytes.
 func EndsOnBGZFBlock(tail []byte) bool {
 	for start := max(0, len(tail)-BGZFMaxBlock); start+gzipFixedHeader <= len(tail); start++ {
 		h := tail[start:]

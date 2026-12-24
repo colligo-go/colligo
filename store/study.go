@@ -18,7 +18,6 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
-// SampleID and FileID are the primary keys of samples and files.
 type (
 	SampleID string
 	FileID   string
@@ -42,10 +41,9 @@ func SampleIDFor(experiment, accession string) SampleID {
 	return SampleID(idOf(experiment, accession))
 }
 
-// FileIDFor is the id of a fetched file (SPEC §18): the first 32 hex digits
-// of the BLAKE3 of the sample id, the URL as stored (without query, user or
-// fragment) and the id it supersedes, joined by NUL bytes. Fetching the same
-// file again finds the same row.
+// FileIDFor is the id of a fetched file (SPEC §18): fetching the same file
+// again finds the same row, and a file that supersedes another has a row of
+// its own.
 func FileIDFor(sample SampleID, url secret.Endpoint, supersedes FileID) FileID {
 	return FileID(idOf(string(sample), url.String(), string(supersedes)))
 }
@@ -57,7 +55,6 @@ func IdentityFor(sample SampleID, url secret.Endpoint) FileID {
 	return FileIDFor(sample, url, "")
 }
 
-// Source is a source of the study with its declared classification.
 type Source struct {
 	ID             string
 	Classification string
@@ -83,7 +80,6 @@ func (r *Run) SaveSource(ctx context.Context, src Source) error {
 	})
 }
 
-// Experiment is what the study records of an accession fetched from a source.
 type Experiment struct {
 	ID                string
 	Source            string
@@ -136,9 +132,8 @@ func (r *Run) SaveSample(ctx context.Context, s Sample) error {
 }
 
 // File is a file the source declares for a sample. Name is its final path,
-// which must be inside the directory of the study: it is stored relative to
-// it, with the .part next to it. Supersedes is the id of the row it
-// replaces, empty for the first file of its sample and URL.
+// inside the directory of the study. Supersedes is the id of the row it
+// replaces, if any.
 type File struct {
 	Sample     SampleID
 	URL        secret.Endpoint
@@ -161,12 +156,9 @@ func (f File) InPlaceOf(old FileID) File {
 	return f
 }
 
-// Redeclaration is how the declaration of a file already recorded under
-// the same URL differs from what its source declares now (RELIABILITY.md
-// M2). Changes is empty when nothing differs. Recorded is the file as it
-// was recorded before this fetch: the row that stands for its sample and
-// URL now, the last of its chain of superseding rows, with its path, the id
-// it supersedes and its declared Size, MD5 and SHA256.
+// Redeclaration is how a file already recorded differs from what its source
+// declares now (RELIABILITY.md M2). Recorded is the row that stands for its
+// sample and URL, as it was before this fetch.
 type Redeclaration struct {
 	Done     bool
 	Changes  []Change
@@ -181,18 +173,9 @@ type Change struct {
 	Declared string
 }
 
-// SaveFile records a declared file the first time it is seen, with a first
-// event that takes it from nothing to pending. A file already recorded keeps
-// its row and its journal: the row that stands for its sample and URL is
-// the one no other row superseded, whatever f names, and Recorded says
-// where it is. What it returns says whether the source now declares
-// another size, MD5 or SHA-256 for it. A file that is not done takes the
-// new declaration, which is what its download will be judged against, and
-// each change is an advisory discrepancy. A done file is never written: its
-// declaration stays the one its bytes were downloaded against, and only a
-// declared value that is new or different counts as a change, for the
-// caller to compare with the bytes. When the row that stands for the file
-// was superseded before its download ended, f is recorded in its place.
+// SaveFile records a declared file the first time it is seen, and later returns
+// the row that stands for its sample and URL. A file not done takes the new
+// declaration; a done one is never written, for the caller to compare.
 func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
 	if err != nil {
@@ -285,14 +268,8 @@ func currentRow(ctx context.Context, tx *sql.Tx, db secret.Name, sample SampleID
 }
 
 // Supersede records that the source swapped a done file under the same URL
-// (RELIABILITY.md M2, SPEC §4 done → superseded), in one transaction
-// committed at once: the row f.Supersedes goes from done to superseded with
-// the reason, keeping its root, its path and its bytes, and f is recorded
-// as a new file, pending, with the declaration of the source now and a
-// path of its own. A row that is not done is refused before anything is
-// written, and the run goes on; the same check runs again inside the
-// transaction, where a failure means another writer changed the row and
-// stops the run, as does a new file at the path of a row already recorded.
+// (RELIABILITY.md M2), in one transaction committed at once: the old row keeps
+// its root, path and bytes, and f is a new file with a path of its own.
 func (r *Run) Supersede(ctx context.Context, f File, reason string) error {
 	if f.Supersedes == "" {
 		return fmt.Errorf("file %s supersedes no file", f.Name)
@@ -400,7 +377,6 @@ func (r *Run) SaveFacts(ctx context.Context, res facts.Result) error {
 	})
 }
 
-// Facts returns the facts recorded for a root.
 func (s *Store) Facts(ctx context.Context, root string) ([]model.Fact, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, extractor_version, value FROM facts WHERE root = ? ORDER BY kind, extractor_version`, root)
 	if err != nil {

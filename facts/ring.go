@@ -16,8 +16,6 @@ type chunk struct {
 
 type consumer func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error
 
-// ring hands the pieces of one read to every consumer. A buffer is made when
-// it is first needed, so a small file costs only the small one of start.
 type ring struct {
 	free chan *chunk
 	outs []chan *chunk

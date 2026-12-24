@@ -40,7 +40,6 @@ func WithBaseURL(base secret.Endpoint) Option {
 	return func(s *Source) { s.base = base }
 }
 
-// WithMaxResponseBytes bounds how much of a response is read into memory.
 func WithMaxResponseBytes(n int64) Option {
 	return func(s *Source) { s.maxResponse = n }
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/colligo-go/colligo/render/theme"
 )
 
-// Explain writes the long explanation of one catalogue entry.
 func Explain(w io.Writer, entry diagnoses.Entry, long diagnoses.Explanation, o Options) error {
 	t := o.Theme
 	var b strings.Builder

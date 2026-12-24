@@ -11,22 +11,19 @@ import (
 
 const mtimeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// Baseline is the stat of a file taken with the read that verified it:
-// its size, its modification time to the nanosecond and its inode (0 where
-// the system has none). The gate of verify compares it with the stat of
-// now to decide what to read (SPEC §7); it never stands for a read.
+// Baseline is the stat of a file taken with the read that verified it. The
+// gate of verify compares it with the stat of now to decide what to read (SPEC
+// §7); it never stands for a read.
 type Baseline struct {
 	Size  int64
 	MTime string
 	Inode int64
 }
 
-// BaselineOf is the baseline of a stat.
 func BaselineOf(stat fsaccess.Stamp) Baseline {
 	return Baseline{Size: stat.Size, MTime: stat.ModTime.Format(mtimeLayout), Inode: stat.Inode}
 }
 
-// StatBaseline is the baseline of the file name points to now.
 func StatBaseline(name secret.Name) (Baseline, error) {
 	info, err := fsaccess.Stat(name.Raw)
 	if err != nil {
@@ -35,13 +32,9 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 	return BaselineOf(fsaccess.StampOf(info)), nil
 }
 
-// MarkVerified records what a read of a done file that passed every check
-// found: its BLAKE3 root, the time of the read in last_verified_at and the
-// baseline of the stat taken with it, and closes what an earlier verify
-// found failing in the file. When the file supersedes another, the swap
-// that row reported (its swapped_* discrepancies) is closed too: the file
-// the source declares now is done. A file that is not done is refused: only
-// a read that passed takes a file to verified.
+// MarkVerified records a read of a done file that passed every check, and
+// closes what an earlier verify found in it and the swap it answers. A file
+// that is not done is refused.
 func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseline) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()

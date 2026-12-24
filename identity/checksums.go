@@ -10,10 +10,9 @@ import (
 	"time"
 )
 
-// Checksum is an asset published by an official source, named as the source
-// names it, with the MD5 the source published for it. Origin is the address the digest was read from and
-// Retrieved the day it was read: an entry without them does not belong in the
-// table.
+// Checksum is an asset published by an official source, under the name and the
+// MD5 the source gives it. An entry without Origin and Retrieved does not
+// belong in the table.
 type Checksum struct {
 	Label     string `json:"name"`
 	Asset     string `json:"file"`
@@ -88,7 +87,6 @@ func KnownChecksums() ([]Checksum, error) {
 	return ParseChecksums(embeddedChecksums)
 }
 
-// Embedded returns everything identify knows out of the box.
 func Embedded() (Table, error) {
 	sums, err := KnownChecksums()
 	if err != nil {

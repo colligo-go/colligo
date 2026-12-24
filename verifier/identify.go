@@ -23,15 +23,9 @@ const (
 	IdentifySchemaVersion = 1
 )
 
-// Identification is the answer of identify for one file. A file that
-// matches no known reference is not an error: it is not_identified, and the
-// digest, when there is one, is still reported.
-//
-// identified means the content was matched against something official: a
-// sequence collection or the checksum its source published. declared means
-// only that the file says what it is, in a GENCODE header, which anyone can
-// edit. conflict means the file says it is GENCODE and its content says
-// otherwise.
+// Identification is the answer of identify for one file: identified when its
+// content matches something official, declared when only its GENCODE header
+// says so, which anyone can edit, and conflict when the two disagree.
 type Identification struct {
 	Name      secret.Name           `json:"path"`
 	Status    string                `json:"status"`
@@ -233,7 +227,6 @@ type identifyConfig struct{ progress *Progress }
 
 type IdentifyOption func(*identifyConfig)
 
-// WithProgress makes IdentifyAll count the bytes it reads.
 func WithProgress(p *Progress) IdentifyOption {
 	return func(c *identifyConfig) { c.progress = p }
 }

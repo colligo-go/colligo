@@ -28,8 +28,6 @@ func readOrderOf(r *FileReport) (string, bool) {
 	return o.BLAKE3, json.Unmarshal(f.Value, &o) == nil && o.BLAKE3 != ""
 }
 
-// readSample is what fastq-6 added to read_ends. Reads is nil in the facts
-// of an older extractor, and empty when the first reads hold no called base.
 type readSample struct {
 	Mate  int     `json:"mate"`
 	Reads *string `json:"reads"`
@@ -79,9 +77,6 @@ func sameReads(a, b mate) bool {
 	return sampled(a, b) && *a.sample.Reads != "" && *a.sample.Reads == *b.sample.Reads
 }
 
-// numberedSamples reports whether the names look like a pair only because
-// they number two samples: every read of both says it is the same mate. A
-// copy of one mate says that too, and stays a pair to compare.
 func numberedSamples(a, b mate) bool {
 	return a.sample.Mate != 0 && a.sample.Mate == b.sample.Mate && !format.SaysMate(a.report.pairName()) && !sameReads(a, b)
 }
@@ -122,8 +117,6 @@ func flagCollapsedMate(m1, m2 mate) {
 	short.report.finalize()
 }
 
-// comparePair stops at the first check that fails, so that one cause gives
-// one diagnosis. What the facts of an older extractor do not say is skipped.
 func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 	out := []model.Assertion{newAssertion(diagnoses.PairCount, m1.records == m2.records, diagnoses.Values{
 		Declared: fmt.Sprint(m1.records) + where1, Observed: fmt.Sprint(m2.records) + where2})}

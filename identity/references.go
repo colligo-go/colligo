@@ -18,7 +18,6 @@ func Known() []Reference {
 	}}
 }
 
-// Recognize returns the reference whose digest equals the given one.
 func Recognize(digest string, references []Reference) (Reference, bool) {
 	for _, r := range references {
 		if r.Digest == digest {

@@ -5,11 +5,8 @@ import (
 	"strings"
 )
 
-// GTFHeaderKind is the kind of the fact that carries what the header of a GTF
-// declares about itself.
 const GTFHeaderKind = "gtf_header"
 
-// GTFHeaderVersion is the extractor version of the gtf_header fact.
 const GTFHeaderVersion = "gtf-header-1"
 
 // The limits of the header that is read. A header that outgrows either is

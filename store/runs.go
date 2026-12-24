@@ -11,10 +11,9 @@ import (
 	"github.com/colligo-go/colligo/internal/buildinfo"
 )
 
-// RunMeta is what a run says about itself in tool_runs. Step is the command
-// (fetch, verify, status). ArgvShape is the shape of the command line with
-// every value removed (CONFIDENTIALITY.md). ConfigHash is the canonical hash
-// of the effective configuration, empty when there is none.
+// RunMeta is what a run says about itself in tool_runs. ArgvShape has every
+// value removed (CONFIDENTIALITY.md); ConfigHash is empty without a
+// configuration.
 type RunMeta struct {
 	Step       string
 	ArgvShape  string
@@ -93,10 +92,9 @@ func (r *Run) write(ctx context.Context, u urgency, op operation) error {
 	return r.w.send(ctx, u, op)
 }
 
-// End shuts the run down in the order of SPEC §8: it stops accepting
-// events, drains the ones already sent and commits them, writes ended_at
-// and exit_code in a durable commit, and releases the study. Cancel the
-// work first: an event sent after End is ErrClosed.
+// End commits the events already sent, writes ended_at and exit_code and
+// releases the study (SPEC §8). Cancel the work first: an event sent after End
+// is ErrClosed.
 func (r *Run) End(code int) error {
 	drained := r.w.close()
 	if errors.Is(drained, ErrClosed) {

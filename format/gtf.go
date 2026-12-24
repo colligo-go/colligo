@@ -8,8 +8,6 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
-// fastaDirective ends the features of a GFF3 file: what follows is the
-// sequence they lie on. A line that starts with > means the same.
 var fastaDirective = []byte("##FASTA")
 
 type gtfValidator struct{}

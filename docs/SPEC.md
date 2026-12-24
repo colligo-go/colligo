@@ -437,7 +437,7 @@ A failed `fsync` of the `.part` ends the session: a group written since the last
 - **A server that does not resume ends `abandoned`.** A `200` to a request from a safe point above 0 is `RangeUnsupportedError` (step 5): the attempt is recorded as `failed` with the whole budget spent, and the download goes `failed → abandoned` in the same call, without asking again. The `.part` keeps its verified groups and is never truncated to 0 on the tool's own initiative: starting over is the user's decision, by removing the `.part` and the state file, and `get` says so. A new run revives the file as any abandoned file and meets the same answer.
 - **Free space is checked before and during the download** (`RELIABILITY.md` M10). `downloader.SpaceGuard` holds what the run has still to write: `get` adds the declared size of each file without a final name, less the bytes its `.part` already holds. Before any request, free space below that need plus a 5% margin is `LowSpaceError`, and nothing is requested. During the download the guard checks again each time the bytes written cross a multiple of 1 GiB, against what is still to write: too little room ends the download the same way, through the `ENOSPC` path, so the safe offset is committed first. A filesystem more than 95% full gets one warning per run. Where the system cannot report free space (`errors.ErrUnsupported`, any system but Linux today), the check is skipped with one warning, and `ENOSPC` itself remains the defence.
 - **`done` in the journal is read again.** A journal already `done` at the start of a call never stands for the file: the file under the final name is read once more, and its size, its groups against the chaining values of the journal, the declared MD5 and SHA-256, and the assertions of step 10 must still hold. A file that no longer matches is `RecheckError`, `fatal`, and the journal is left as it is, so a file put back in place passes the next run. A file that is gone is downloaded again under a new journal (`NewState`), whose first commit replaces the old state file.
-- **`stale` in the journal is never repaired.** A journal `stale` (`verify` found the bytes under the final name no longer match what was verified, §7) is not read, requested or written while the file is under its final name: the call returns `StaleError`, `fatal`, and the message says that the file stays where it is, that nothing was written or deleted, and that removing it is what lets the next `fetch` download it again. Repair is Slice 4. A `stale` file that was removed is downloaded again under a new journal, as for `done`.
+- **`stale` in the journal is never repaired.** A journal `stale` (`verify` found the bytes under the final name no longer match what was verified, §7) is not read, requested or written while the file is under its final name: the call returns `StaleError`, `fatal`, and the message says that the file stays where it is, that nothing was written or deleted, and that removing it is what lets the next `fetch` download it again. Downloading only the groups that changed is in `BACKLOG.md` ("Granular repair"). A `stale` file that was removed is downloaded again under a new journal, as for `done`.
 - **`invalid` in the journal is read again and stays `invalid`.** A journal already `invalid` at the start of a call is never left on its own word either: the bytes it kept, in the `.part` or else under the final name, are read once more, and the call returns their facts and the assertions that failed, without a request and without a new event. Bytes that pass every check now are `StateError`, `fatal`. A journal whose bytes are gone is downloaded again under a new journal, as for `done`.
 
 The progress lives in a journal, `downloader.Journal`: `Load` and an atomic `Commit` of a `downloader.State` (the events, the size, the validator, the chaining value of each verified group, the attempts, and the text of the last failure, which an abandoned download names even when the failure happened in an earlier run), with a `Durability` that is `Durable` where M20 asks for it. `get` uses `downloader.StateFile`, a JSON file named `<file>.colligo.json` next to the file: a commit writes `<file>.colligo.json.tmp`, syncs it, renames it over the state file and syncs the directory, so every commit is durable. A state file that does not parse, has unknown fields or trailing data, or whose groups do not match its size is a `JournalError`, `fatal`. Every journal refuses to load or commit a state that fails `State.Validate` (its events chain from `pending` through the table of §4, its groups match its size, a status that claims every group has them all verified), and refuses a commit that does not `Succeed` the last state: events are only appended, except for the new journal of a file that was `done` or `invalid` and lost its bytes, whose events start again from `pending`. `internal/journaltest` holds the tests every journal passes.
@@ -522,7 +522,7 @@ Verification concurrency: default 2 (`[verify] workers`, `--jobs`), configurable
 
 One read of the file feeds all the consumers: BLAKE3 tree, MD5, SHA-256, and the extractor of the declared format, which receives the already decompressed stream when the format is compressed. No consumer reads the file on its own.
 
-Distribution in parallel, not in series. `io.MultiWriter` calls each consumer in sequence on the same goroutine, and the cost becomes the sum of all of them; it is forbidden on this path. The reader fills buffers of a reused ring and hands the same slice, read-only, to one goroutine per consumer. The buffer goes back to the ring when all have acknowledged. The content of a compressed file goes through a second ring, so that it is parsed beside the inflate. Total cost of the read: that of the slowest consumer, not the sum. See §12, "Performance".
+Distribution in parallel, not in series. `io.MultiWriter` calls each consumer in sequence on the same goroutine, and the cost becomes the sum of all of them; it is forbidden on this path. The reader fills buffers of a reused ring and hands the same slice, read-only, to one goroutine per consumer. The buffer goes back to the ring when all have acknowledged. It is made when it is first needed, so a small file does not cost 8 MiB. The content of a compressed file goes through a second ring, so that it is parsed beside the inflate, and what was inflated before a failure is still extracted. Total cost of the read: that of the slowest consumer, not the sum. See §12, "Performance".
 
 Before any verification: known hash vectors and the study canary. See `RELIABILITY.md` §M9.
 
@@ -714,35 +714,22 @@ Iteration over large studies via `iter.Seq2`.
 
 ## 10. Typed errors
 
-```go
-type ChecksumError struct{ ... }
-type GroupMismatchError struct{ ... }
-type FormatError struct{ ... }
-type PairMismatchError struct{ ... }
-type IdentityMismatchError struct{ ... }
-type SupersededError struct{ ... }
-type SourceError struct{ ... }
-type TypeMismatchError struct{ ... }
-type NotFoundError struct{ ... }
-type AuthError struct{ ... }
-type RangeUnsupportedError struct{ ... }
-type DiskSpaceError struct{ ... }
-type IncompleteError struct{ ... }
-type CountMismatchError struct{ ... }
-type UpstreamChangedError struct{ ... }
-type IncompatibleError struct{ ... }
-type ClassificationError struct{ ... }
-type SelfTestError struct{ ... }
-type ClockError struct{ ... }
-type StatusError struct{ ... }
-type ContentTypeError struct{ ... }
-type ResponseTooLargeError struct{ ... }
-type RetryAfterError struct{ ... }
-type RetryExhaustedError struct{ ... }
-type UnsupportedEndpointError struct{ ... }
-```
+Every failure a caller may want to tell apart is a type, read with `errors.As`. The ones that weigh on a file or a run carry `Severity()`; an error of usage (`config`, `request`) does not. On the light door the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it.
 
-Inspectable via `errors.As`. On the light door, the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it. Today these exist: the self-tests `checksum.SelfTestError` and `identity.SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted); `model.SourceError` and `model.NotFoundError` (a source response that cannot be trusted, an accession with no run); the errors of `transport` (`NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `UnsupportedEndpointError`); `verifier.FetchError` (the source could not be queried, wrapping one of those); and the usage errors `request.UsageError` and `samplesheet.FormatError`. The others arrive with the `store` and the slices that use them. Every path, URL or credential field uses the types of `secret/`, including `RangeUnsupportedError` and the planned `ChecksumError`. Every error carries `Severity()`.
+| Package | Errors |
+| --- | --- |
+| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `UnsupportedEndpointError` |
+| `model` | `SourceError` (a source response that cannot be trusted), `NotFoundError` (an accession with no run) |
+| `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
+| `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
+| `fetch` | `SourceFailedError`, `SourceSetError`, `SwappedError`, `ReplacedError`, `UnconfirmedError` |
+| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `SchemaError`, `WriteError` |
+| `config` | `SyntaxError`, `KeyError`, `CredentialError`, `ClassificationError`, `EnvError` |
+| `checksum`, `identity` | `SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted) |
+| `verifier` | `FetchError` (the source could not be queried, wrapping one of `transport`) |
+| `request`, `samplesheet` | `UsageError`; `FormatError` |
+
+`GroupMismatchError`, `UpstreamChangedError`, `IncompatibleError` and `ClockError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
 
 ---
 

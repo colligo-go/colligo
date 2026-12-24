@@ -52,7 +52,6 @@ exit codes:
 flags:
 `
 
-// Verify runs colligo verify over the study database.
 func Verify(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	s := &fetchSettings{command: "verify"}

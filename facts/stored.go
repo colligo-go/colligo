@@ -20,10 +20,9 @@ func currentVersions() map[string]bool {
 	return out
 }
 
-// Reusable reports whether facts kept for a root were taken by the
-// current version of every extractor that read the content: each format
-// named by a structure fact has one from its current extractor. Facts of
-// an older extractor are taken again, in the same read (SPEC §7).
+// Reusable reports whether the facts kept for a root were taken by the current
+// version of every extractor that read the content. Older ones are taken again
+// (SPEC §7).
 func Reusable(stored []model.Fact) bool {
 	current := map[string]bool{}
 	for _, f := range stored {
@@ -48,11 +47,9 @@ func Reusable(stored []model.Fact) bool {
 	return true
 }
 
-// WithStored is the Result of a read that ran no extractor
-// (Options.SkipExtractors), completed with the facts kept for its root by
-// the current extractors: the hashes and the size come from the read, the
-// format facts and the content from the store. It holds only when the
-// root of the read is the one the facts were kept for.
+// WithStored completes a read that ran no extractor (Options.SkipExtractors)
+// with the facts kept for its root. It holds only when the root of the read is
+// the one they were kept for.
 func WithStored(read Result, stored []model.Fact) Result {
 	out := read
 	current := currentVersions()

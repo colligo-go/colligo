@@ -1,7 +1,6 @@
 // Package suggest finds the known word nearest to a mistyped one.
 package suggest
 
-// Distance is the Levenshtein distance between a and b, counted in bytes.
 func Distance(a, b string) int {
 	previous := make([]int, len(b)+1)
 	for j := range previous {

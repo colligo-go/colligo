@@ -159,15 +159,10 @@ type structureFact struct {
 	EOFBlock       *bool  `json:"eof_block,omitempty"`
 }
 
-// endsWhole reports whether a valid container shows that nothing after it is
-// missing: a BGZF does only by its end-of-file block.
 func (s *structureFact) endsWhole() bool {
 	return s != nil && (s.EOFBlock == nil || *s.EOFBlock)
 }
 
-// verdict judges a last line without a line break. A FASTQ record says how
-// long its last line is. A FASTA or a GTF does not, so the file may have been
-// cut there unless something else shows that it is whole.
 func (s *structureFact) verdict(whole bool) (valid bool, observed string) {
 	switch {
 	case !s.Valid:

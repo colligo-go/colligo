@@ -27,12 +27,9 @@ var defaultCeilings = map[string]int{
 	"dfam.org":           2,
 }
 
-// AIMD adapts the number of connections to each domain (SPEC §12): it
-// starts at one, adds one when a 5 s window moved more than 5% more bytes
-// than the one before, halves on a 429 or 503, a timeout, a reset or a drop
-// of more than 20%, never goes above the domain's ceiling, and lets no
-// connection start before a Retry-After has passed. It is safe for
-// concurrent use; one AIMD is shared by every download of a run.
+// AIMD adapts the number of connections to each domain between one and its
+// ceiling (SPEC §12). One is shared by every download of a run, and it is safe
+// for concurrent use.
 type AIMD struct {
 	mu       sync.Mutex
 	clock    Clock
@@ -183,7 +180,6 @@ func (a *AIMD) closeWindows(domain string, st *domainState, now time.Time) {
 	}
 }
 
-// Lease is one connection of a domain, held for one request and its body.
 type Lease struct {
 	a        *AIMD
 	domain   string
@@ -285,7 +281,6 @@ func (a *AIMD) Observe(s transport.Signal) {
 	}
 }
 
-// Connections reports how many connections the domain may have now.
 func (a *AIMD) Connections(domain string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()

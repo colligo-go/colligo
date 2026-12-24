@@ -11,8 +11,8 @@ import (
 	"modernc.org/sqlite"
 )
 
-// JournalMode is the journal mode of CONTRACT.md §2: WAL on a local
-// filesystem, DELETE on a network one.
+// JournalMode is the journal mode of CONTRACT.md §2: WAL on a filesystem known
+// to be local, DELETE on any other.
 type JournalMode string
 
 const (

@@ -11,7 +11,6 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-// GetSchemaVersion is the version of the document colligo get --json writes.
 const GetSchemaVersion = 1
 
 type checkDocument struct {
@@ -39,7 +38,6 @@ type Download struct {
 	Action string       `json:"action,omitempty"`
 }
 
-// Excluded is a run that has files but no line in the samplesheet.
 type Excluded struct {
 	Run    string `json:"run"`
 	Reason string `json:"reason"`
@@ -52,10 +50,8 @@ type Kept struct {
 	Edited bool        `json:"edited"`
 }
 
-// GetDocument is the outcome of colligo get. Complete is true only when
-// every declared file is done and nothing blocking was found; Samplesheet
-// and Lock name what was written, Removed the outputs of an earlier run
-// that no longer held.
+// GetDocument is the outcome of colligo get. Samplesheet and Lock name what
+// was written, Removed the outputs of an earlier run that no longer held.
 type GetDocument struct {
 	Accession   string
 	Complete    bool

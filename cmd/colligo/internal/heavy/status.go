@@ -49,7 +49,6 @@ exit codes:
 flags:
 `
 
-// Status runs colligo status over the study database.
 func Status(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	s := &fetchSettings{command: "status"}

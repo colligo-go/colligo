@@ -1,7 +1,6 @@
-// Package gencode is the adapter of the GENCODE releases: the metadata of a
-// release is its official MD5SUMS, and the files it declares are the ones
-// of the assets asked for, the comprehensive annotation GTF and the primary
-// assembly FASTA unless told otherwise.
+// Package gencode is the adapter of the GENCODE releases: the metadata is the
+// official MD5SUMS of the release, and the files are the assets asked for,
+// DefaultAssets when none is.
 package gencode
 
 import (
@@ -59,7 +58,6 @@ type Release struct {
 // [reference] release takes it: "GENCODE 44", "GENCODE M33".
 func (r Release) Label() string { return "GENCODE " + r.Number }
 
-// Organism is human or mouse.
 func (r Release) Organism() string {
 	if r.Mouse {
 		return "mouse"
@@ -114,7 +112,6 @@ func WithBaseURL(base secret.Endpoint) Option {
 	return func(s *Source) { s.base = base }
 }
 
-// WithMaxResponseBytes bounds how much of MD5SUMS is read into memory.
 func WithMaxResponseBytes(n int64) Option {
 	return func(s *Source) { s.maxResponse = n }
 }
@@ -149,10 +146,9 @@ func (s *Source) ID() string { return sourceID }
 func (s Source) String() string   { return "source " + sourceID }
 func (s Source) GoString() string { return s.String() }
 
-// Fetch reads the MD5SUMS of the release and declares one sample, the
-// release, whose files are the assets asked for, with the MD5 GENCODE
-// publishes. GENCODE publishes no size: the size of each file is the one
-// the server announces.
+// Fetch reads the MD5SUMS of the release and declares one sample, the release,
+// with its files. GENCODE publishes no size: it is the one the server
+// announces.
 func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
 	fetched := source.Fetched{Experiment: model.Experiment{ID: accession, Source: sourceID}}
 	release, ok := ParseRelease(accession)
@@ -203,7 +199,6 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 	return fetched, nil
 }
 
-// Resolve returns the files of the release the sample names.
 func (s *Source) Resolve(ctx context.Context, sample model.Sample) ([]model.Artifact, error) {
 	fetched, err := s.Fetch(ctx, sample.Accession)
 	if err != nil {
@@ -217,10 +212,9 @@ func (s *Source) Resolve(ctx context.Context, sample model.Sample) ([]model.Arti
 	return nil, &model.NotFoundError{Source: sourceID, Accession: sample.Accession}
 }
 
-// AssetOf tells what a GENCODE file is from the name GENCODE gives it and
-// the release it was declared for. The assembly of a genome is in its name;
-// the assembly of an annotation or of the transcripts is the one of the
-// genome the same MD5SUMS lists, which the caller passes.
+// AssetOf tells what a GENCODE file is from its name. The assembly of a genome
+// is in the name; that of an annotation or of the transcripts is the one of
+// the genome in the same MD5SUMS, which the caller passes.
 func AssetOf(file string, release Release, assembly string) (Asset, bool) {
 	if m := genomePattern.FindStringSubmatch(file); m != nil {
 		return Asset{Kind: KindFASTA, Assembly: m[1], Release: release}, true

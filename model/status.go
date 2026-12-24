@@ -45,7 +45,6 @@ func CanTransition(from, to Status) bool {
 	return false
 }
 
-// Statuses lists every status of SPEC §4, the terminal ones included.
 func Statuses() []Status {
 	return []Status{
 		StatusPending, StatusQueued, StatusDownloading, StatusVerifying, StatusValidating, StatusDone,

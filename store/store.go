@@ -18,7 +18,6 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
-// Store is one open study database.
 type Store struct {
 	db          *sql.DB
 	name        secret.Name
@@ -46,12 +45,9 @@ type options struct {
 
 type Option func(*options) error
 
-// WithJournalMode overrides the journal mode the filesystem would choose.
-// DELETE is always allowed; WAL is refused on a network filesystem, or one
-// statfs cannot tell, because WAL there corrupts in silence (CONTRACT.md
-// §2). The override is part of the effective configuration, so it reaches
-// tool_runs through config_hash, and the flag that asked for it through
-// argv_shape.
+// WithJournalMode overrides the journal mode the filesystem would choose. WAL
+// is refused on a filesystem not known to be local, where it can corrupt in
+// silence (CONTRACT.md §2).
 func WithJournalMode(mode JournalMode) Option {
 	return func(o *options) error {
 		if mode != JournalWAL && mode != JournalDelete {
@@ -84,10 +80,9 @@ func WithFS(fsys fsaccess.FS) Option {
 	}
 }
 
-// WithStudy names the study and its classification. A new database records
-// them in study_meta; an existing one must hold the same classification,
-// which never changes (CONFIDENTIALITY.md §2). Only "public" is accepted
-// until restricted mode exists (Slice 6).
+// WithStudy names the study and its classification, which never changes
+// (CONFIDENTIALITY.md §2). Only "public" is accepted until restricted mode
+// exists (Slice 6).
 func WithStudy(id, classification string) Option {
 	return func(o *options) error {
 		if classification != "public" {
@@ -98,11 +93,9 @@ func WithStudy(id, classification string) Option {
 	}
 }
 
-// Open opens the study database at name, creating it when it does not
-// exist; its directory must exist. It resolves the journal mode from
-// statfs, puts the PRAGMAs of CONTRACT.md §2 in the DSN, reads them back on
-// every new connection, checks the contract tables before writing anything,
-// creates tool_runs when it is missing and applies the embedded migrations.
+// Open opens the study database at name as CONTRACT.md §2 says, creating it
+// when it does not exist; its directory must exist. The contract tables are
+// checked before anything is written.
 func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error) {
 	o := options{now: time.Now, detect: detectFilesystem, fs: fsaccess.OS{}}
 	for _, opt := range opts {
@@ -232,8 +225,8 @@ func (s *Store) Overridden() bool { return s.overridden }
 
 func (s *Store) Filesystem() Filesystem { return s.filesystem }
 
-// Warnings are what opening and BeginRun found that the user must hear
-// about on stderr: a network filesystem, an override, no locks.
+// Warnings are what opening and BeginRun found that the user must hear about
+// on stderr: a filesystem not known to be local, an override, no locks.
 func (s *Store) Warnings() []string { return append([]string(nil), s.warnings...) }
 
 func (s *Store) timestamp() string { return s.now().UTC().Format(timeLayout) }

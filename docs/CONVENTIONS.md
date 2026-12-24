@@ -76,7 +76,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 ## Documentation
 
-**GoDoc only where it adds something.** On an exported identifier, and only when it says what the name and the signature do not: an invariant, a usage restriction, a non-obvious why. GoDoc that repeats the name is noise and goes. It is the only form of explanatory text allowed in the code; an unexported identifier takes no comment.
+**GoDoc only where it adds something.** On an exported identifier, and only when it says what the name and the signature do not: an invariant, a usage restriction, a non-obvious why. GoDoc that repeats the name is noise and goes, and one longer than three lines has its reason moved to `docs/`. It is the only form of explanatory text allowed in the code; an unexported identifier takes no comment. `internal/archtest` checks the length and the place of every comment.
 
 **Language.** Docs, code, GoDoc, test names and messages, error messages, diagnostics and CLI output are in English, like the public README. The private `CLAUDE.md` may stay in Portuguese.
 

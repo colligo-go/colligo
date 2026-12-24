@@ -26,7 +26,6 @@ type Outcome struct {
 	Codes  []string
 }
 
-// Observe summarises the result of source.Fetch.
 func Observe(fetched source.Fetched, err error) Outcome {
 	outcome := Outcome{Result: "ok"}
 	var notFound *model.NotFoundError
@@ -76,7 +75,6 @@ func driftCause(err error) string {
 	return ""
 }
 
-// DiffOutcome lists how the live outcome differs from the baseline one.
 func DiffOutcome(baseline, live Outcome) []string {
 	var lines []string
 	if baseline.Result != live.Result {
@@ -107,7 +105,6 @@ type Replay struct{ Body []byte }
 
 var _ transport.Transport = Replay{}
 
-// Get returns the recorded body as a 200 text/plain response.
 func (r Replay) Get(_ context.Context, _ secret.Endpoint, _ *transport.ByteRange) (*transport.Response, error) {
 	return &transport.Response{
 		Status:        expectedStatus,

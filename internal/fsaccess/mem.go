@@ -10,11 +10,9 @@ import (
 	"time"
 )
 
-// Mem simulates a disk for tests, with the two levels of spec/resume.tla:
-// what the page cache holds and what survives a power loss. A write reaches
-// the durable level only through Sync of its file, and a name only through
-// SyncDir of its directory. It holds whole files in memory, so it is for
-// small test files only.
+// Mem simulates a disk for tests with the two levels of spec/resume.tla, the
+// page cache and what survives a power loss: a write becomes durable through
+// Sync, a name through SyncDir.
 type Mem struct {
 	mu      sync.Mutex
 	names   map[string]*memNode

@@ -24,12 +24,9 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-// Case describes an adapter to Run. New builds it over the transport the
-// suite gives; the adapter must reach the network through it alone. Found
-// is an accession and the recorded body the source answers for it, with at
-// least one sample; NotFound is an accession and a body without any row,
-// which must be a model.NotFoundError. ContentType is the media type the
-// source answers with.
+// Case describes an adapter to Run, which gives New its only way to the
+// network. Found is an accession with at least one sample and NotFound one
+// whose answer has no row, each with its recorded body.
 type Case struct {
 	New          func(t transport.Transport) source.Source
 	Found        string
@@ -73,7 +70,6 @@ func (r *Recorder) Get(_ context.Context, endpoint secret.Endpoint, _ *transport
 	}, nil
 }
 
-// Requests returns how many requests the transport received.
 func (r *Recorder) Requests() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -113,7 +109,6 @@ func checkPrinted(t *testing.T, fetched source.Fetched, err error) {
 	}
 }
 
-// Run checks the adapter of c against the contract of source.Source.
 func Run(t *testing.T, c Case) {
 	t.Run("found", func(t *testing.T) {
 		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}

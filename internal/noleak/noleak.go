@@ -1,7 +1,6 @@
-// Package noleak implements the go/analysis check described in
-// CONFIDENTIALITY.md §3.1, for what the type system alone misses: the
+// Package noleak is the go/analysis check of CONFIDENTIALITY.md §3.1: a
 // real-value accessor of secret.* called or kept outside the authorized
-// packages, and a string field or parameter named like a path or credential.
+// packages, and a string field or parameter named like a path or a credential.
 package noleak
 
 import (

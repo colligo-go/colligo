@@ -119,12 +119,9 @@ type Finding struct {
 	Observed string
 }
 
-// MarkStale takes a done file to stale (SPEC §4: reverification detected a
-// change), in one transaction and committed at once, as a fatal event is:
-// the event with its reason, the groups that diverge marked diverged in
-// file_groups with the chaining value verified when the file was
-// downloaded kept beside them, and a fatal row of discrepancies. A file
-// that is not done is refused.
+// MarkStale takes a done file to stale in one transaction, committed at once
+// as a fatal event is, and keeps the chaining values verified at the download.
+// A file that is not done is refused.
 func (r *Run) MarkStale(ctx context.Context, id FileID, diverging []int, f Finding) error {
 	return r.write(ctx, fatal, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
@@ -170,11 +167,9 @@ func GroupList(groups []int, total int) string {
 	return fmt.Sprintf("%s%s of %d", word, list, total)
 }
 
-// SaveFinding records a check that a read of a done file failed, with the
-// severity of the assertion; it stays open until a later read of the file
-// passes (MarkVerified). A finding a verify already holds open for the same
-// file and field is not recorded again: a second read of the same content
-// fails the same check.
+// SaveFinding records a check that a read of a done file failed. It stays open
+// until a later read passes, and one already open for the same file and field
+// is not repeated.
 func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity model.Severity) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
@@ -186,10 +181,8 @@ func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity mo
 	})
 }
 
-// ExperimentRecord is an experiment of the study as the store holds it:
-// the number of files the source declared at the last fetch (-1 when none
-// recorded it) and the hash of the set of their identities (empty when
-// none recorded it).
+// ExperimentRecord is an experiment as the store holds it. ExpectedFileCount
+// is -1 and SourceSetHash empty when no fetch recorded them.
 type ExperimentRecord struct {
 	ID                string
 	Source            string
@@ -278,5 +271,4 @@ func (s *Store) OpenDiscrepancies(ctx context.Context) ([]OpenDiscrepancy, error
 	return out, rows.Err()
 }
 
-// ParseTime reads a timestamp the store wrote, such as last_verified_at.
 func ParseTime(v string) (time.Time, error) { return time.Parse(timeLayout, v) }

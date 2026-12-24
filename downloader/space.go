@@ -19,13 +19,8 @@ const (
 )
 
 // SpaceGuard keeps the downloads of one run inside the free space of their
-// disk (RELIABILITY.md M10). Check, before the first request, wants the free
-// space to cover what is still to be written with a 5% margin. Every 1 GiB
-// written by any download of the run it looks again, against what is still
-// to be written then, and it warns once when the disk passes 95% of use. A
-// shortage is a LowSpaceError, which ends the session as ENOSPC does: the
-// synced groups are committed first. It is safe for concurrent use; a nil
-// guard checks nothing.
+// disk (RELIABILITY.md M10): it looks before the first request and at every 1
+// GiB written. It is safe for concurrent use, and a nil guard checks nothing.
 type SpaceGuard struct {
 	mu      sync.Mutex
 	fs      fsaccess.FS

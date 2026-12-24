@@ -34,10 +34,9 @@ func (n Name) Format(f fmt.State, verb rune) {
 func (n Name) GoString() string             { return n.String() }
 func (n Name) MarshalJSON() ([]byte, error) { return json.Marshal(n.String()) }
 
-// Raw returns the real path, public or restricted. It requires an
-// fsaccess.FSAccess, whose constructor is private to internal/fsaccess —
-// logging, export or manifest code can't obtain one, so a call to Raw from
-// there fails to compile.
+// Raw returns the real path, public or restricted. It needs an
+// fsaccess.FSAccess, which only internal/fsaccess can make, and the noleak
+// analyzer reports any use elsewhere.
 func (n Name) Raw(fs fsaccess.FSAccess) string {
 	_ = fs
 	return n.raw

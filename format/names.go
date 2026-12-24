@@ -30,8 +30,6 @@ type nameSampler struct {
 	ensembl int
 }
 
-// add reports whether name was added before. Names are kept as hashes, so
-// that their length costs no memory.
 func (s *nameSampler) add(name []byte) (repeated bool) {
 	if s.seen == nil {
 		s.seen = make(map[[16]byte]struct{})

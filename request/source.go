@@ -17,11 +17,9 @@ var (
 	enaHosts       = []string{"www.ebi.ac.uk", "ebi.ac.uk"}
 )
 
-// ParseSource reads the value of --source. It accepts ena:<accession> in any
-// case, an ENA address copied from a browser, and the bare word ena, which
-// deduces the accession from the files when they all belong to one run. Each
-// reading is recorded in the Provenance of the result, so the report can say
-// how the accession was obtained.
+// ParseSource reads the value of --source: ena:<accession>, an address of the
+// ENA browser, or ena alone, which deduces the accession from the files.
+// Provenance records which.
 func ParseSource(value string, files []File) (SourceRef, error) {
 	value = strings.TrimSpace(value)
 	if looksLikeAddress(value) {

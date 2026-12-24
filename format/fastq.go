@@ -77,9 +77,6 @@ func (f *fastqExtractor) fail(reason string, offset int64) {
 	f.bad = &problem{reason: reason, offset: offset}
 }
 
-// letters looks at every byte of the sequence and quality lines, which can
-// be longer than what line receives. A carriage return is allowed only as
-// the last byte of its line.
 func (f *fastqExtractor) letters(part []byte, offset int64) {
 	if f.bad != nil || (f.state != 1 && f.state != 3) {
 		return
@@ -222,7 +219,7 @@ type readOrderValue struct {
 func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	noFinalNewline := f.bad == nil && f.lines.unfinished()
 	if noFinalNewline {
-		if f.state == 3 && f.lines.partial() == f.seqLen {
+		if f.state == 3 && f.lines.lengthWithoutBreak() == f.seqLen {
 			f.lines.finish()
 		} else {
 			f.fail("last line is incomplete", f.lines.pos)
@@ -276,9 +273,6 @@ func EndsOnFastqRecord(tail []byte) bool {
 	return bytes.HasPrefix(last[0], []byte{'@'}) && bytes.HasPrefix(last[2], []byte{'+'}) && len(sequence) == len(quality)
 }
 
-// mateOf is the mate a read says it is, 1 or 2: in the suffix of its name,
-// in a Casava comment (1:N:0:ACGT) or at the end of the header, where the
-// ENA leaves the original name. It is 0 when the header does not say.
 func mateOf(id, header []byte) int {
 	if len(stripMateSuffix(id)) < len(id) {
 		return int(id[len(id)-1] - '0')

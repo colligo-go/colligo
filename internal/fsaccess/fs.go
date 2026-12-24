@@ -80,7 +80,6 @@ func (s Space) Used() float64 {
 	return 1 - float64(s.Free)/float64(s.Total)
 }
 
-// OS is the real disk.
 type OS struct{}
 
 var _ FS = OS{}

@@ -221,8 +221,6 @@ func (r *chanReader) finish() {
 	drain(r.in, r.release)
 }
 
-// untilFailure ends the stream where its reader fails and keeps the reason,
-// so that what was decompressed until then is still extracted.
 type untilFailure struct {
 	io.Reader
 	reason error

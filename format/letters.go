@@ -5,9 +5,6 @@ import (
 	"encoding/binary"
 )
 
-// Bytes a FASTQ record never holds. A sequence is written with the IUPAC
-// codes, "." for a base that was not called and the digits 0 to 3 of colour
-// space; a quality goes from "!" to "~".
 var (
 	notABase    = allExcept([]byte("ACGTUNRYSWKMBDHVacgtunryswkmbdhv.0123"))
 	notAQuality = allExcept(qualities())
@@ -42,8 +39,6 @@ func indexMarked(part []byte, marked *[256]bool) int {
 
 var commonBases = [][]byte{{'A'}, {'C'}, {'G'}, {'T'}, {'N'}}
 
-// indexNotABase counts the common bases first: bytes.Count looks at many
-// bytes at once, and nearly every read is made of them alone.
 func indexNotABase(part []byte) int {
 	common := 0
 	for _, base := range commonBases {
@@ -55,18 +50,16 @@ func indexNotABase(part []byte) int {
 	return indexMarked(part, &notABase)
 }
 
-// A comparison of eight bytes at once, as one number: every has 1 in each
-// byte, and the answer is in the top bit of each.
 const (
-	every = 0x0101010101010101
-	tops  = 0x80 * every
+	eachByte = 0x0101010101010101
+	topBits  = 0x80 * eachByte
 )
 
 func indexNotAQuality(part []byte) int {
 	at := 0
 	for ; at+8 <= len(part); at += 8 {
 		w := binary.LittleEndian.Uint64(part[at:])
-		if below, above := (w-'!'*every)&^w, (w+every)|w; (below|above)&tops != 0 {
+		if below, above := (w-'!'*eachByte)&^w, (w+eachByte)|w; (below|above)&topBits != 0 {
 			return at + indexMarked(part[at:at+8], &notAQuality)
 		}
 	}

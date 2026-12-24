@@ -1,9 +1,6 @@
-// Package custody is the heavy door's account of what the study holds:
-// verify runs the funnel of SPEC §7 over the done files of a study, and
-// status derives the custody state of each file from what the store holds
-// (RELIABILITY.md §3). Neither keeps a custody column: the state is a
-// function of the status, the last read that passed, the baseline and the
-// window.
+// Package custody answers what the study holds: verify reads the done files
+// (SPEC §7), and status derives the custody of each one (RELIABILITY.md §3),
+// computed every time and never stored.
 package custody
 
 import (
@@ -24,10 +21,9 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-// Mode says what the stat gate decides. Gated reads every file whose stat
-// differs from its baseline, or that has none. Deep reads every file.
-// TrustMtime reads nothing: it only compares the stat, so it never
-// produces Verified.
+// Mode says what the stat gate lets through. Gated reads a file whose stat
+// differs from its baseline, Deep reads every file, and TrustMtime reads
+// nothing, so it never produces Verified.
 type Mode int
 
 const (
@@ -68,7 +64,6 @@ const (
 	Unreadable Outcome = "unreadable"
 )
 
-// Outcomes are every outcome, in the order a report counts them.
 var Outcomes = []Outcome{Verified, Unchanged, Changed, Stale, Invalid, Unreadable}
 
 // Options of a verify. Workers is the number of files read at the same
@@ -78,11 +73,9 @@ type Options struct {
 	Workers int
 }
 
-// FileResult is the outcome of one file. Diverging lists the groups whose
-// chaining value no longer matches, Failed the checks that failed. Read is
-// the number of bytes read; Extracted says the read ran the format
-// extractors, because no facts of their current version were kept for the
-// root, rather than reusing the facts kept.
+// FileResult is the outcome of one file. Diverging lists the groups that no
+// longer match, Failed the checks that failed. Extracted says the facts were
+// taken in this read rather than reused.
 type FileResult struct {
 	ID        store.FileID
 	Name      secret.Name
@@ -104,7 +97,6 @@ type Result struct {
 	NotDone int
 }
 
-// Counts is how many files ended with each outcome.
 func (r Result) Counts() map[Outcome]int {
 	out := map[Outcome]int{}
 	for _, o := range Outcomes {
@@ -127,10 +119,9 @@ func (r Result) Worst() model.Severity {
 	return worst
 }
 
-// ExitCode follows RELIABILITY.md §1: 2 when anything is fatal, 3 when
-// anything is blocking or the study has no done file (0 with permissive),
-// and otherwise 0, or 5 under TrustMtime, which read no content.
-// Permissive lowers blocking to 5 under TrustMtime, never to 0.
+// ExitCode follows RELIABILITY.md §1: 2 for fatal, 3 for blocking or no done
+// file, 5 under TrustMtime, which read no content, and otherwise 0. Permissive
+// lowers 3 to 0, or to 5 under TrustMtime.
 func (r Result) ExitCode(permissive bool) int {
 	nothing := verifier.ExitOK
 	if r.Mode == TrustMtime {
@@ -151,15 +142,9 @@ func (r Result) ExitCode(permissive bool) int {
 	return nothing
 }
 
-// Verify runs the funnel of SPEC §7 over every done file of the study, at
-// most opts.Workers at a time. Each file goes through the stat gate; a
-// file it lets through is read once, its chaining values compared with
-// file_groups and its root with blake3_root, its facts reused by the root
-// or, for a newer extractor, taken in the same read, and its assertions
-// evaluated against its declaration. Only a read that passed updates
-// last_verified_at and the baseline; groups that diverge take the file
-// from done to stale. It returns an error only when the run cannot go on:
-// a write failed, or ctx was cancelled.
+// Verify runs the funnel of SPEC §7 over every done file of the study,
+// opts.Workers at a time, each read once. It returns an error only when the
+// run cannot go on: a write failed, or ctx was cancelled.
 func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) (Result, error) {
 	if opts.Workers < 1 {
 		opts.Workers = 2

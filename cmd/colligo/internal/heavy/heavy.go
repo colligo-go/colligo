@@ -1,7 +1,6 @@
-// Package heavy is the heavy door of the command line: the commands that
-// keep a study database (SPEC §16). The light door's commands live in
-// cmd/colligo and never import this package or store; only the dispatch
-// of cmd/colligo does.
+// Package heavy holds the commands that keep a study database (SPEC §16). The
+// commands of the light door never import it: only the dispatch of cmd/colligo
+// does.
 package heavy
 
 import (
@@ -36,10 +35,8 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-// Commands are the commands of the heavy door.
 var Commands = []string{"fetch", "verify", "status"}
 
-// Run runs the heavy command named by command.
 func Run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "verify":
@@ -529,11 +526,11 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, f := range o.result.Files {
 			d := fileDoc{Name: f.Name, Status: f.Status}
-			var release *fetch.UnconfirmedError
-			d.unconfirmed = errors.As(f.Err, &release)
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
+			var release *fetch.UnconfirmedError
+			d.unconfirmed = errors.As(f.Err, &release)
 			e.Files = append(e.Files, d)
 		}
 		e.Empty = o.result.Empty
@@ -571,14 +568,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
+				continue
+			}
+			problem := string(f.Status)
 			if f.unconfirmed {
 				done++
 				inferred++
 				problem = "release not confirmed"
 			}
-				continue
-			}
-			problem := string(f.Status)
 			if f.Error != "" {
 				problem += ": " + strings.TrimPrefix(f.Error, f.Name.String()+": ")
 			}
@@ -590,11 +587,11 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
 		case done < held:
-		case inferred > 0:
-			unconfirmed = true
 			moves = true
 		case len(e.Empty) > 0:
 			empty = true
+		case inferred > 0:
+			unconfirmed = true
 		case !e.Complete:
 			moves = true
 		}
