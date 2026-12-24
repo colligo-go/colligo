@@ -50,6 +50,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
 - `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
+- A slow disk no longer ends a download that the server is still sending. The limit of 30 s without data also counted the time colligo takes between two reads, to write and to sync: past it the connection was dropped, what had arrived and was not read yet was downloaded again, and the message blamed the server (`no data for 30s`).
 - A redirect from https to plain http is refused (`InsecureRedirectError`) instead of followed.
 - An argument of `check`, `validate` or `identify` that does not exist no longer stops the others: it is `read_failed` in the report. When none exists, nothing is read and the exit code is 1.
 - `fetch` reads an accession as `get` does (`ena:srr1234567`, an address of the ENA browser) and takes a flag written after it, which was read as another accession.

@@ -325,6 +325,7 @@ func (c *Client) acceptData(endpoint secret.Endpoint, resp *http.Response, rng *
 		}
 		out.Start, out.Total = start, total
 	}
+	guard.timer.Stop()
 	return out, nil
 }
 
@@ -515,12 +516,11 @@ type idleBody struct {
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
+	b.guard.timer.Reset(b.guard.limit)
 	n, err := b.rc.Read(p)
+	b.guard.timer.Stop()
 	if err != nil && err != io.EOF {
 		return n, b.guard.explain(err)
-	}
-	if !b.guard.fired.Load() {
-		b.guard.timer.Reset(b.guard.limit)
 	}
 	return n, err
 }
