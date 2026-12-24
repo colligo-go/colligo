@@ -52,6 +52,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Changed
 
 - A `check` of a `.fastq.gz` takes 8% less time: the content is parsed beside the decompression instead of after it. A small file no longer allocates 8 MiB of buffers.
+- A configuration key that no command uses is refused with its line, as `resume = false` already was: the `credential_*` keys and `email` of a source, `[upstream]`, `[cache]`, `[reference] assembly` and `release`, `[experiments.<id>] source`, and the variable `COLLIGO_SYNC_DIRS`. `[results]` is still accepted, for Scribo.
+- The start-up test of the hashes also covers inputs of several blocks.
 - The extractor versions are `fastq-6`, `fasta-4` and `gtf-3`; the facts of the older ones are taken again by the next read.
 - CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.
 - `store.Filesystem` has `Type` and `Local`; `Network` and `Known` are gone.

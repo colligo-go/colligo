@@ -14,6 +14,18 @@ func TestVerifyPassesWithThePublishedVectors(t *testing.T) {
 	}
 }
 
+func TestEachHashIsTriedOnAnInputOfSeveralBlocks(t *testing.T) {
+	longest := map[string]int{}
+	for _, v := range vectors {
+		longest[v.algorithm] = max(longest[v.algorithm], len(v.input))
+	}
+	for algorithm, block := range map[string]int{"BLAKE3": 16 << 10, "MD5": 64, "SHA-256": 55} {
+		if longest[algorithm] <= block {
+			t.Errorf("%s is tried on at most %d bytes: the code that handles longer inputs is another", algorithm, longest[algorithm])
+		}
+	}
+}
+
 func TestVerifyDetectsSabotage(t *testing.T) {
 	original := vectors
 	t.Cleanup(func() { vectors = original })

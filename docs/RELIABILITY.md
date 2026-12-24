@@ -207,7 +207,7 @@ If the hash computation has an error, everything "verifies" and everything is wr
 
 **Layered defence.**
 
-1. **Known vectors at start-up.** Official vectors of BLAKE3, MD5 and SHA-256 run on every database opening. Failure → `fatal`, tool or environment suspect. Costs microseconds.
+1. **Known vectors at start-up.** Official vectors of BLAKE3, MD5 and SHA-256 run before any hash is trusted, each on inputs of several blocks too, since the processor runs other code for them. Failure → `fatal`, tool or environment suspect. Costs microseconds.
 2. **Canary.** Each study has a 128 KiB canary file of deterministic content and known hash, verified on every run through the same code path as the real files. If the canary fails, the problem is the environment or the tool, not the data — and the message says so, so that you do not go hunting for corruption where there is none.
 3. **External cross-verification.** `colligo check --cross-check` emits files in the format of `sha256sum` and `b3sum`, for you to check with a tool that is not ours. In the test suite, when `b3sum` is on the PATH, the hashes are compared against it.
 4. **Independent certificate verifier.** `tools/verify_cert.py` recomputes hashes and counts without Colligo code and checks the certificate (SPEC §13). It runs in the suite over the whole synthetic corpus.
