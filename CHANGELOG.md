@@ -57,6 +57,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- Library: the code of `colligo.lock` is the package `lockfile`, which also reads it. `manifest.WriteLock`, `manifest.LockEntry` and `manifest.LockSchemaVersion` are now `lockfile.Write`, `lockfile.Entry` and `lockfile.SchemaVersion`, and `manifest.LockEntryFor` is `verifier.LockEntry`, which takes the facts of the read.
 - `verify` speaks of files under custody, `done` or `adopted`, where it spoke of `done` files.
 - A `check` of a `.fastq.gz` takes 8% less time: the content is parsed beside the decompression instead of after it. A small file no longer allocates 8 MiB of buffers.
 - A configuration key that no command uses is refused with its line, as `resume = false` already was: the `credential_*` keys and `email` of a source, `[upstream]`, `[cache]`, `[reference] assembly` and `release`, `[experiments.<id>] source`, and the variable `COLLIGO_SYNC_DIRS`. `[results]` is still accepted, for Scribo.

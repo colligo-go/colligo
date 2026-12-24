@@ -43,7 +43,7 @@ colligo/
 ├── compat/           comparison of coordinate systems by Sequence Collections
 ├── upstream/         re-query of metadata at the source and comparison with the stored one
 ├── validator/        two-phase metadata validation
-├── manifest/         export and attestation of a portable manifest
+├── lockfile/         reads and writes `colligo.lock`, the lock of an analysis (§13)
 ├── exporter/         TSV/JSON/CSV with custody
 ├── checksum/         known vectors of BLAKE3, MD5 and SHA-256, run before any hash
 ├── logf/             typed log fields; no `string` field for path, URL or credential
@@ -851,7 +851,7 @@ The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` 
 
 One logical line per entry: relative name, `blake3_root`, size, format, and the confirmed identities (`release`, `seqcol_digest`, `coord_digest`, `reads`, `bases`). No timestamps, so that the diff between two commits shows only what actually changed.
 
-The format, written by `manifest.WriteLock`, which `get` uses today and `colligo lock` will reuse:
+The format, written by `lockfile.Write` for `colligo lock` and for `get`, and read by `lockfile.Read`:
 
 ```
 colligo-lock 1
@@ -859,7 +859,11 @@ SRR0000001_1.fastq.gz blake3=<64 hex> size=1843 format=fastq/gzip reads=30 bases
 "a name with spaces.gtf" blake3=<64 hex> size=512 format=gtf release=gencode-44 coord=<digest>
 ```
 
-The first line is `colligo-lock` and the version (`manifest.LockSchemaVersion`, 1). Then one line per file, sorted by name (byte order): the name relative to the lock, then `blake3=` and `size=`, always, then `format=` (`<content>/<container>`, the content alone for a plain file, the container alone when the content is unknown), `reads=`, `bases=`, `release=`, `seqcol=` and `coord=`, in that order and each only when known. A name that holds a space, a quote, a backslash, `=` or a control character is written quoted, as Go's `strconv.Quote` does; a field value that would need quoting is refused, as are a name that appears twice and an entry without a 64-character root. `manifest.LockEntryFor` takes an entry from a `verifier.FileReport`. A file that is `invalid` never enters a lock.
+The first line is `colligo-lock` and the version (`lockfile.SchemaVersion`, 1). Then one line per file, sorted by name (byte order): the name relative to the folder of the lock, or to the one of `--root`, then `blake3=` and `size=`, always, then `format=` (`<content>/<container>`, the content alone for a plain file, the container alone when the content is unknown), `reads=`, `bases=`, `release=`, `seqcol=` and `coord=`, in that order and each only when known. A name that holds a space, a quote, a backslash, `=` or a control character is written quoted, as Go's `strconv.Quote` does; a field value that would need quoting is refused, as are a name that appears twice and an entry without a 64-character root. `verifier.LockEntry` takes an entry from a file that was read in full. `release=` enters only when an official checksum confirms it (`gencode-44`), never because a header says so, and `coord=` with `compat` (Slice 6). A file that is `invalid` never enters a lock.
+
+**Reading a lock** is strict: a line that is not understood may pin a file nobody would check, so nothing of the lock is used and the command is a usage error with the number of the line (`lockfile.FormatError`). That holds for another version, a field this colligo does not know, a name that is absolute, leads outside its folder or is there twice, a line without `blake3=` or `size=`, a merge conflict left in the file, and a last line without its line break, which is how a file that was cut ends.
+
+**Writing over a lock.** The new lock takes the place of the old one whole or not at all, and is not written when nothing changed. Colligo says how many lines were added, changed or are no longer there. A file there that does not start as a lock is not replaced, and is a usage error; a lock that is broken after its first line is replaced, since writing it again is how it is mended.
 
 `colligo check --lock colligo.lock` at the start of the pipeline checks the local collection against the lock and fails closed. It does not require a database: it is the light door. The diff of the lock between two versions of the analysis shows exactly which entry changed — a release from 44 to 45, a replaced file.
 
