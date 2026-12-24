@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -37,7 +36,7 @@ type Problem struct {
 
 func (p Problem) String() string {
 	switch {
-	case p.Name.String() == "":
+	case p.Name == (secret.Name{}):
 		return p.Reason
 	case p.Line > 0:
 		return fmt.Sprintf("line %d: %s: %s", p.Line, p.Name, p.Reason)
@@ -136,7 +135,7 @@ func look(db secret.Name, f File) (taken, string) {
 		return t, "it is a pipe or a device, not a file"
 	case colligoFile(db, f.Name):
 		return t, "colligo writes it itself"
-	case strings.HasSuffix(f.Name.String(), ".part"):
+	case fsaccess.HasSuffix(f.Name.Raw, ".part"):
 		return t, "its name ends in .part, as a download that did not finish; finish it first"
 	case info.Size() == 0:
 		return t, "it is empty"
@@ -153,8 +152,7 @@ func colligoFile(db, name secret.Name) bool {
 			return true
 		}
 	}
-	base := filepath.Base(name.String())
-	return base == fsaccess.LockFileName || strings.HasSuffix(base, ".colligo.json")
+	return fsaccess.HasBase(name.Raw, fsaccess.LockFileName) || fsaccess.HasSuffix(name.Raw, ".colligo.json")
 }
 
 func withFormat(t taken) (taken, string) {

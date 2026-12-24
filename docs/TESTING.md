@@ -165,6 +165,8 @@ This is the item of highest value per line written against a bug that nobody ima
 
 **Key of a source.** `TestTheKeyOfASourceIsInNothingThatColligoWrites` (`cmd/colligo/internal/heavy`) gives `fetch` a canary key in a `0600` file, over the `transport.Client` it builds itself, and asks a source that says the key back when it refuses. The key reaches the API and no server of files. It is in none of these: what `fetch`, `status`, `verify`, `lock` and `manifest export` print, `--debug` and `--json` included; the database, whose stored answers are decompressed; the lock, the manifest, a certificate and every other file of the study.
 
+**Both classes.** The same files go through `check --source`, `get`, `fetch` and `adopt` twice, under public names and under restricted ones that print an opaque id, and must end the same: findings, status, exit code, bytes on disk and rows of the database. Only what is shown differs, and it holds no real name (`TestRestrictedNamesGiveTheFindingsOfPublicOnesAndAreNotShown`, `TestRestrictedNamesArriveAsPublicOnesAndAreNotShown`, `TestAFetchIntoARestrictedFolderRecordsWhatItDoesInAPublicOne`, `TestRestrictedNamesAreAdoptedAsPublicOnes`). The text report of the restricted files is the public one with the names replaced (`TestAReportOnRestrictedNamesIsThePublicOneWithOtherNames`).
+
 **Redaction.** For every exported domain type, format with `%v`, `%s`, `%+v`, `%#v` and `json.Marshal`, and assert that the sentinel does not appear. By reflection over the package, so that a new type enters the test automatically.
 
 **Idempotence of `files.id`.** Fetch the same fixture twice → the same id, no duplicate row.

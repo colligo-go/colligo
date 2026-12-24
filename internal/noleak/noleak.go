@@ -5,6 +5,7 @@ package noleak
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"regexp"
 	"strings"
@@ -24,7 +25,10 @@ var Analyzer = &analysis.Analyzer{
 	Run:      run,
 }
 
-var suspectName = regexp.MustCompile(`(?i)(path|url|uri|file|name|token|secret|key)`)
+var (
+	suspectName = regexp.MustCompile(`(?i)(path|url|uri|file|name|token|secret|key)`)
+	readsText   = regexp.MustCompile(`^(strings|path/filepath)\.`)
+)
 
 func allowedToReveal(pkgPath string) bool {
 	switch strings.TrimPrefix(pkgPath, module) {
@@ -36,10 +40,14 @@ func allowedToReveal(pkgPath string) bool {
 
 func allowedPathAsText(pkgPath string) bool {
 	switch strings.TrimPrefix(pkgPath, module) {
-	case "secret", "internal/store":
+	case "secret", "internal/store", "internal/format":
 		return true
 	}
 	return allowedToReveal(pkgPath)
+}
+
+func comparesDocumentText(pkgPath string) bool {
+	return strings.TrimPrefix(pkgPath, module) == "internal/lockfile"
 }
 
 func exemptFromStringCheck(pkgPath string) bool {
@@ -66,7 +74,7 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 			if name, ok := givesPathAsText(pass, call); ok {
 				if !allowedPathAsText(pkgPath) {
-					pass.Reportf(call.Pos(), "fsaccess.%s gives a path as text, for secret and internal/store alone: use the methods of secret.Name, which keep it restricted", name)
+					pass.Reportf(call.Pos(), "fsaccess.%s gives a path as text, for secret, internal/store and internal/format alone: use the methods of secret.Name, which keep it restricted", name)
 				}
 				return
 			}
@@ -90,6 +98,19 @@ func run(pass *analysis.Pass) (any, error) {
 				pass.Reportf(sel.Pos(), "%s.%s is kept as a value: hand it only to a function of internal/fsaccess or transport/", receiverName(sel.X), sel.Sel.Name)
 			}
 			return true
+		})
+	}
+
+	if !comparesDocumentText(pkgPath) {
+		insp.Preorder([]ast.Node{(*ast.BinaryExpr)(nil), (*ast.IndexExpr)(nil), (*ast.SwitchStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
+			if isTestFile(pass, n) {
+				return
+			}
+			for _, decided := range decidedOn(pass, n) {
+				if shown, ok := textOfName(pass, decided); ok {
+					pass.Reportf(decided.Pos(), "a decision on what %s prints, which is not its path when it is restricted: ask fsaccess, as in KeyOf, or use the methods of secret.Name", shown)
+				}
+			}
 		})
 	}
 
@@ -128,7 +149,31 @@ func namedAfterText(pass *analysis.Pass, call *ast.CallExpr) (shown string, foun
 	if fn == nil || fn.FullName() != module+"secret.NewName" {
 		return "", false
 	}
-	ast.Inspect(call.Args[0], func(n ast.Node) bool {
+	return textOfName(pass, call.Args[0])
+}
+
+func decidedOn(pass *analysis.Pass, n ast.Node) []ast.Expr {
+	switch n := n.(type) {
+	case *ast.BinaryExpr:
+		if n.Op == token.EQL || n.Op == token.NEQ {
+			return []ast.Expr{n.X, n.Y}
+		}
+	case *ast.IndexExpr:
+		return []ast.Expr{n.Index}
+	case *ast.SwitchStmt:
+		if n.Tag != nil {
+			return []ast.Expr{n.Tag}
+		}
+	case *ast.CallExpr:
+		if fn := typeutil.StaticCallee(pass.TypesInfo, n); fn != nil && readsText.MatchString(fn.FullName()) {
+			return n.Args
+		}
+	}
+	return nil
+}
+
+func textOfName(pass *analysis.Pass, e ast.Expr) (shown string, found bool) {
+	ast.Inspect(e, func(n ast.Node) bool {
 		inner, ok := n.(*ast.CallExpr)
 		if !ok || found {
 			return !found

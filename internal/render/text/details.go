@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/render/format"
 	"github.com/colligo-go/colligo/internal/render/theme"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -136,13 +137,13 @@ func (v *view) runFileTable(rv *runView, indent string) []string {
 	for j, rf := range rv.run.Files {
 		f := rv.files[j]
 		if f == nil {
-			rows = append(rows, fileRow{label: baseOf(rf.Name.String()), missing: true})
+			rows = append(rows, fileRow{label: rf.Name.Base().String(), missing: true})
 			continue
 		}
-		row := fileRow{label: v.short[f.Name.String()], report: f}
-		declared, local := baseOf(rf.Name.String()), baseOf(f.Name.String())
-		if declared != local && declared != local+".gz" {
-			row.note = "for " + declared
+		row := fileRow{label: v.shortName(f), report: f}
+		declared, local := rf.Name.Base(), f.Name.Base()
+		if key := fsaccess.KeyOf(declared.Raw); key != fsaccess.KeyOf(local.Raw) && key != fsaccess.KeyOf(local.WithSuffix(".gz").Raw) {
+			row.note = "for " + declared.String()
 		}
 		rows = append(rows, row)
 	}
@@ -159,7 +160,7 @@ func (v *view) generalFileTable() []string {
 	var rows []fileRow
 	for _, f := range v.report.Files {
 		if !inRun[f] {
-			rows = append(rows, fileRow{label: v.short[f.Name.String()], report: f})
+			rows = append(rows, fileRow{label: v.shortName(f), report: f})
 		}
 	}
 	return v.fileTable(rows, "")

@@ -16,39 +16,46 @@ import (
 )
 
 func TestAFileTheSourceNamesUnsafelyIsNeitherRecordedNorWrittenAndKeepsTheStudyIncomplete(t *testing.T) {
-	s := newStudy(t)
-	s.pairedAndSingle()
-	s.ena.AddRun("PRJEB0001", "SRR0000003", "SINGLE", enafake.File{Base: "..", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000003", 4, 50, 'G'))})
-	res, err := s.run(s.enaRequest("PRJEB0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Complete || res.ExitCode(false) != 3 {
-		t.Fatalf("complete %v, exit %d: a file the source declares and nobody downloaded leaves the study incomplete", res.Complete, res.ExitCode(false))
-	}
-	var named *acquire.NameError
-	found := false
-	for _, f := range res.Files {
-		if errors.As(f.Err, &named) && named.Run == "SRR0000003" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no file names the unsafe name: %+v", res.Files)
-	}
-	var rows, expected int
-	if err := s.query(`SELECT (SELECT count(*) FROM files), (SELECT expected_file_count FROM experiments)`).Scan(&rows, &expected); err != nil {
-		t.Fatal(err)
-	}
-	if rows != 3 || expected != 4 {
-		t.Fatalf("%d rows for %d files declared: the unsafe name must have no row, and still count as declared", rows, expected)
-	}
-	entries, err := os.ReadDir(filepath.Join(s.root, "ena"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != "PRJEB0001" {
-		t.Fatalf("the source directory holds %v: nothing may be written beside the experiment", entries)
+	for problem, base := range map[string]string{
+		"it leads out of the folder":  "..",
+		"no disk holds a name of 256": strings.Repeat("x", 247) + ".fastq.gz",
+	} {
+		t.Run(problem, func(t *testing.T) {
+			s := newStudy(t)
+			s.pairedAndSingle()
+			s.ena.AddRun("PRJEB0001", "SRR0000003", "SINGLE", enafake.File{Base: base, Data: enafake.Gzip(t, enafake.FASTQ("SRR0000003", 4, 50, 'G'))})
+			res, err := s.run(s.enaRequest("PRJEB0001"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Complete || res.ExitCode(false) != 3 {
+				t.Fatalf("complete %v, exit %d: a file the source declares and nobody downloaded leaves the study incomplete", res.Complete, res.ExitCode(false))
+			}
+			var named *acquire.NameError
+			found := false
+			for _, f := range res.Files {
+				if errors.As(f.Err, &named) && named.Run == "SRR0000003" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("no file names the unsafe name: %+v", res.Files)
+			}
+			var rows, expected int
+			if err := s.query(`SELECT (SELECT count(*) FROM files), (SELECT expected_file_count FROM experiments)`).Scan(&rows, &expected); err != nil {
+				t.Fatal(err)
+			}
+			if rows != 3 || expected != 4 {
+				t.Fatalf("%d rows for %d files declared: the unsafe name must have no row, and still count as declared", rows, expected)
+			}
+			entries, err := os.ReadDir(filepath.Join(s.root, "ena"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Name() != "PRJEB0001" {
+				t.Fatalf("the source directory holds %v: nothing may be written beside the experiment", entries)
+			}
+		})
 	}
 }
 

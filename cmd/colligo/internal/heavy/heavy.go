@@ -386,7 +386,8 @@ func studyID(cfg config.Config) string {
 	if cfg.Study.ID != "" {
 		return cfg.Study.ID
 	}
-	return strings.TrimSuffix(filepath.Base(cfg.Study.DB.String()), filepath.Ext(cfg.Study.DB.String()))
+	base := cfg.Study.DB.Base().String()
+	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
 func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
@@ -615,18 +616,19 @@ func document(results []outcome, code int) fetchDoc {
 		if o.err != nil {
 			e.Error = o.err.Error()
 		}
-		failed := map[string][]model.Assertion{}
+		failed := map[fsaccess.Key][]model.Assertion{}
 		for _, f := range o.result.Failures() {
 			if f.Run != "" {
 				e.Failed = append(e.Failed, failedRunDoc{Run: f.Run, failedDoc: failedDocOf(f.Check)})
 				continue
 			}
 			for _, name := range f.Files {
-				failed[name.String()] = append(failed[name.String()], f.Check)
+				key := fsaccess.KeyOf(name.Raw)
+				failed[key] = append(failed[key], f.Check)
 			}
 		}
 		for _, f := range o.result.Files {
-			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[f.Name.String()])}
+			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -687,7 +689,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 				problem = "release not confirmed"
 			}
 			if f.Error != "" {
-				problem += ": " + strings.TrimPrefix(f.Error, f.Name.String()+": ")
+				problem += ": " + strings.TrimPrefix(f.Error, fmt.Sprintf("%s: ", f.Name))
 			}
 			for _, c := range f.Failed {
 				problem += ": " + c.line()
@@ -724,7 +726,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		if !s.quiet {
 			lines = append(lines, problems...)
 			for _, a := range e.Assets {
-				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", filepath.Base(a.Name.String()), a.Kind, a.Assembly, a.Release, a.Confidence))
+				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
 		}
 	}

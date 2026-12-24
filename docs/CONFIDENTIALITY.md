@@ -115,7 +115,8 @@ Passing a raw `string` to one of those fields does not compile. This is what mak
 The guarantee above only holds if there is no side door. `logf` has no field typed for a path, URL or credential other than the `secret` types, but its generic `Str` field accepts any `string`, and nothing prevents `fmt.Sprintf("%s", raw)` followed by `logf.Str`, nor a `string` with a path crossing code that does not use `logf`. The closure is a custom `go/analysis` analyzer, running in CI:
 
 - It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess`, its test double `internal/fsfake`, and `transport`, each named in full: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
-- It forbids asking `internal/fsaccess` for a path as text (`Reveal`, `Absolute`, `RealPath`, `Rel`) outside `secret` and `internal/store`, which writes it in the database, and making a name from what another prints (`secret.NewName(name.String() + ".part")`): either would give a public name to a restricted file. The methods of `Name` do both.
+- It forbids asking `internal/fsaccess` for a path as text (`Reveal`, `Absolute`, `RealPath`, `Rel`) outside `secret`, `internal/store`, which writes it in the database, and `internal/format`, which reads the format and the mate in it, and making a name from what another prints (`secret.NewName(name.String() + ".part")`): either would give a public name to a restricted file. The methods of `Name` do both.
+- It forbids deciding by what a name prints: comparing it, looking it up in a map, or handing it to `strings` or `path/filepath`. Two restricted files may print the same text, and the text does not say how the file is called. `fsaccess.KeyOf`, `HasBase`, `HasSuffix` and `CheckFileName` answer from the real path and show nothing of it. `internal/lockfile` alone compares texts: the ones that two locks hold. The analyzer does not follow a text kept in a variable first; the tests of `TESTING.md` §5, "Both classes", find that one.
 - It forbids `string` fields and parameters whose name matches `(?i)(path|url|uri|file|name|token|secret|key)` in core packages, except where annotated by type.
 - It fails the build, it does not emit a warning.
 
@@ -280,6 +281,7 @@ Every line of this table is a test. If any fails, the build fails.
 | `%v` of every domain type is safe                | reflection over the exported types; format and grep    |
 | `Raw()` unreachable outside the filesystem       | analyzer §3.1 and a negative compile test              |
 | A name made from a restricted one is restricted  | reflection over the methods of `Name`; analyzer §3.1   |
+| A restricted name changes the text, not the work | the same files under both classes; analyzer §3.1       |
 | No host other than the configured ones           | the transport refuses it; instrumented dialer          |
 | Restricted database permission is `0600`         | stat after opening, including WAL and SHM              |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |

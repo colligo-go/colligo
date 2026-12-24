@@ -16,6 +16,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -190,14 +191,14 @@ func against(ctx context.Context, st *store.Store, req Request, files []taken) e
 	if err != nil {
 		return err
 	}
-	held := map[string]*store.FileRecord{}
+	held := map[fsaccess.Key]*store.FileRecord{}
 	for i, r := range records {
-		held[r.Path.String()] = &records[i]
+		held[fsaccess.KeyOf(r.Path.Raw)] = &records[i]
 	}
 	var problems []Problem
 	for i := range files {
 		f := &files[i]
-		f.recorded = held[f.path.String()]
+		f.recorded = held[fsaccess.KeyOf(f.path.Raw)]
 		if reason := conflict(req.Experiment, *f); reason != "" {
 			problems = append(problems, Problem{Line: f.Line, Name: f.Name, Reason: reason})
 		}

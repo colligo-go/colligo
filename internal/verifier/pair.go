@@ -3,10 +3,10 @@ package verifier
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 )
 
@@ -112,7 +112,7 @@ func flagCollapsedMate(m1, m2 mate) {
 		return
 	}
 	short.report.Assertions = append(short.report.Assertions, newAssertion(diagnoses.MateCollapsed, false, diagnoses.Values{
-		Declared: fmt.Sprintf("%.1f bases per read in %s", perRead(long), filepath.Base(long.report.Name.String())),
+		Declared: fmt.Sprintf("%.1f bases per read in %s", perRead(long), long.report.Name.Base()),
 		Observed: fmt.Sprintf("%.1f bases per read", perRead(short))}))
 	short.report.finalize()
 }
@@ -161,25 +161,26 @@ func EvaluatePairs(reports []*FileReport) {
 		all      []*FileReport
 		repeated bool
 	}
-	groups := map[string]*group{}
-	var order []string
+	groups := map[fsaccess.Key]*group{}
+	var order []fsaccess.Key
 	for _, r := range reports {
 		stem, n, ok := format.PairKey(r.pairName())
 		if !ok {
 			continue
 		}
-		g, seen := groups[stem]
+		key := fsaccess.KeyOf(stem.Raw)
+		g, seen := groups[key]
 		if !seen {
 			g = &group{}
-			groups[stem] = g
-			order = append(order, stem)
+			groups[key] = g
+			order = append(order, key)
 		}
 		g.repeated = g.repeated || g.mates[n] != nil
 		g.mates[n] = r
 		g.all = append(g.all, r)
 	}
-	for _, stem := range order {
-		g := groups[stem]
+	for _, key := range order {
+		g := groups[key]
 		if g.repeated {
 			for _, r := range g.all {
 				r.Assertions = append(r.Assertions, skipped(pairIDs, MateRepeated)...)
@@ -231,6 +232,6 @@ func flagMissingMate(reports []*FileReport, first, second *FileReport) {
 	if !ok {
 		return
 	}
-	lone.Assertions = append(lone.Assertions, newAssertion(diagnoses.PairMissing, false, diagnoses.Values{Declared: expected, Observed: "absent"}))
+	lone.Assertions = append(lone.Assertions, newAssertion(diagnoses.PairMissing, false, diagnoses.Values{Declared: expected.String(), Observed: "absent"}))
 	lone.finalize()
 }

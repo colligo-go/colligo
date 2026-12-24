@@ -3,13 +3,13 @@ package verifier
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -119,10 +119,10 @@ type claim struct {
 }
 
 func link(names []secret.Name, samples []model.Sample) (map[int]*claim, map[declaredRef]int, map[declaredRef]int) {
-	declared := map[string]declaredRef{}
+	declared := map[fsaccess.Key]declaredRef{}
 	for i, s := range samples {
 		for j, a := range s.Artifacts {
-			base := filepath.Base(a.Name.String())
+			base := fsaccess.KeyOf(a.Name.Base().Raw)
 			if _, seen := declared[base]; !seen {
 				declared[base] = declaredRef{sample: i, artifact: j}
 			}
@@ -132,11 +132,11 @@ func link(names []secret.Name, samples []model.Sample) (map[int]*claim, map[decl
 	exact, copies := map[declaredRef][]int{}, map[declaredRef][]int{}
 	var order []declaredRef
 	for k, n := range names {
-		base := filepath.Base(n.String())
-		ref, isExact := declared[base]
+		base := n.Base()
+		ref, isExact := declared[fsaccess.KeyOf(base.Raw)]
 		if !isExact {
 			var ok bool
-			if ref, ok = declared[base+".gz"]; !ok {
+			if ref, ok = declared[fsaccess.KeyOf(base.WithSuffix(".gz").Raw)]; !ok {
 				continue
 			}
 		}
@@ -238,26 +238,15 @@ func dropAssertion(r *FileReport, id string) {
 }
 
 func releaseMatesFoundByContent(reports []*FileReport, samples []model.Sample, claims map[int]*claim, files map[declaredRef]int) {
-	foundByContent := map[string]bool{}
+	foundByContent := map[fsaccess.Key]bool{}
 	for ref, k := range files {
 		if claims[k].byMD5 {
-			foundByContent[filepath.Base(samples[ref.sample].Artifacts[ref.artifact].Name.String())] = true
+			foundByContent[fsaccess.KeyOf(samples[ref.sample].Artifacts[ref.artifact].Name.Base().Raw)] = true
 		}
-	}
-	if len(foundByContent) == 0 {
-		return
 	}
 	for _, r := range reports {
-		kept := r.Assertions[:0:0]
-		for _, a := range r.Assertions {
-			if a.ID == diagnoses.PairMissing && !a.Passed && foundByContent[a.Declared] {
-				continue
-			}
-			kept = append(kept, a)
-		}
-		if len(kept) != len(r.Assertions) {
-			r.Assertions = kept
-			r.finalize()
+		if mate, ok := format.MateName(r.Name); ok && foundByContent[fsaccess.KeyOf(mate.Raw)] {
+			dropAssertion(r, diagnoses.PairMissing)
 		}
 	}
 }
@@ -509,8 +498,8 @@ func sumOf(counts []int64) int64 {
 func measure(s model.Sample, linked []*FileReport) runContent {
 	c := runContent{records: make([]int64, len(linked))}
 	type slot [3]int
-	stems := map[string]*slot{}
-	var order []string
+	stems := map[fsaccess.Key]*slot{}
+	var order []fsaccess.Key
 	for j, r := range linked {
 		rec, ok := recordsOf(r.Result)
 		if !ok && c.unreadable == "" {
@@ -521,16 +510,17 @@ func measure(s model.Sample, linked []*FileReport) runContent {
 		if !ok {
 			continue
 		}
-		g, seen := stems[stem]
+		key := fsaccess.KeyOf(stem.Raw)
+		g, seen := stems[key]
 		if !seen {
 			g = &slot{-1, -1, -1}
-			stems[stem] = g
-			order = append(order, stem)
+			stems[key] = g
+			order = append(order, key)
 		}
 		g[mate] = j
 	}
-	for _, stem := range order {
-		g := stems[stem]
+	for _, key := range order {
+		g := stems[key]
 		if g[1] < 0 || g[2] < 0 {
 			continue
 		}

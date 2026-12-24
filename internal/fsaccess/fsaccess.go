@@ -12,7 +12,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
+
+const maxNameBytes = 255
 
 type FSAccess struct{}
 
@@ -87,6 +91,35 @@ func KeyOf(name func(FSAccess) string) Key {
 		return Key{abs}
 	}
 	return Key{filepath.Clean(raw)}
+}
+
+// HasBase reports whether the last element of name is base.
+func HasBase(name func(FSAccess) string, base string) bool {
+	return filepath.Base(Reveal(name)) == base
+}
+
+// HasSuffix reports whether name ends in suffix.
+func HasSuffix(name func(FSAccess) string, suffix string) bool {
+	return strings.HasSuffix(Reveal(name), suffix)
+}
+
+// CheckFileName says why name cannot name one file of the folder it is placed
+// in, as a name with a separator, which may lead out of it.
+func CheckFileName(name func(FSAccess) string) error {
+	base := Reveal(name)
+	switch {
+	case base == "" || base == "." || base == "..":
+		return errors.New("is not a file name")
+	case strings.ContainsAny(base, "/\\\x00"):
+		return errors.New("holds a separator or a NUL byte")
+	case len(base) > maxNameBytes:
+		return fmt.Errorf("is longer than %d bytes", maxNameBytes)
+	case !utf8.ValidString(base):
+		return errors.New("is not UTF-8")
+	case strings.ContainsFunc(base, unicode.IsControl):
+		return errors.New("holds a control character")
+	}
+	return nil
 }
 
 func Open(name func(FSAccess) string) (*os.File, error) {

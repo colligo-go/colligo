@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/acquire"
@@ -202,9 +201,9 @@ func getDocument(res acquire.Result, code int) jsonout.GetDocument {
 	for _, w := range res.Written {
 		written := w
 		switch {
-		case strings.HasSuffix(w.String(), acquire.SamplesheetName):
+		case fsaccess.HasBase(w.Raw, acquire.SamplesheetName):
 			doc.Samplesheet = &written
-		case strings.HasSuffix(w.String(), lockfile.FileName):
+		case fsaccess.HasBase(w.Raw, lockfile.FileName):
 			doc.Lock = &written
 		}
 	}

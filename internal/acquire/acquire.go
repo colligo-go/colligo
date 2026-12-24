@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 
@@ -32,7 +30,6 @@ import (
 const (
 	SamplesheetName = "samplesheet.csv"
 	defaultJobs     = 4
-	maxNameBytes    = 255
 )
 
 // Options of one run. Dir must be absolute, as the paths of the samplesheet are.
@@ -217,25 +214,24 @@ func journalFor(opts Options, f File) downloader.Journal {
 }
 
 func planFiles(decl verifier.Declaration, opts Options) []planned {
-	count := map[string]int{}
+	count := map[fsaccess.Key]int{}
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
-			count[a.Name.String()]++
+			count[fsaccess.KeyOf(a.Name.Raw)]++
 		}
 	}
 	var plan []planned
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
-			base := a.Name.String()
 			beside := opts.Dir.Join(a.Name)
 			name := beside
 			if opts.Place != nil {
 				name = opts.Place(s.Accession, a)
 			}
 			f := File{Run: s.Accession, Declared: a, Name: name, PairAs: beside, Status: model.StatusPending}
-			if reason := unsafeName(base); reason != "" {
+			if reason := unsafeName(a.Name); reason != "" {
 				f.Err = &NameError{Run: s.Accession, Name: a.Name, Reason: reason}
-			} else if count[base] > 1 {
+			} else if count[fsaccess.KeyOf(a.Name.Raw)] > 1 {
 				f.Err = &NameError{Run: s.Accession, Name: a.Name, Reason: "the source lists more than once"}
 			}
 			plan = append(plan, planned{file: f, request: requestFor(a, name)})
@@ -244,23 +240,17 @@ func planFiles(decl verifier.Declaration, opts Options) []planned {
 	return plan
 }
 
-func unsafeName(base string) string {
-	switch {
-	case base == "" || base == "." || base == "..":
-		return "is not a file name"
-	case strings.ContainsAny(base, "/\\\x00"):
-		return "holds a separator or a NUL byte"
-	case len(base) > maxNameBytes:
-		return fmt.Sprintf("is longer than %d bytes", maxNameBytes)
-	case !utf8.ValidString(base):
-		return "is not UTF-8"
-	case strings.ContainsFunc(base, unicode.IsControl):
-		return "holds a control character"
-	case base == SamplesheetName || base == lockfile.FileName || base == fsaccess.LockFileName || base == recordName:
-		return "is the name of a file get writes"
+func unsafeName(name secret.Name) string {
+	if err := fsaccess.CheckFileName(name.Raw); err != nil {
+		return err.Error()
+	}
+	for _, own := range []string{SamplesheetName, lockfile.FileName, fsaccess.LockFileName, recordName} {
+		if fsaccess.HasBase(name.Raw, own) {
+			return "is the name of a file get writes"
+		}
 	}
 	for _, own := range []string{".part", ".colligo.json", ".colligo.json.tmp", ".tmp"} {
-		if strings.HasSuffix(base, own) {
+		if fsaccess.HasSuffix(name.Raw, own) {
 			return "ends as a file get writes for its own progress"
 		}
 	}
@@ -340,10 +330,10 @@ func complete(r Result) bool {
 	return r.Report.ExitCode(false) == verifier.ExitOK
 }
 
-func fileReports(r verifier.Report) map[string]*verifier.FileReport {
-	out := map[string]*verifier.FileReport{}
+func fileReports(r verifier.Report) map[fsaccess.Key]*verifier.FileReport {
+	out := map[fsaccess.Key]*verifier.FileReport{}
 	for _, f := range r.Files {
-		out[f.Name.String()] = f
+		out[fsaccess.KeyOf(f.Name.Raw)] = f
 	}
 	return out
 }
@@ -396,21 +386,21 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 	return out, excluded
 }
 
-func notDone(files []File, reports map[string]*verifier.FileReport) string {
+func notDone(files []File, reports map[fsaccess.Key]*verifier.FileReport) string {
 	for _, f := range files {
 		switch {
 		case f.Status == model.StatusInvalid && f.Err == nil:
 			return fmt.Sprintf("%s fails its checks", f.Declared.Name)
-		case f.Status != model.StatusDone || f.Err != nil || reports[f.Name.String()] == nil:
+		case f.Status != model.StatusDone || f.Err != nil || reports[fsaccess.KeyOf(f.Name.Raw)] == nil:
 			return fmt.Sprintf("%s is not done", f.Declared.Name)
 		}
 	}
 	return ""
 }
 
-func failsCheck(files []File, reports map[string]*verifier.FileReport) string {
+func failsCheck(files []File, reports map[fsaccess.Key]*verifier.FileReport) string {
 	for _, f := range files {
-		if rep := reports[f.Name.String()]; rep.Status == verifier.StatusInvalid || rep.Status == verifier.StatusUnreadable {
+		if rep := reports[fsaccess.KeyOf(f.Name.Raw)]; rep.Status == verifier.StatusInvalid || rep.Status == verifier.StatusUnreadable {
 			return fmt.Sprintf("%s fails a check", f.Declared.Name)
 		}
 	}
@@ -421,23 +411,24 @@ func entryOf(run string, files []File) (*samplesheet.Entry, string) {
 	if len(files) == 1 {
 		return &samplesheet.Entry{Sample: run, Fastq1: files[0].Name}, ""
 	}
-	mates := map[string][3]*File{}
-	var stems []string
+	mates := map[fsaccess.Key][3]*File{}
+	var stems []fsaccess.Key
 	for i := range files {
 		stem, mate, ok := format.PairKey(files[i].Declared.Name)
 		if !ok {
 			continue
 		}
-		slot, seen := mates[stem]
+		key := fsaccess.KeyOf(stem.Raw)
+		slot, seen := mates[key]
 		if !seen {
-			stems = append(stems, stem)
+			stems = append(stems, key)
 		}
 		slot[mate] = &files[i]
-		mates[stem] = slot
+		mates[key] = slot
 	}
 	var pairs [][3]*File
-	for _, stem := range stems {
-		if slot := mates[stem]; slot[1] != nil && slot[2] != nil {
+	for _, key := range stems {
+		if slot := mates[key]; slot[1] != nil && slot[2] != nil {
 			pairs = append(pairs, slot)
 		}
 	}
@@ -469,7 +460,7 @@ func settleOutputs(opts Options, r *Result) error {
 	reports := fileReports(r.Report)
 	var locked []lockfile.Entry
 	for _, f := range r.Files {
-		rep := reports[f.Name.String()]
+		rep := reports[fsaccess.KeyOf(f.Name.Raw)]
 		if f.Status != model.StatusDone || f.Facts == nil || rep == nil || rep.Status == verifier.StatusInvalid {
 			continue
 		}

@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"slices"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
 	"lukechampine.com/blake3"
 )
@@ -67,7 +69,7 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 			return nil
 		}
 		out.Changed = true
-		held, err := heldFiles(ctx, tx, experiment)
+		held, err := r.s.heldFiles(ctx, tx, experiment)
 		if err != nil {
 			return err
 		}
@@ -111,7 +113,7 @@ type heldFile struct {
 	path     secret.Name
 }
 
-func heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]heldFile, error) {
+func (s *Store) heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]heldFile, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT f.id, f.sample_id, coalesce(f.url, ''), coalesce(f.path, '') FROM files f JOIN samples sm ON sm.id = f.sample_id
 		WHERE sm.experiment_id = ? AND f.origin = 'fetched' AND f.status != 'superseded'`, experiment)
 	if err != nil {
@@ -125,7 +127,10 @@ func heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]h
 		if err := rows.Scan(&h.id, &sample, &url, &path); err != nil {
 			return nil, err
 		}
-		h.identity, h.path = FileID(idOf(sample, url, "")), secret.NewName(path)
+		if _, h.path, err = s.named(path); err != nil {
+			return nil, fmt.Errorf("file %s: %w", h.id, err)
+		}
+		h.identity = FileID(idOf(sample, url, ""))
 		out[h.identity] = h
 	}
 	return out, rows.Err()
@@ -136,6 +141,6 @@ func heldOrder(held map[FileID]heldFile) []heldFile {
 	for _, h := range held {
 		out = append(out, h)
 	}
-	slices.SortFunc(out, func(a, b heldFile) int { return cmp.Compare(a.path.String(), b.path.String()) })
+	slices.SortFunc(out, func(a, b heldFile) int { return cmp.Compare(fsaccess.Reveal(a.path.Raw), fsaccess.Reveal(b.path.Raw)) })
 	return out
 }

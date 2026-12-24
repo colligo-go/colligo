@@ -264,6 +264,7 @@ func TestSpaceAlreadyDownloadedIsNotAskedForAgain(t *testing.T) {
 func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 	cases := map[string]string{
 		"..":                     "is not a file name",
+		"../SRR1_1.fastq.gz":     "a separator",
 		"samplesheet.csv":        "the name of a file get writes",
 		".colligo-mutex":         "the name of a file get writes",
 		".colligo-outputs.json":  "the name of a file get writes",
@@ -274,16 +275,18 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 		"two\nlines.fastq":       "a control character",
 	}
 	for name, reason := range cases {
-		if got := unsafeName(name); !strings.Contains(got, reason) {
-			t.Errorf("%q: %q", name, got)
+		for _, n := range []secret.Name{secret.NewName(name), secret.RestrictedName(name, "file-7")} {
+			if got := unsafeName(n); !strings.Contains(got, reason) {
+				t.Errorf("%q, which prints %s: %q", name, n, got)
+			}
 		}
 	}
-	if unsafeName("SRR1_1.fastq.gz") != "" {
+	if unsafeName(secret.NewName("SRR1_1.fastq.gz")) != "" {
 		t.Error("an ordinary name was refused")
 	}
 	decl := verifier.Declaration{Samples: []model.Sample{
 		{Accession: "SRR1", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
-		{Accession: "SRR2", Artifacts: []model.Artifact{{Name: secret.NewName("same.fastq.gz")}}},
+		{Accession: "SRR2", Artifacts: []model.Artifact{{Name: secret.RestrictedName("same.fastq.gz", "file-2")}}},
 	}}
 	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
 	var refused *NameError
@@ -369,12 +372,15 @@ func TestNeedIsWhatNoFinalNameAndNoPartHoldsYet(t *testing.T) {
 
 func TestPlanRefusesAnUnsafeNameFromTheSource(t *testing.T) {
 	decl := verifier.Declaration{Samples: []model.Sample{{Accession: "SRR1", Artifacts: []model.Artifact{
-		{Name: secret.NewName("../escape.fastq.gz")}, {Name: secret.NewName("ok.fastq.gz")},
+		{Name: secret.NewName("../escape.fastq.gz")}, {Name: secret.RestrictedName("../escape.fastq.gz", "file-2")}, {Name: secret.NewName("ok.fastq.gz")},
 	}}}}
 	plan := planFiles(decl, Options{Dir: secret.NewName("/study")})
-	var refused *NameError
-	if !errors.As(plan[0].file.Err, &refused) || plan[1].file.Err != nil {
-		t.Fatalf("errors %v / %v", plan[0].file.Err, plan[1].file.Err)
+	var refused, hidden *NameError
+	if !errors.As(plan[0].file.Err, &refused) || !errors.As(plan[1].file.Err, &hidden) || plan[2].file.Err != nil {
+		t.Fatalf("errors %v / %v / %v", plan[0].file.Err, plan[1].file.Err, plan[2].file.Err)
+	}
+	if hidden.Reason != refused.Reason || strings.Contains(hidden.Error(), "escape") {
+		t.Errorf("a restricted name is refused with %q", hidden)
 	}
 }
 

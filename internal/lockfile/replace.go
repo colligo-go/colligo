@@ -31,7 +31,7 @@ func PlaceFor(lock, root secret.Name) (Place, error) {
 	if _, _, err := previous(lock); err != nil {
 		return Place{}, err
 	}
-	if root.String() == "" {
+	if root == (secret.Name{}) {
 		root = lock.Dir()
 	}
 	return Place{Lock: lock, Root: root}, nil

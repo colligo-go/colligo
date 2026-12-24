@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/source"
 )
@@ -47,25 +48,25 @@ func diffRun(was, now model.Sample) []string {
 	field("read_count", count(was.Declared.ReadCount), count(now.Declared.ReadCount))
 	field("base_count", count(was.Declared.BaseCount), count(now.Declared.BaseCount))
 
-	liveFiles := map[string]model.Artifact{}
+	liveFiles := map[fsaccess.Key]model.Artifact{}
 	for _, a := range now.Artifacts {
-		liveFiles[a.Name.String()] = a
+		liveFiles[fsaccess.KeyOf(a.Name.Raw)] = a
 	}
-	seen := map[string]bool{}
+	seen := map[fsaccess.Key]bool{}
 	for _, a := range was.Artifacts {
-		name := a.Name.String()
-		seen[name] = true
-		b, ok := liveFiles[name]
+		key := fsaccess.KeyOf(a.Name.Raw)
+		seen[key] = true
+		b, ok := liveFiles[key]
 		if !ok {
-			lines = append(lines, fmt.Sprintf("run %s: file %s no longer listed", was.Accession, name))
+			lines = append(lines, fmt.Sprintf("run %s: file %s no longer listed", was.Accession, a.Name))
 			continue
 		}
-		field("size of "+name, strconv.FormatInt(a.Size, 10), strconv.FormatInt(b.Size, 10))
-		field("md5 of "+name, a.MD5, b.MD5)
+		field("size of "+a.Name.String(), strconv.FormatInt(a.Size, 10), strconv.FormatInt(b.Size, 10))
+		field("md5 of "+a.Name.String(), a.MD5, b.MD5)
 	}
 	for _, b := range now.Artifacts {
-		if name := b.Name.String(); !seen[name] {
-			lines = append(lines, fmt.Sprintf("run %s: file %s newly listed", was.Accession, name))
+		if !seen[fsaccess.KeyOf(b.Name.Raw)] {
+			lines = append(lines, fmt.Sprintf("run %s: file %s newly listed", was.Accession, b.Name))
 		}
 	}
 	return lines

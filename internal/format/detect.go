@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -103,10 +104,12 @@ func isGTF(head []byte) bool {
 	return len(head) >= sniffContentBytes && !bytes.HasPrefix(head, vcfMagic)
 }
 
+func baseOf(name secret.Name) string { return fsaccess.Reveal(name.Base().Raw) }
+
 // FromName infers container and content from a file name. The result is
 // only a hint: content always wins, and divergence is advisory.
 func FromName(name secret.Name) (container, content string) {
-	base := strings.ToLower(filepath.Base(name.String()))
+	base := strings.ToLower(baseOf(name))
 	container = ContainerNone
 	switch {
 	case strings.HasSuffix(base, ".bgz"):

@@ -26,10 +26,10 @@ func adoptedID(sample SampleID, rel string) FileID { return FileID(idOf(string(s
 
 func pairOf(sample SampleID, rel string) string {
 	stem, _, ok := format.PairKey(secret.NewName(rel))
-	if !ok || !strings.HasSuffix(stem, "_#") {
+	if !ok || !fsaccess.HasSuffix(stem.Raw, "_#") {
 		return ""
 	}
-	return idOf(string(sample), stem)
+	return idOf(string(sample), fsaccess.Reveal(stem.Raw))
 }
 
 // DeclareAdopted records the experiment, the samples and the files the study

@@ -76,8 +76,9 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)
 		}
 		f.Status = model.Status(status)
-		f.Path = secret.NewName(path.String)
-		f.Name = s.root.Join(f.Path)
+		if f.Name, f.Path, err = s.named(path.String); err != nil {
+			return nil, fmt.Errorf("file %s: %w", f.ID, err)
+		}
 		f.Expected = Declared{Size: size.Int64, MD5: md5.String, SHA256: sha256.String}
 		if reads.Valid {
 			f.Expected.Reads = &reads.Int64
@@ -92,6 +93,12 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) named(rel string) (name, path secret.Name, err error) {
+	name = s.root.Join(secret.NewName(rel))
+	path, err = name.Rel(s.root)
+	return name, path, err
 }
 
 // Groups returns the chaining value of each 8 MiB group of a file and the

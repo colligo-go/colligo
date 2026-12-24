@@ -11,6 +11,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -92,7 +93,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		}
 	}
 	var out []model.Assertion
-	if strings.HasSuffix(name.String(), partialSuffix) {
+	if fsaccess.HasSuffix(name.Raw, partialSuffix) {
 		out = append(out, newAssertion(diagnoses.InputPartial, false, diagnoses.Values{Declared: "a finished download", Observed: partialSuffix}))
 	}
 	if exp.Lock != nil {

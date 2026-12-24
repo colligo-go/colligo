@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -83,7 +82,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 		}
 		name := root.Join(secret.NewName(e.Base))
 		if e.Dir {
-			if !recursive || hidden(name) {
+			if !recursive || hidden(e.Base) {
 				continue
 			}
 			sub, subSkipped, subLinks, err := Discover(ctx, name, recursive)
@@ -94,12 +93,12 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 			continue
 		}
 		if e.DirLink {
-			if !hidden(name) {
+			if !hidden(e.Base) {
 				dirLinks = append(dirLinks, name.String())
 			}
 			continue
 		}
-		if hidden(name) {
+		if hidden(e.Base) {
 			continue
 		}
 		if !e.Special && looksLikeData(name) {
@@ -113,9 +112,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 	return names, skipped, dirLinks, nil
 }
 
-func hidden(name secret.Name) bool {
-	return strings.HasPrefix(filepath.Base(name.String()), ".")
-}
+func hidden(base string) bool { return strings.HasPrefix(base, ".") }
 
 func looksLikeData(name secret.Name) bool {
 	f, err := fsaccess.Open(name.Raw)
