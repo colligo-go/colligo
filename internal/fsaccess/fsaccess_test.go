@@ -1,6 +1,12 @@
 package fsaccess
 
-import "testing"
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestRevealCallsFnWithAnFSAccess(t *testing.T) {
 	called := false
@@ -27,12 +33,25 @@ func TestResolvePlacesAPathNextToTheNamedFile(t *testing.T) {
 	}
 }
 
-func TestSamePathIgnoresRedundantElements(t *testing.T) {
-	a := func(FSAccess) string { return "dir/./sub/../r1.fq" }
-	b := func(FSAccess) string { return "dir/r1.fq" }
-	c := func(FSAccess) string { return "dir/r2.fq" }
-	if !SamePath(a, b) || SamePath(a, c) {
-		t.Fatal("SamePath must compare cleaned paths")
+func TestAKeyIsTheAbsolutePathAndNeverPrintsIt(t *testing.T) {
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := func(raw string) func(FSAccess) string { return func(FSAccess) string { return raw } }
+	want := KeyOf(name("dir/r1.fq"))
+	for _, same := range []string{"dir/./sub/../r1.fq", "./dir/r1.fq", filepath.Join(here, "dir", "r1.fq")} {
+		if KeyOf(name(same)) != want {
+			t.Errorf("%s has another key than dir/r1.fq", same)
+		}
+	}
+	if KeyOf(name("dir/r2.fq")) == want {
+		t.Error("two files have one key")
+	}
+	for _, printed := range []string{fmt.Sprint(want), fmt.Sprintf("%#v", want), fmt.Sprintf("%+v", want)} {
+		if strings.Contains(printed, "r1.fq") {
+			t.Errorf("a key prints its path: %s", printed)
+		}
 	}
 }
 

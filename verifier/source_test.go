@@ -205,10 +205,8 @@ func TestSourceLayoutMismatch(t *testing.T) {
 
 	alone := write(t, dir, "S.fastq", reads("S", 5, 4))
 	rep = against(t, Declaration{Samples: []model.Sample{sample("S", "PAIRED", "public", count(5), count(20), "S.fastq.gz")}}, alone)
-	for _, a := range rep.Source.Runs[0].Assertions {
-		if a.ID == diagnoses.LayoutMismatch {
-			t.Fatalf("a paired label on one file is not judged: %+v", a)
-		}
+	if a := runAssertion(t, rep, 0, diagnoses.LayoutMismatch); !a.Skipped || a.SkippedBy != NoPair || a.Declared != "PAIRED" || a.Observed != "no pair" || rep.ExitCode(false) != ExitOK {
+		t.Fatalf("a paired label on one file is not judged, and the report says so: %+v exit %d", a, rep.ExitCode(false))
 	}
 }
 

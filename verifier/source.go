@@ -18,6 +18,8 @@ const (
 	NotDeclared   = "not_declared"
 	NoFilesListed = "no_files_listed"
 	NoReadOrder   = "no_read_order"
+	MateRepeated  = "mate_repeated"
+	NoPair        = "no_pair"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"
@@ -507,7 +509,7 @@ func contentAssertions(s model.Sample, linked []*FileReport, blocker string) ([]
 	default:
 		out = append(out, readCountAssertion(s, c))
 	}
-	if a, judged := layoutAssertion(s, c); judged {
+	if a, applies := layoutAssertion(s, c); applies {
 		out = append(out, a)
 	}
 	return out, totals
@@ -615,6 +617,10 @@ func layoutAssertion(s model.Sample, c runContent) (model.Assertion, bool) {
 		return newAssertion(diagnoses.LayoutMismatch, !paired, values), true
 	case label == layoutPaired && paired:
 		return newAssertion(diagnoses.LayoutMismatch, true, values), true
+	case label == layoutPaired:
+		a := skipped([]string{diagnoses.LayoutMismatch}, NoPair)[0]
+		a.Declared, a.Observed = label, observed
+		return a, true
 	}
 	return model.Assertion{}, false
 }

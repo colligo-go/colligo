@@ -84,10 +84,20 @@ func Rel(dir, target func(FSAccess) string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-// SamePath reports whether two names are the same path once cleaned. It
-// says nothing about the content: two paths to one file can differ.
-func SamePath(a, b func(FSAccess) string) bool {
-	return filepath.Clean(Reveal(a)) == filepath.Clean(Reveal(b))
+// Key stands for a path in a map without printing it: two names have the
+// same Key when they are the same absolute path. Two links to one file have
+// two keys.
+type Key struct{ path string }
+
+func (Key) String() string   { return "path key" }
+func (Key) GoString() string { return "path key" }
+
+func KeyOf(name func(FSAccess) string) Key {
+	raw := Reveal(name)
+	if abs, err := filepath.Abs(raw); err == nil {
+		return Key{abs}
+	}
+	return Key{filepath.Clean(raw)}
 }
 
 func Open(name func(FSAccess) string) (*os.File, error) {

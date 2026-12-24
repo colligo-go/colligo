@@ -12,6 +12,9 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Fixed
 
 - `fetch` records each file (its facts, its root, its baseline) as soon as the file ends, and no longer after the last one of the accession, so an interrupted `fetch` leaves the files already done verified. The baseline is the `stat` of the read that verified the bytes.
+- A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
+- A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
+- `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
 
 ### Changed
 

@@ -279,12 +279,19 @@ class IssueCollector:
 
 
 NOT_DECLARED = "the source does not declare it"
+SKIP_REASONS = {
+    "not_declared": NOT_DECLARED,
+    "no_files_listed": "the source lists no file for the run",
+    "no_read_order": "the facts come from an extractor older than fastq-5",
+    "mate_repeated": "a mate is there in more than one copy",
+    "no_pair": "the files of the run form no confirmed pair",
+}
 
 
 def skip_reason(assertion):
     by = text(assertion.get("skipped_by"))
-    if by == "not_declared":
-        return NOT_DECLARED
+    if by in SKIP_REASONS:
+        return SKIP_REASONS[by]
     if by:
         return f"skipped because {by} did not pass"
     return "skipped by Colligo"

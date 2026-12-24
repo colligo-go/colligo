@@ -28,7 +28,7 @@ func (s SheetFile) Resolve(ctx context.Context) (Found, error) {
 	for _, row := range sheet.Rows {
 		for _, ref := range []samplesheet.Reference{row.Fastq1, row.Fastq2} {
 			if ref.Set() && !ref.Remote() {
-				out.Files = addFile(out.Files, File{Name: ref.Name(), Origins: []Origin{{Kind: FromSheetLine, Line: row.Line}}})
+				out.Files = append(out.Files, File{Name: ref.Name(), Origins: []Origin{{Kind: FromSheetLine, Line: row.Line}}})
 			}
 		}
 	}

@@ -74,7 +74,7 @@ func (l FileList) Resolve(ctx context.Context) (Found, error) {
 		if isDir, err := fsaccess.IsDir(name.Raw); err == nil && isDir {
 			return Found{}, usage("--files-from: line %d names a folder; list its files, or give the folder as an argument", line)
 		}
-		out.Files = addFile(out.Files, File{Name: name, Origins: []Origin{{Kind: FromListLine, Line: line}}})
+		out.Files = append(out.Files, File{Name: name, Origins: []Origin{{Kind: FromListLine, Line: line}}})
 	}
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
