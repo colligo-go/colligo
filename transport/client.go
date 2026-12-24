@@ -30,6 +30,7 @@ const (
 	defaultMaxBodyBytes   = 16 << 20
 	defaultFallbackRate   = 2
 	errorBodyDrainBytes   = 4 << 10
+	maxRedirects          = 10
 	jitterDivisor         = 4
 	maxRetryAfterSeconds  = 1 << 31
 )
@@ -106,7 +107,22 @@ func New(opts ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
+	client := *c.http
+	client.CheckRedirect = keepTLS
+	c.http = &client
 	return c, nil
+}
+
+var errInsecureRedirect = errors.New("an https address redirected to plain http")
+
+func keepTLS(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errInsecureRedirect
+	}
+	return nil
 }
 
 // Domain names the per-domain bucket an endpoint falls in: the longest
@@ -205,6 +221,9 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 		cancel()
 		if ctx.Err() != nil {
 			return nil, &failure{err: ctx.Err()}
+		}
+		if errors.Is(err, errInsecureRedirect) {
+			return nil, &failure{err: &InsecureRedirectError{Endpoint: endpoint}}
 		}
 		err = guard.explain(withoutURL(err))
 		c.logger.Debug("http request failed",

@@ -135,6 +135,18 @@ func (e *SupersededError) Error() string {
 
 func (*SupersededError) Severity() model.Severity { return model.Blocking }
 
+// InsecureRedirectError is an https address whose server sent the request on
+// to plain http, where anyone on the way can change the answer.
+type InsecureRedirectError struct {
+	Endpoint secret.Endpoint
+}
+
+func (e *InsecureRedirectError) Error() string {
+	return fmt.Sprintf("%s: the server redirected it from https to plain http, which was not followed", e.Endpoint)
+}
+
+func (*InsecureRedirectError) Severity() model.Severity { return model.Blocking }
+
 type UnsupportedEndpointError struct {
 	Endpoint secret.Endpoint
 }

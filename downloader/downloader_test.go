@@ -343,6 +343,12 @@ func TestPermanentErrorsStopTheCall(t *testing.T) {
 	}
 }
 
+func TestARedirectOutOfHTTPSIsNotTriedAgain(t *testing.T) {
+	if !permanent(&transport.InsecureRedirectError{}) {
+		t.Fatal("the same server answers the same redirect")
+	}
+}
+
 func TestMagicMismatchIsFatalAndKeepsThePart(t *testing.T) {
 	r := newRig(t, smallContent())
 	r.req.Format = "gzip"

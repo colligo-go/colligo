@@ -330,6 +330,44 @@ func TestPermanentStatusesAreNotRetried(t *testing.T) {
 	}
 }
 
+func TestARedirectNeverLeavesHTTPS(t *testing.T) {
+	plain, seen := serve(t, ok("sent in the clear"))
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/down":
+			http.Redirect(w, r, plain.URL, http.StatusFound)
+		case "/across":
+			http.Redirect(w, r, "/here", http.StatusFound)
+		case "/loop":
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		default:
+			plainText(w, "arrived")
+		}
+	}))
+	t.Cleanup(secure.Close)
+	for _, rng := range []*transport.ByteRange{nil, {Start: 0, End: -1}} {
+		clock := newFakeClock()
+		c := newClient(t, clock, transport.WithHTTPClient(secure.Client()), transport.WithMaxAttempts(2))
+		var insecure *transport.InsecureRedirectError
+		if _, err := c.Get(context.Background(), endpointOf(t, secure.URL+"/down?key=SENTINEL-QUERY"), rng); !errors.As(err, &insecure) || strings.Contains(err.Error(), "SENTINEL") {
+			t.Fatalf("a redirect to plain http: %v", err)
+		}
+		if seen.Load() != 0 || len(clock.recorded()) != 0 {
+			t.Fatalf("%d requests in the clear, waits %v", seen.Load(), clock.recorded())
+		}
+		resp, err := c.Get(context.Background(), endpointOf(t, secure.URL+"/across"), rng)
+		if err != nil {
+			t.Fatalf("a redirect that stays in https: %v", err)
+		}
+		if body := readAll(t, resp); body != "arrived" {
+			t.Fatalf("body %q", body)
+		}
+		if _, err := c.Get(context.Background(), endpointOf(t, secure.URL+"/loop"), rng); err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
+			t.Fatalf("a redirect without end: %v", err)
+		}
+	}
+}
+
 func TestAttemptTimeoutCancelsTheRequest(t *testing.T) {
 	released := make(chan struct{})
 	srv, calls := serve(t, func(w http.ResponseWriter, r *http.Request) {
@@ -525,7 +563,7 @@ func TestEveryErrorCarriesASeverity(t *testing.T) {
 		&transport.NotFoundError{}, &transport.AuthError{}, &transport.StatusError{},
 		&transport.ContentTypeError{}, &transport.ResponseTooLargeError{}, &transport.RetryAfterError{},
 		&transport.RetryExhaustedError{}, &transport.RangeUnsupportedError{}, &transport.SupersededError{},
-		&transport.UnsupportedEndpointError{},
+		&transport.UnsupportedEndpointError{}, &transport.InsecureRedirectError{},
 	}
 	for _, e := range errs {
 		if e.Severity() == "" {

@@ -403,13 +403,15 @@ func permanent(err error) bool {
 		endpoint    *transport.UnsupportedEndpointError
 		unknown     *SizeUnknownError
 		declared    *DeclaredSizeError
+		insecure    *transport.InsecureRedirectError
 		exhausted   *transport.RetryExhaustedError
 	)
 	if errors.As(err, &exhausted) {
 		return false
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
-		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared)
+		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared) ||
+		errors.As(err, &insecure)
 }
 
 var errChanged = errors.New("it changed while it was read")

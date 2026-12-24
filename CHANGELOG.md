@@ -25,6 +25,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
 - `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
 
+- A redirect from https to plain http is refused (`InsecureRedirectError`) instead of followed.
+
 ### Changed
 
 - CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.
