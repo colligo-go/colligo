@@ -8,11 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/signal"
-	"strings"
-	"syscall"
 
 	"github.com/colligo-go/colligo/checksum"
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/internal/buildinfo"
@@ -133,39 +131,6 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 	return fs, s
 }
 
-func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
-	var paths []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		rest := fs.Args()
-		if endedByTerminator(fs, args, len(args)-len(rest)) {
-			return append(paths, rest...), nil
-		}
-		if len(rest) == 0 {
-			return paths, nil
-		}
-		paths = append(paths, rest[0])
-		args = rest[1:]
-	}
-}
-
-func endedByTerminator(fs *flag.FlagSet, args []string, consumed int) bool {
-	if consumed == 0 || args[consumed-1] != "--" {
-		return false
-	}
-	if consumed < 2 || !strings.HasPrefix(args[consumed-2], "-") || strings.Contains(args[consumed-2], "=") {
-		return true
-	}
-	f := fs.Lookup(strings.TrimLeft(args[consumed-2], "-"))
-	if f == nil {
-		return true
-	}
-	boolean, ok := f.Value.(interface{ IsBoolFlag() bool })
-	return ok && boolean.IsBoolFlag()
-}
-
 func runCheck(args []string, stdout, stderr io.Writer, structureOnly bool, net transport.Transport) int {
 	return runCheckWith(args, stdout, stderr, structureOnly, net, os.Stdin)
 }
@@ -194,7 +159,7 @@ func runCheckWith(args []string, stdout, stderr io.Writer, structureOnly bool, n
 		return verifier.ExitUsage
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := doors.Interruptible()
 	defer stop()
 
 	in, err := s.inputs(paths, stdin)

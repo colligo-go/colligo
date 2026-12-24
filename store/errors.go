@@ -1,7 +1,11 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -38,6 +42,27 @@ func (*PragmaError) Code() string { return "pragma_ineffective" }
 
 func (*PragmaError) Severity() model.Severity { return model.Fatal }
 
+// JournalModeError is WAL asked for on a filesystem not known to be local:
+// nothing was opened.
+type JournalModeError struct {
+	Name secret.Name
+	Kind string
+}
+
+func (e *JournalModeError) Error() string {
+	return fmt.Sprintf("database %s: journal mode WAL refused on filesystem %s, not known to be local: WAL on a network filesystem corrupts in silence (CONTRACT.md §2)", e.Name, e.Kind)
+}
+
+func (*JournalModeError) Severity() model.Severity { return model.Blocking }
+
+func causeOf(err error) string {
+	var failure *sqlite.Error
+	if errors.As(err, &failure) && failure.Code()&0xff == sqlite3.SQLITE_READONLY {
+		return err.Error() + "; colligo records each run in the study, so the database and its folder must be writable"
+	}
+	return err.Error()
+}
+
 // OpenError is a database that cannot be opened or created.
 type OpenError struct {
 	Name   secret.Name
@@ -48,7 +73,7 @@ type OpenError struct {
 func (e *OpenError) Error() string {
 	msg := fmt.Sprintf("database %s: %s", e.Name, e.Reason)
 	if e.Err != nil {
-		msg += ": " + e.Err.Error()
+		msg += ": " + causeOf(e.Err)
 	}
 	return msg
 }
@@ -85,7 +110,7 @@ type WriteError struct {
 	Err error
 }
 
-func (e *WriteError) Error() string { return "study database: a write failed: " + e.Err.Error() }
+func (e *WriteError) Error() string { return "study database: a write failed: " + causeOf(e.Err) }
 
 func (e *WriteError) Unwrap() error { return e.Err }
 

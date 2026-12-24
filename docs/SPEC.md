@@ -874,19 +874,12 @@ name = "my_study"
 db   = "study.db"
 mode = "strict"
 
+[sources.ena]
+classification = "public"
+rate_limit     = 4
+
 [sources.gencode]
 classification = "public"
-rate_limit     = 2
-
-[sources.geo]
-classification  = "public"
-rate_limit      = 3
-credential_env  = "COLLIGO_NCBI_API_KEY"
-email           = "researcher@institution.org"
-
-[sources.dbgap]
-classification     = "restricted"
-credential_command = "pass show dbgap/token"
 
 [download]
 workers   = 8
@@ -898,27 +891,22 @@ workers      = 2
 scrub_window = "90d"
 scrub_io_cap = "20GB"
 
-[upstream]
-recheck_window = "30d"
-
-[cache]
-experiment_metadata_ttl = "30d"
-file_status_ttl         = "1d"
-reference_metadata_ttl  = "90d"
-raw_response_ttl        = "90d"
-
 [reference]
-assembly = "GRCh38"
-release  = "GENCODE 44"
+assets = ["gtf", "fasta"]
 
 [results]
 table  = "rnaseq_qc"
 fields = ["Mapped_Reads", "Alignment_Rate", "Assigned_Reads"]
 
-[experiments.GSE116256]
-type   = "rnaseq"
-source = "geo"
+[experiments.PRJEB12345]
+type = "rnaseq"
 ```
+
+- `[study] mode = "permissive"` is `--permissive` of `fetch` and `verify`; the flag prevails over it.
+- `[download] retry_max` is how many times in a row a download is tried again without verifying a new group before it is `abandoned` (§5).
+- `[sources.ena] rate_limit` is the ceiling of metadata requests per second (§12). For another source it is refused, since only the ENA is asked for metadata.
+
+**A key that no command uses is refused**, naming the line: accepted, it would promise what does not happen. These arrive with what reads them: `credential_env`, `credential_command`, `credential_file`, `credential_in_query` and `email` of a source with the first one that needs them; `[upstream] recheck_window` and `[cache]` with `recheck` (Slice 5); `[reference] assembly` and `release` with the check of the declared reference (Slice 6); `[experiments.<id>] source` with a second source of experiments; and `COLLIGO_SYNC_DIRS` with restricted mode (Slice 6). `[results]` is accepted because Scribo reads it.
 
 `[results]` is optional: it declares Scribo's table and the fields expected per sample, which extend completeness up to "processed" (`CONTRACT.md` §7).
 
@@ -926,13 +914,13 @@ source = "geo"
 
 A credential in TOML → error naming the key and the line. See `CONFIDENTIALITY.md` §5.4.
 
-Env: `COLLIGO_DB_PATH`, `COLLIGO_LOG_LEVEL`, `COLLIGO_SYNC_DIRS`, and the credential variables declared per source.
+Env: `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL`.
 
 As a lib, secrets via options; the lib has no opinion on the origin of the secret.
 
-What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above, plus `credential_file` and `credential_in_query` under `[sources.*]` (`CONFIDENTIALITY.md` §5.4); an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the four `credential_*` keys, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. `db` and `credential_file` are relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
+What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above; an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the planned `credential_*` keys, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. `db` is relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
 
-Then the environment (`Config.ApplyEnv`: `COLLIGO_DB_PATH`, relative to the working directory; `COLLIGO_LOG_LEVEL`, one of `debug`, `info`, `warn`, `error`; `COLLIGO_SYNC_DIRS`, directories separated as in `PATH`), then the flags (`Config.ApplyFlags`: `--db`, `--journal-mode`, `--jobs`, which sets `[download] workers`, `--quiet` and `--debug`, which set the log level). `Config.Hash` is the `config_hash` of `tool_runs` (RELIABILITY M8): the BLAKE3 of the canonical JSON of the effective configuration, with map keys sorted, so the order of sections and keys does not change it. It holds what changes how data is acquired and verified, the journal mode included, and leaves out what only says where things are on this machine or who asks: the database path, the log level, the cloud-sync directories, the name of the credential variable or command (only which origin is declared counts) and the e-mail (only whether there is one). `FuzzParse` runs in the fuzz job of CI and of the weekly workflow.
+Then the environment (`Config.ApplyEnv`: `COLLIGO_DB_PATH`, relative to the working directory; `COLLIGO_LOG_LEVEL`, one of `debug`, `info`, `warn`, `error`), then the flags (`Config.ApplyFlags`: `--db`, `--permissive`, `--journal-mode`, `--jobs`, which sets `[download] workers`, `--quiet` and `--debug`, which set the log level). `Config.Hash` is the `config_hash` of `tool_runs` (RELIABILITY M8): the BLAKE3 of the canonical JSON of the effective configuration, with map keys sorted, so the order of sections and keys does not change it. It holds what changes how data is acquired and verified, the journal mode included, and leaves out what only says where things are on this machine: the database path and the log level. `FuzzParse` runs in the fuzz job of CI and of the weekly workflow.
 
 ---
 

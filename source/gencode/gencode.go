@@ -320,8 +320,8 @@ func parseSums(body []byte) (map[string]string, []model.ValidationIssue) {
 func (s *Source) get(ctx context.Context, endpoint secret.Endpoint, release Release) (*model.RawResponse, error) {
 	resp, err := s.transport.Get(ctx, endpoint, &transport.ByteRange{End: -1})
 	if err != nil {
-		var status *transport.StatusError
-		if errors.As(err, &status) && status.Status == 404 {
+		var missing *transport.NotFoundError
+		if errors.As(err, &missing) {
 			return nil, &model.NotFoundError{Source: sourceID, Accession: release.Label()}
 		}
 		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceUnavailable, Detail: "the transport failed", Err: err}

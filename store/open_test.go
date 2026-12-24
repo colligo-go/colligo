@@ -117,10 +117,39 @@ func TestJournalModeFollowsTheFilesystem(t *testing.T) {
 func TestWALIsRefusedOnAFilesystemNotKnownToBeLocal(t *testing.T) {
 	for _, kind := range []string{"nfs", "0x2bad1dea"} {
 		_, err := Open(context.Background(), freshName(t), onFilesystem(Filesystem{Type: kind}), WithJournalMode(JournalWAL))
-		var open *OpenError
-		if !errors.As(err, &open) || !strings.Contains(err.Error(), "WAL refused on filesystem "+kind) {
+		var refused *JournalModeError
+		if !errors.As(err, &refused) || !strings.Contains(err.Error(), "WAL refused on filesystem "+kind) {
 			t.Fatalf("got %v", err)
 		}
+	}
+}
+
+func TestAStudyThatCannotBeWrittenSaysWhyItMustBe(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only file")
+	}
+	name := freshName(t)
+	s, err := openLocal(t, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Dir(name.String())
+	for _, path := range []string{name.String(), folder} {
+		if err := os.Chmod(path, 0o500); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	s, err = openLocal(t, name)
+	if err == nil {
+		defer s.Close()
+		_, err = s.BeginRun(context.Background(), RunMeta{Step: "status", ArgvShape: "status"})
+	}
+	if err == nil || !strings.Contains(err.Error(), "its folder must be writable") {
+		t.Fatalf("got %v", err)
 	}
 }
 

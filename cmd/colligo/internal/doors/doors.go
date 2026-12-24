@@ -1,0 +1,95 @@
+// Package doors holds what the light and the heavy door of colligo share.
+package doors
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/colligo-go/colligo/downloader"
+	"github.com/colligo-go/colligo/logf"
+	"github.com/colligo-go/colligo/request"
+	"github.com/colligo-go/colligo/transport"
+)
+
+// Interruptible returns a context that the first Ctrl-C or SIGTERM cancels.
+// The second one ends the process, so a shutdown that hangs can be left.
+func Interruptible() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
+}
+
+// Network returns the client that downloads data and the limiter that learns
+// from it. A transport already given, as in a test, is used as it is.
+func Network(net transport.Transport, log *logf.Logger, opts ...transport.Option) (transport.Transport, *downloader.AIMD, error) {
+	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
+	if err != nil {
+		return nil, nil, err
+	}
+	if net != nil {
+		return net, limiter, nil
+	}
+	client, err := transport.New(append([]transport.Option{transport.WithObserver(limiter.Observe), transport.WithLogger(log)}, opts...)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, limiter, nil
+}
+
+// Accession reads an ENA accession as a person gives it: PRJEB12345,
+// ena:srr1234567 or an address of the ENA browser.
+func Accession(arg string) (request.SourceRef, error) {
+	value := strings.TrimSpace(arg)
+	if value == "" || strings.EqualFold(value, "ena") || strings.EqualFold(value, "ena:") {
+		return request.SourceRef{}, errors.New("give the accession to download, such as PRJEB12345 or ena:SRR1234567")
+	}
+	if !strings.Contains(value, ":") {
+		value = "ena:" + value
+	}
+	ref, err := request.ParseSource(value, nil)
+	var usage *request.UsageError
+	if errors.As(err, &usage) {
+		return request.SourceRef{}, errors.New(strings.ReplaceAll(usage.Error(), "--source ", ""))
+	}
+	return ref, err
+}
+
+// Parse reads flags and arguments in any order, until a --, and returns the
+// arguments: flag.Parse alone stops at the first one.
+func Parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var paths []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if endedByTerminator(fs, args, len(args)-len(rest)) {
+			return append(paths, rest...), nil
+		}
+		if len(rest) == 0 {
+			return paths, nil
+		}
+		paths = append(paths, rest[0])
+		args = rest[1:]
+	}
+}
+
+func endedByTerminator(fs *flag.FlagSet, args []string, consumed int) bool {
+	if consumed == 0 || args[consumed-1] != "--" {
+		return false
+	}
+	if consumed < 2 || !strings.HasPrefix(args[consumed-2], "-") || strings.Contains(args[consumed-2], "=") {
+		return true
+	}
+	f := fs.Lookup(strings.TrimLeft(args[consumed-2], "-"))
+	if f == nil {
+		return true
+	}
+	boolean, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && boolean.IsBoolFlag()
+}

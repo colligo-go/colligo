@@ -5,6 +5,19 @@ Do I have the data I think I have?
 Colligo identifies, verifies and watches genomic data from public and private sources.
 Downloading with an MD5 is a solved problem; knowing what the file *means* is not.
 
+## Install
+
+With [Go](https://go.dev/dl/) 1.26 or newer:
+
+```
+go install github.com/colligo-go/colligo/cmd/colligo@latest
+colligo version
+```
+
+The command goes to `$(go env GOPATH)/bin`, which must be in your `PATH`. It is one program with nothing else to install. It is tested on Linux and WSL; on macOS and Windows it compiles and is not tested, and on Windows only the commands without a study database are meant to work.
+
+## Use
+
 ```
 colligo check SRR2133898_1.fastq.gz SRR2133898_2.fastq.gz
 colligo check . --certificate
@@ -62,7 +75,7 @@ Explain
 
 `--quiet` prints only the first line, `--verbose` adds the skipped files and every assertion that passed, `--color=auto|always|never` and `NO_COLOR` control the colour, and `colligo explain count_mismatch` says in plain words what a diagnosis means and how to confirm it. `--json` is the same document whatever the styling.
 
-Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 interrupted, 5 quick check found nothing in what it read (content not read in full).
+Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 interrupted, 5 quick check found nothing in what it read (content not read in full). `verify` does not read a file whose size, time and inode are the ones of its last read: it counts it as unchanged, exits 0 and says so; `--deep` reads every file.
 
 - **identify** — which release, assembly and sequence collection this file actually is, from its content
 - **verify** — it is whole, and it is what the source and you declared

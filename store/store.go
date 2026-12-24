@@ -144,7 +144,7 @@ func (s *Store) resolveJournalMode(o options, dir string) error {
 	switch {
 	case o.mode == "":
 	case o.mode == JournalWAL && s.mode == JournalDelete:
-		return &OpenError{Name: s.name, Reason: fmt.Sprintf("journal mode WAL refused on filesystem %s, not known to be local: WAL on a network filesystem corrupts in silence (CONTRACT.md §2)", fs.Type)}
+		return &JournalModeError{Name: s.name, Kind: fs.Type}
 	default:
 		s.overridden = o.mode != s.mode
 		s.mode = o.mode

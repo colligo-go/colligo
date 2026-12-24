@@ -18,6 +18,8 @@ import (
 	"github.com/colligo-go/colligo/transport"
 	"github.com/colligo-go/colligo/verifier"
 
+	"github.com/colligo-go/colligo/config"
+	"github.com/colligo-go/colligo/source/ena"
 	_ "modernc.org/sqlite"
 )
 
@@ -124,6 +126,25 @@ func TestASourceWithoutClassificationIsRefusedBeforeAnyRequest(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(c.dir, "study.db")); err == nil {
 		t.Fatal("a refused fetch created the database")
+	}
+}
+
+func TestFetchReadsAnAccessionAsGetDoes(t *testing.T) {
+	c := newCLI(t, publicENA)
+	for _, given := range []string{"ena:prjeb0001", "https://www.ebi.ac.uk/ena/browser/view/PRJEB0001"} {
+		code, stdout, stderr := c.fetch("--config", c.conf, given)
+		if code != verifier.ExitOK || !strings.Contains(stdout, "PRJEB0001") {
+			t.Fatalf("%s: exit %d\n%s\n%s", given, code, stdout, stderr)
+		}
+	}
+	var experiments int
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow(`SELECT count(*) FROM experiments`).Scan(&experiments); err != nil || experiments != 1 {
+		t.Fatalf("%d experiments (%v): each way to write the accession made another one", experiments, err)
 	}
 }
 
@@ -360,5 +381,71 @@ func TestARunWithoutFilesInAStudyKeepsFetchIncompleteUntilTheSourceListsOne(t *t
 	}
 	if code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
 		t.Fatalf("exit %d on the run after\n%s", code, stdout)
+	}
+}
+
+func TestTheConfigurationSaysHowOftenADownloadIsTriedAgain(t *testing.T) {
+	tried := func(toml string) int {
+		c := newCLI(t, publicENA+toml)
+		c.ena.Fail("SRR0000001", "SRR0000001_1.fastq.gz", 503)
+		c.ena.Fail("SRR0000001", "SRR0000001_2.fastq.gz", 503)
+		if code, stdout, stderr := c.fetch("--config", c.conf, "PRJEB0001"); code == verifier.ExitOK {
+			t.Fatalf("exit 0 with a server that always fails\n%s\n%s", stdout, stderr)
+		}
+		return len(c.ena.Requests())
+	}
+	if once, thrice := tried("[download]\nretry_max = 0\n"), tried("[download]\nretry_max = 2\n"); once != 2 || thrice != 6 {
+		t.Fatalf("%d requests for two files without retries and %d with two", once, thrice)
+	}
+}
+
+func TestTheModeOfTheStudyIsThePermissiveFlag(t *testing.T) {
+	permissive := strings.Replace(publicENA, "db = ", "mode = \"permissive\"\ndb = ", 1)
+	for _, c := range []struct {
+		toml string
+		args []string
+		want int
+	}{
+		{publicENA, nil, verifier.ExitIncomplete},
+		{publicENA, []string{"--permissive"}, verifier.ExitOK},
+		{permissive, nil, verifier.ExitOK},
+		{permissive, []string{"--permissive=false"}, verifier.ExitIncomplete},
+	} {
+		study := newCLI(t, c.toml)
+		study.ena.AddRun("PRJEB0002", "SRR0000002", "SINGLE")
+		code, stdout, stderr := study.fetch(append([]string{"--config", study.conf, "PRJEB0002"}, c.args...)...)
+		if code != c.want {
+			t.Errorf("%q with %v: exit %d, want %d\n%s\n%s", c.toml, c.args, code, c.want, stdout, stderr)
+		}
+	}
+}
+
+func TestTheRateLimitOfTheENASpacesItsMetadataRequests(t *testing.T) {
+	c := newCLI(t, publicENA)
+	cfg, err := config.Parse([]byte("[sources.ena]\nclassification = \"public\"\nrate_limit = 2\n"), secret.NewName(c.conf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, err := transport.New(append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := ena.New(ena.WithTransport(net))
+	start := time.Now()
+	for range 2 {
+		if _, err := source.Fetch(context.Background(), "PRJEB0001"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took < 450*time.Millisecond {
+		t.Fatalf("two requests in %v with a limit of 2 a second", took)
+	}
+}
+
+func TestALimitThatWouldDoNothingIsRefused(t *testing.T) {
+	c := newCLI(t, publicENA+"[sources.gencode]\nclassification = \"public\"\nrate_limit = 2\n")
+	code, _, stderr := c.fetch("--config", c.conf, "PRJEB0001")
+	if code != verifier.ExitUsage || !strings.Contains(stderr, "[sources.gencode] rate_limit has no effect") {
+		t.Fatalf("exit %d\n%s", code, stderr)
 	}
 }

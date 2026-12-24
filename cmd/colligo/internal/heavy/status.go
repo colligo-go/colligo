@@ -7,12 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/custody"
 	"github.com/colligo-go/colligo/internal/printable"
@@ -57,7 +55,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 	s := &fetchSettings{command: "status"}
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
-	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on a network one")
+	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the state as JSON")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
@@ -89,7 +87,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 	if code, ok := studyMissing("status", cfg, stderr); ok {
 		return code
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := doors.Interruptible()
 	defer stop()
 	st, err := openStudy(ctx, cfg)
 	if err != nil {
@@ -105,7 +103,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: "status", ArgvShape: argvShape(fs), ConfigHash: hash})
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: "status", ArgvShape: argvShape(fs, 0), ConfigHash: hash})
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo status: %v\n", err)
 		return verifier.ExitFatal

@@ -11,15 +11,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/checksum"
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/fetch"
@@ -69,8 +67,9 @@ const fetchHelp = `usage: colligo fetch [flags] <source>:<accession>...
 Downloads what a source declares for each accession into the study, with the
 study database keeping the progress of every file, its facts and the
 responses of the source: ena:<accession> (a run, experiment, sample or study;
-a bare accession is ENA) and gencode:<release> (GENCODE 44, 44, M33). Every
-source needs its classification in the configuration:
+a bare accession and an address of the ENA browser are ENA) and
+gencode:<release> (GENCODE 44, 44, M33). Every source needs its
+classification in the configuration:
 
   [sources.ena]
   classification = "public"
@@ -96,7 +95,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	s := &fetchSettings{command: "fetch"}
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
-	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on a network one")
+	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
 	fs.IntVar(&s.jobs, "jobs", 0, "files downloaded at the same time; overrides [download] workers")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.debug, "debug", false, "log each request and each step of each download to standard error; never a response body")
@@ -104,7 +103,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures; the study is still incomplete")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	err := fs.Parse(args)
+	accessions, err := doors.Parse(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		io.WriteString(stderr, fetchHelp)
 		fs.SetOutput(stderr)
@@ -115,7 +114,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo fetch: %s\nrun colligo fetch -h for the flags\n", printable.Text(err.Error()))
 		return verifier.ExitUsage
 	}
-	if fs.NArg() == 0 {
+	if len(accessions) == 0 {
 		fmt.Fprintln(stderr, "colligo fetch: give at least one accession, such as ena:PRJEB12345 or gencode:44")
 		return verifier.ExitUsage
 	}
@@ -124,11 +123,11 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
-	if !cfg.Download.Resume {
-		fmt.Fprintln(stderr, "colligo fetch: [download] resume = false is not supported: fetch always resumes from the bytes already verified\nnothing was downloaded")
+	if err := unsupported(cfg); err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
-	targets, err := targetsOf(fs.Args(), cfg)
+	targets, err := targetsOf(accessions, cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
@@ -137,10 +136,10 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was downloaded\n", err)
 		return verifier.ExitFatal
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := doors.Interruptible()
 	defer stop()
 	log := logf.NewLogger(stderr, cfg.LogLevel)
-	net, limiter, err := dataTransport(net, log)
+	net, limiter, err := doors.Network(net, log, requestRates(cfg)...)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -156,13 +155,13 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: "fetch", ArgvShape: argvShape(fs), ConfigHash: hash})
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: "fetch", ArgvShape: argvShape(fs, len(accessions)), ConfigHash: hash})
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return codeOf(err)
 	}
 	announce(st, s, stderr)
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
+	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax)}}
 	var results []outcome
 	code := verifier.ExitOK
 	for _, t := range targets {
@@ -208,6 +207,12 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	flags := config.Flags{JournalMode: s.journalMode, Quiet: s.quiet, Debug: s.debug}
+	if given(fs, "permissive") {
+		flags.Mode = "strict"
+		if s.permissive {
+			flags.Mode = "permissive"
+		}
+	}
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
@@ -221,6 +226,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if err := cfg.ApplyFlags(flags); err != nil {
 		return cfg, err
 	}
+	s.permissive = cfg.Study.Mode == "permissive"
 	if jobs && s.command == "verify" {
 		cfg.Verify.Workers = s.jobs
 	}
@@ -238,6 +244,25 @@ func given(fs *flag.FlagSet, flagName string) bool {
 	return found
 }
 
+func unsupported(cfg config.Config) error {
+	if !cfg.Download.Resume {
+		return errors.New("[download] resume = false is not supported: fetch always resumes from the bytes already verified")
+	}
+	for id, src := range cfg.Sources {
+		if id != "ena" && src.RateLimit > 0 {
+			return fmt.Errorf("[sources.%s] rate_limit has no effect: only ena is asked for metadata, and a download adjusts its own connections", id)
+		}
+	}
+	return nil
+}
+
+func requestRates(cfg config.Config) []transport.Option {
+	if perSecond := cfg.Sources["ena"].RateLimit; perSecond > 0 {
+		return []transport.Option{transport.WithRate("ebi.ac.uk", perSecond)}
+	}
+	return nil
+}
+
 type target struct {
 	source    string
 	accession string
@@ -246,27 +271,36 @@ type target struct {
 func targetsOf(args []string, cfg config.Config) ([]target, error) {
 	var out []target
 	for _, arg := range args {
-		id, accession, ok := strings.Cut(strings.TrimSpace(arg), ":")
+		t, err := targetOf(arg)
+		if err != nil {
+			return nil, err
+		}
+		src, ok := cfg.Sources[t.source]
 		if !ok {
-			id, accession = "ena", id
-		}
-		id = strings.ToLower(id)
-		if id != "ena" && id != "gencode" {
-			return nil, fmt.Errorf("%q: fetch knows the sources ena and gencode", arg)
-		}
-		if strings.TrimSpace(accession) == "" {
-			return nil, fmt.Errorf("%q names no accession", arg)
-		}
-		src, ok := cfg.Sources[id]
-		if !ok {
-			return nil, fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", id, id)
+			return nil, fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", t.source, t.source)
 		}
 		if src.Classification != "public" {
-			return nil, fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", id, src.Classification)
+			return nil, fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", t.source, src.Classification)
 		}
-		out = append(out, target{source: id, accession: accession})
+		out = append(out, t)
 	}
 	return out, nil
+}
+
+func targetOf(arg string) (target, error) {
+	id, release, _ := strings.Cut(strings.TrimSpace(arg), ":")
+	if strings.EqualFold(id, "gencode") {
+		release = strings.TrimSpace(release)
+		if release == "" {
+			return target{}, fmt.Errorf("%q names no release, such as gencode:44", arg)
+		}
+		return target{source: "gencode", accession: release}, nil
+	}
+	ref, err := doors.Accession(arg)
+	if err != nil {
+		return target{}, fmt.Errorf("%w; a GENCODE release is written gencode:44", err)
+	}
+	return target{source: ref.ID, accession: ref.Accession}, nil
 }
 
 func adapter(id string, net transport.Transport, cfg config.Config) source.Source {
@@ -303,15 +337,15 @@ func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
 }
 
 func codeOf(err error) int {
-	var openErr *store.OpenError
+	var mode *store.JournalModeError
 	var busy *store.BusyError
-	if errors.As(err, &busy) || (errors.As(err, &openErr) && strings.Contains(openErr.Reason, "refused")) {
+	if errors.As(err, &busy) || errors.As(err, &mode) {
 		return verifier.ExitUsage
 	}
 	return verifier.ExitFatal
 }
 
-func argvShape(fs *flag.FlagSet) string {
+func argvShape(fs *flag.FlagSet, accessions int) string {
 	parts := []string{fs.Name()}
 	var names []string
 	fs.Visit(func(f *flag.Flag) { names = append(names, f.Name) })
@@ -324,7 +358,7 @@ func argvShape(fs *flag.FlagSet) string {
 			parts = append(parts, "--"+n+" <value>")
 		}
 	}
-	for range fs.Args() {
+	for range accessions {
 		parts = append(parts, "<accession>")
 	}
 	return strings.Join(parts, " ")
@@ -399,21 +433,6 @@ func shellQuote(v string) string {
 		return v
 	}
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
-}
-
-func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
-	if err != nil {
-		return nil, nil, err
-	}
-	if net != nil {
-		return net, limiter, nil
-	}
-	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
-	if err != nil {
-		return nil, nil, err
-	}
-	return client, limiter, nil
 }
 
 type outcome struct {
