@@ -89,6 +89,28 @@ func TestAnOutputThatCannotBeRemovedStopsTheRun(t *testing.T) {
 	}
 }
 
+func TestAnOutputLeftByAKilledRunIsStillItsOwn(t *testing.T) {
+	mem := fsaccess.NewMem()
+	killed := false
+	faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+		if killed {
+			return fsaccess.ErrHalted
+		}
+		killed = op.Kind == fsaccess.OpReplace && op.Base == SamplesheetName
+		return nil
+	})
+	var r Result
+	if err := outputsIn(t, faulty, &r).write(SamplesheetName, []byte("first\n")); !errors.Is(err, fsaccess.ErrHalted) {
+		t.Fatalf("the run was not killed: %v", err)
+	}
+	if err := outputsIn(t, mem, &r).write(SamplesheetName, []byte("second\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := mem.Content(secret.NewName("/study/samplesheet.csv").Raw); string(got) != "second\n" || len(r.Kept) != 0 {
+		t.Fatalf("the samplesheet holds %q and %v was kept as if someone else wrote it", got, r.Kept)
+	}
+}
+
 func TestAnOutputWrittenWholeSurvivesAPowerLoss(t *testing.T) {
 	const old, next = "sample,fastq_1,fastq_2,strandedness\nold,a.fastq.gz,,auto\n", "sample,fastq_1,fastq_2,strandedness\nnew,b.fastq.gz,,auto\n"
 	name := secret.NewName("/study/samplesheet.csv")

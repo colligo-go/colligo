@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/acquire"
+	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
@@ -52,6 +53,38 @@ func TestEachFileIsRecordedAsSoonAsItIsDone(t *testing.T) {
 	}
 	if done != 2 || rooted != 2 || based != 2 || withFacts != 2 {
 		t.Fatalf("%d files done when the fetch was interrupted, %d with a root, %d with a baseline, %d with facts", done, rooted, based, withFacts)
+	}
+}
+
+type interruptsAt struct {
+	message string
+	cancel  context.CancelFunc
+}
+
+func (i interruptsAt) Debug(message string, _ ...logf.Field) {
+	if message == i.message {
+		i.cancel()
+	}
+}
+
+func (interruptsAt) Warn(string, ...logf.Field) {}
+
+func TestAFileDoneAtTheMomentOfAnInterruptionIsRecorded(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, run := s.open()
+	_, err := Fetch(ctx, run, s.net, s.enaRequest("PRJEB0001"), Options{Root: secret.NewName(s.root), Jobs: 1, Logger: interruptsAt{"file finished", cancel}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("the interrupted fetch: %v", err)
+	}
+	var done, based int
+	if err := s.query(`SELECT count(*), count(verified_mtime) FROM files WHERE status = 'done'`).Scan(&done, &based); err != nil {
+		t.Fatal(err)
+	}
+	if done != 1 || based != 1 {
+		t.Fatalf("%d files done when the fetch was interrupted, %d with a baseline", done, based)
 	}
 }
 

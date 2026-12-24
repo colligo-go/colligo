@@ -247,6 +247,9 @@ func TestNewValidatorOnResumeIsSupersededAndNothingIsWritten(t *testing.T) {
 	if int64(len(part)) != facts.GroupSize {
 		t.Fatalf("the .part holds %d bytes", len(part))
 	}
+	if why := r.durableState().LastError; !strings.Contains(why, "the source replaced the file") {
+		t.Fatalf("the journal gives as the reason %q", why)
+	}
 	again, err := r.get()
 	if again.Status != model.StatusSuperseded || err != nil {
 		t.Fatalf("a superseded file was downloaded again: %s %v", again.Status, err)

@@ -264,6 +264,8 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 	cases := map[string]string{
 		"..":                     "is not a file name",
 		"samplesheet.csv":        "the name of a file get writes",
+		".colligo-mutex":         "the name of a file get writes",
+		".colligo-outputs.json":  "the name of a file get writes",
 		"x.fastq.gz.part":        "progress",
 		strings.Repeat("a", 256): "longer than 255",
 		"bad\xffname":            "not UTF-8",
@@ -522,6 +524,18 @@ func TestInterruptedGetWritesNothingAndSaysSo(t *testing.T) {
 	}
 	if _, ok := s.mem.Content(fsaccess.Path(secret.NewName("/study/samplesheet.csv").Raw)); ok {
 		t.Fatal("an interrupted get wrote a samplesheet")
+	}
+}
+
+func TestAFileThatCannotBeRecordedEndsTheRun(t *testing.T) {
+	s := newStudy(t)
+	s.pairedRun("SRR0000001", 10)
+	noRoom := errors.New("no room for its record")
+	res, err := Get(context.Background(), s.net, s.declaration("PRJEB0001"), Options{
+		Dir: secret.NewName("/study"), FS: s.mem, Finished: func(File) error { return noRoom },
+	})
+	if !errors.Is(err, noRoom) || res.Complete || len(res.Written) != 0 {
+		t.Fatalf("complete %v, wrote %v, error %v", res.Complete, res.Written, err)
 	}
 }
 

@@ -42,6 +42,10 @@ func (l *recordingLogger) text() string {
 	return strings.Join(l.entries, "\n")
 }
 
+type warningsOnly struct{ recordingLogger }
+
+func (*warningsOnly) Debug(string, ...logf.Field) {}
+
 func newTestAIMD(t *testing.T, clock *fakeClock, opts ...AIMDOption) *AIMD {
 	t.Helper()
 	a, err := NewAIMD(append([]AIMDOption{WithAIMDClock(clock)}, opts...)...)
@@ -182,7 +186,7 @@ func TestAIMDRetryAfterHoldsBackEveryNewConnection(t *testing.T) {
 
 func TestAIMDDoesNotWaitForARetryAfterAboveTheCap(t *testing.T) {
 	clock := newFakeClock()
-	log := &recordingLogger{}
+	log := &warningsOnly{}
 	a := newTestAIMD(t, clock, WithAIMDLogger(log))
 	a.Observe(transport.Signal{Domain: "x.org", Kind: transport.Throttled, RetryAfter: transport.DefaultBackoffCap + time.Hour})
 	_, err := a.Acquire(context.Background(), "x.org")
