@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+Slice 4: the data that did not come through Colligo. `colligo adopt` takes files already on disk under the custody of a study, and `verify --scrub` reads every night the ones left unread the longest. `colligo lock` and `check --lock` hold an analysis to the exact files it used, and `manifest export` with `attest` shows whether a copy is the one that was sent and which 8 MiB groups differ. `--connections` brings one file over several connections. A damage, or a check that a downloaded file failed, now stays an error of the study until it is solved. A study of `v0.3.0` opens as it is. Tried on archives of the SRA, on ENA runs and on two releases of GENCODE (`docs/VALIDATION.md`).
+
 ### Added
 
 - One colligo process at a time in a directory and on a study. `get` and `fetch` lock each directory they download into, and `fetch` and `verify` lock the study, from the start to the end of the run. A second one ends at once with exit 1 and says why. The lock goes away with the process, so a killed run blocks nobody. Where the filesystem has no locks, a warning says to run one colligo at a time.
@@ -18,14 +22,12 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `status` shows the custody `adopted` and the content that files of two samples share, which would count twice as replicates (M19). Its JSON has `adopted`, `origin`, `duplicates` and `interrupted.not_adopted`.
 - `fetch`, `adopt` and `verify` refuse to begin with a clock behind the last event of the study, exit 3, and say by how much (M13). `--permissive` goes on, and `status` only says so.
 - The crash harness of TESTING §6.1 for `fetch`: it halts a fetch at the operations on its files and goes on from every commit of the study database made until then, as a killed process and as a power loss, checks the invariants of `spec/resume.tla` for every file, and requires the next `fetch` to complete the study.
-
 - `pair_same_reads` (`blocking`, M5): the two mates of a pair must hold different reads. The first 1,000 sequences of each are compared.
 - `pair_same_mate` (`advisory`, M5): two files numbered `_1` and `_2` whose reads all say they are the same mate, as replicates are, are no longer held to be a pair that does not match.
 - `sequence_name_repeated` (`blocking`, M4): a FASTA that gives one name to two sequences.
 - `input_partial` (`blocking`, M7): a file whose name ends in `.part` is a download that did not finish, and the advice is to run the same `get` or `fetch` again. A folder with one no longer passes.
 - `final_newline_missing` (`advisory`, M4): see below, "A last line without a line break".
 - The FASTQ extractor refuses a byte that is no base in a sequence line and one that is no quality in a quality line, and says which byte and where.
-
 - `[study] mode`, `[download] retry_max` and `[sources.ena] rate_limit` of the configuration take effect in `fetch`, and `mode` in `verify` too. The default of `retry_max` is 5, where `fetch` tried 3 times again.
 - CI runs `staticcheck` and `govulncheck`, and compiles the code and the tests for macOS and Windows.
 
@@ -237,7 +239,8 @@ First release: slices 0 and 1, the light door. One command, no database, no conf
 - A performance baseline on a documented reference machine: a full `check` of a `.fastq.gz` at 106% of pure-Go gunzip (target 110%), and the three hashes at 110% of the slowest one alone (target 120%), measured as the median of 5 runs under recorded conditions.
 - Continuous integration on every pull request (gitleaks, gofmt, vet, `noleak`, `go test -race` with the Python verifier and `b3sum` required) plus a weekly job with the slow tests and 30 minutes of fuzzing per target.
 
-[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/colligo-go/colligo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/colligo-go/colligo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/colligo-go/colligo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/colligo-go/colligo/releases/tag/v0.1.0

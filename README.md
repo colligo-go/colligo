@@ -92,6 +92,6 @@ Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 in
 - **verify** — it is whole, and it is what the source and you declared
 - **watch** — it still holds, on disk and at the source
 
-Status: early development. `v0.3.0` closes slice 3, the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
+Status: early development. `v0.4.0` closes slice 4: `adopt` takes files that came from elsewhere under custody, `verify --scrub` reads a large study a night at a time, and `lock` and `attest` say whether the files of an analysis or of a copy are the ones they should be. Slice 3 (`v0.3.0`) was the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
 
 License: MIT.
