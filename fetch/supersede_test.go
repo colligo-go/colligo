@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -194,6 +195,29 @@ func TestTheRunAfterASwapIsCompleteAndTheSetUnchanged(t *testing.T) {
 	}
 	if pairs != 2 {
 		t.Fatalf("pair_order passed on %d mates: the new R1 in its own directory still pairs with R2", pairs)
+	}
+}
+
+func TestASwapThatBreaksAPairIsFoundInTheFilesTheStudyHoldsNow(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
+	}
+	s.ena.Swap("SRR0000001", "SRR0000001_2.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000001", 39, 50, 'T')))
+	res, err := s.run(s.enaRequest("PRJEB0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fresh string
+	if err := s.query(`SELECT path FROM files WHERE supersedes IS NOT NULL`).Scan(&fresh); err != nil {
+		t.Fatal(err)
+	}
+	fresh = strings.TrimPrefix(fresh, "ena/PRJEB0001/")
+	want := []string{"SRR0000001_1.fastq.gz pair_count 40 39 blocking", fresh + " pair_count 40 39 blocking"}
+	slices.Sort(want)
+	if got := s.openChecks(t); !slices.Equal(got, want) || len(res.Failures()) != 2 {
+		t.Fatalf("open %q, want %q; failures %+v", got, want, res.Failures())
 	}
 }
 

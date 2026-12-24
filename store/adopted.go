@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/colligo-go/colligo/facts"
@@ -191,13 +193,17 @@ func addDiscrepancy(ctx context.Context, tx *sql.Tx, run int64, id FileID, a mod
 // SavePairs records what comparing the mates of adopted files found: the open
 // pair findings of every file given are replaced by the checks that failed.
 func (r *Run) SavePairs(ctx context.Context, failed map[FileID][]model.Assertion) error {
+	return r.replaceFindings(ctx, failed, `substr(field, 1, 5) = 'pair_'`)
+}
+
+func (r *Run) replaceFindings(ctx context.Context, failed map[FileID][]model.Assertion, replaced string) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
-		for id, assertions := range failed {
-			if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND substr(field, 1, 5) = 'pair_'`, string(id)); err != nil {
+		for _, id := range slices.Sorted(maps.Keys(failed)) {
+			if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND `+replaced, string(id)); err != nil {
 				return err
 			}
-			for _, a := range assertions {
+			for _, a := range failed[id] {
 				if err := addDiscrepancy(ctx, tx, run, id, a, at); err != nil {
 					return err
 				}

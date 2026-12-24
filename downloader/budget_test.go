@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -156,8 +157,11 @@ func TestDoneWhoseBytesChangedIsARecheckError(t *testing.T) {
 	if !errors.As(err, &recheck) || recheck.Severity() != model.Fatal || res.Status != model.StatusDone {
 		t.Fatalf("status %s error %v", res.Status, err)
 	}
-	if !strings.Contains(err.Error(), "no longer matches the groups") || !strings.Contains(err.Error(), "MD5") {
+	if !strings.Contains(err.Error(), "no longer matches the groups") || !strings.Contains(err.Error(), "(group 1 of 3)") || !strings.Contains(err.Error(), "MD5") {
 		t.Fatalf("message %q", err)
+	}
+	if recheck.Change == "" || !slices.Equal(recheck.Diverging, []int{1}) {
+		t.Fatalf("change %q in the groups %v", recheck.Change, recheck.Diverging)
 	}
 	if got := r.durableState(); len(got.Events) != len(before.Events) {
 		t.Fatalf("the journal changed: %v", statusesOf(got))
