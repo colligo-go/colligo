@@ -430,7 +430,7 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | No `go run` in a workflow          | test in `internal/archtest`                        | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
-| Secret in the history              | `gitleaks` in CI and in pre-commit                 | in CI; pre-commit is Slice 5 |
+| Secret in the history              | `gitleaks` in CI and before each commit            | runs                         |
 | Goroutine leak                     | `goleak` in every concurrency test                 | in `facts` only              |
 | Stable public surface              | `apidiff` against the last tag                     | planned (§9)                 |
 | No non-configured host             | instrumented dialer, across the whole suite        | planned, Slice 6             |
@@ -483,7 +483,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | Check                                                                                                                                         | When          | Runs today / planned         |
 | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------- |
 | branch name, PR title and message of each commit (`.github/check-names.sh`, which also self-tests)                                            | PR            | runs today                   |
-| `gitleaks` over the history                                                                                                                   | PR and `main` | runs today                   |
+| `gitleaks` over the history, and the self-test of the pre-commit hook (`.github/check-pre-commit.sh`)                                         | PR and `main` | runs today                   |
 | tracked real fixture (`git ls-files testdata/real`)                                                                                           | PR and `main` | runs today                   |
 | `gofmt`, `go build`, `go vet`, and `go vet` for macOS and Windows, which compile and are not tested | PR and `main` | runs today |
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |

@@ -47,6 +47,9 @@ jobs:
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
           "$(go env GOPATH)/bin/gitleaks" git --redact --verbose .
 
+      - name: Pre-commit hook self-test
+        run: bash .github/check-pre-commit.sh
+
       - name: No real fixture tracked
         run: test -z "$(git ls-files testdata/real)"
 

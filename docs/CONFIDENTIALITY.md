@@ -230,7 +230,7 @@ Export of a restricted study to a path outside the study root → a warning with
 ### 5.9 Repository
 
 - `.gitignore`: `testdata/real/`, `*.local.toml`, `*.db`, `*.db-wal`, `*.db-shm`, `.colligo/`.
-- Pre-commit hook with `gitleaks` on the diff (Slice 5). CI runs it over the whole history today.
+- `gitleaks` searches what is about to be committed (`.github/pre-commit`, installed as `CONTRIBUTING.md` says), and CI runs it over the whole history. `.gitleaks.toml` adds a rule for a key in the query of an address, which its own rules miss.
 - CI check: `git ls-files` matched against forbidden patterns; any tracked file under `testdata/real/` **fails the build**.
 - Nothing institution-specific in code: host, project, internal field name and controlled-study identifier are configuration. See `CONTRIBUTING.md` §Adapter for a private source.
 

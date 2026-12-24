@@ -92,7 +92,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **Mandatory `.gitignore`:** `testdata/real/`, `*.local.toml`, `*.db`, `*.db-wal`, `*.db-shm`, `.colligo/`.
 
-**`gitleaks` before the push.** A leaked credential cannot be un-leaked, and CI, which runs it over the whole history, sees the commit when it is already public. The pre-commit hook enters in Slice 5; until then, `gitleaks git --redact .` by hand.
+**`gitleaks` before each commit.** A leaked credential cannot be un-leaked, and CI, which runs it over the whole history, sees the commit when it is already public. `.github/pre-commit` searches what is about to be committed; `CONTRIBUTING.md` says how to install it.
 
 **Nothing enters `main` without a pull request.** All work happens on a branch, CI runs on every PR (and on `main` after each merge, not on the push of a branch without a PR), and the merge only happens after review.
 
