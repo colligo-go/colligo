@@ -150,6 +150,13 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 				write(t, mkdir(t, filepath.Join(dir, "copy_a")), "ERR4.fastq", reads(5)),
 				write(t, mkdir(t, filepath.Join(dir, "copy_b")), "ERR4.fastq", reads(5)))
 		},
+		diagnoses.LockMismatch: func() Report {
+			return lockCheck(t, dir, map[string]string{"pinned.fastq": "blake3=" + strings.Repeat("ab", 32) + " size=1"}, map[string][]byte{"pinned.fastq": reads(5)})
+		},
+		diagnoses.LockFieldMismatch: func() Report {
+			data := reads(5)
+			return lockCheck(t, dir, map[string]string{"label.fastq": pinOf(t, data) + " reads=6"}, map[string][]byte{"label.fastq": data})
+		},
 		diagnoses.ReadCountUnexplained: func() Report {
 			return against(t, Declaration{Samples: []model.Sample{sample("ERR5", "SINGLE", "public", count(6), count(40), "ERR5.fastq.gz")}},
 				write(t, dir, "ERR5.fastq", reads(5)))

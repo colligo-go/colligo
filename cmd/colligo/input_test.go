@@ -264,7 +264,7 @@ func TestAnUnknownFlagNamesTheClosestKnownOneAndDoesNotPrintAll(t *testing.T) {
 }
 
 func TestHelpSaysWhatTheCommandDoesGivesExamplesAndTheExitCodes(t *testing.T) {
-	for _, command := range []string{"check", "validate", "identify", "explain"} {
+	for _, command := range []string{"check", "validate", "identify", "lock", "explain"} {
 		var out, errb bytes.Buffer
 		code := run([]string{command, "-h"}, &out, &errb)
 		text := errb.String() + out.String()

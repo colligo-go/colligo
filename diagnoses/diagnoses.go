@@ -41,6 +41,8 @@ const (
 	SheetSharedFile      = "sheet_shared_file"
 	SheetDuplicateRow    = "sheet_duplicate_row"
 	SheetMatesSwapped    = "sheet_mates_swapped"
+	LockMismatch         = "lock_mismatch"
+	LockFieldMismatch    = "lock_field_mismatch"
 
 	SourceStatus         = "source_status"
 	SourceFileMissing    = "source_file_missing"
@@ -254,6 +256,18 @@ var catalogue = []Entry{
 		Observation: "The fastq_2 files of samplesheet lines {declared} and {observed} look swapped: each one fits the fastq_1 of the other line.",
 		Cause:       "The columns were edited or sorted independently, so the mates of two samples were exchanged.",
 		Action:      "Exchange the fastq_2 values of those two lines.",
+	},
+	{
+		ID: LockMismatch, Mode: "M1", Severity: model.Fatal,
+		Observation: "The file is not the one colligo.lock pins: it is {observed}, and the lock says {declared}.",
+		Cause:       "The file was replaced, edited or damaged after the lock was written; a reference of another release under the same name does this too.",
+		Action:      "Bring back the file the lock pins. If the change is meant, run colligo lock again and keep the new lock with the analysis.",
+	},
+	{
+		ID: LockFieldMismatch, Mode: "M1", Severity: model.Blocking,
+		Observation: "The bytes are the ones colligo.lock pins, but the lock says {declared} and the content says {observed}.",
+		Cause:       "The lock was edited by hand, two versions of it were merged line by line, or another version of colligo wrote it.",
+		Action:      "Run colligo lock again on the same files, and read what changed in the lock before keeping it.",
 	},
 	{
 		ID: SourceStatus, Mode: "M16", Severity: model.Blocking,

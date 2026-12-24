@@ -72,7 +72,7 @@ func (v *view) advisoryCount() int {
 }
 
 func (v *view) hasGaps() bool {
-	if len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder))+len(v.skippedBy(diagnoses.PairSameReads, verifier.MateRepeated)) > 0 {
+	if len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder))+len(v.skippedBy(diagnoses.PairSameReads, verifier.MateRepeated))+len(v.skippedBy(diagnoses.LockFieldMismatch, verifier.NotDerived)) > 0 {
 		return true
 	}
 	for _, rv := range v.runs {
@@ -96,6 +96,10 @@ func (v *view) successSentence() string {
 		return v.runsSentence()
 	case r.FromSamplesheet:
 		return "samplesheet: " + passing(len(r.Files))
+	case r.FromLock && len(r.Files) == 1:
+		return "lock: 1 file is the one it pins"
+	case r.FromLock:
+		return fmt.Sprintf("lock: %s are the ones it pins", format.Plural(len(r.Files), "file", "files"))
 	}
 	return passing(len(r.Files))
 }
@@ -163,8 +167,11 @@ func (v *view) failureSentence() string {
 		}
 	}
 	prefix := ""
-	if r.FromSamplesheet {
+	switch {
+	case r.FromSamplesheet:
 		prefix = "samplesheet: "
+	case r.FromLock:
+		prefix = "lock: "
 	}
 	return fmt.Sprintf("%s%d of %s failed a check", prefix, bad, format.Plural(len(r.Files), "file", "files"))
 }

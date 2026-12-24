@@ -1,0 +1,1 @@
+colligo lock: <dir>/a.fastq is there and was not replaced: the file is not a colligo.lock, which starts with colligo-lock 1

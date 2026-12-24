@@ -25,6 +25,8 @@ func fastq(prefix string, reads int) []byte {
 	return b.Bytes()
 }
 
+const smallBAM = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\x01\x04\x00\xfb\xffBAM\x01\x83\xa9\xd1\x53\x04\x00\x00\x00"
+
 func gz(data []byte) []byte {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)

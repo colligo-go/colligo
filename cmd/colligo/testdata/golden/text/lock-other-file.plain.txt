@@ -1,0 +1,38 @@
+✗ FAILED  lock: 2 of 4 files failed a check  exit 2
+
+✗ lock_mismatch · fatal · M1
+  Problem  The file is not the one colligo.lock pins: it is blake3=41048b0efbf78f774a5e00219ad7a34268de21542f251859b66fa5a7ce93dd08 size=297, and the lock says blake3=5dfd16d640dbec654afdda6d03f28fa90e75b7fe10e6c15bfb039b3cc955ccdc size=297.
+           in annotation.gtf
+  Likely   (hypothesis) The file was replaced, edited or damaged after the lock was written; a reference of another release under the same name does this too.
+  Do       Bring back the file the lock pins. If the change is meant, run colligo lock again and keep the new lock with the analysis.
+✗ read_failed · fatal · M10
+  Problem  The file could not be read: open: no such file or directory.
+           in sample_R2.fastq
+  Likely   (hypothesis) The disk, the network filesystem or the permissions failed while reading.
+  Do       Check the path, the permissions and the health of the storage, then run the check again.
+
+File             Reads  Bases  Bases/read  Result
+aligned.bam          -      -           -  ✓ verified
+annotation.gtf       -      -           -  ✗ invalid
+sample_R1.fastq     20    200        10.0  ✓ verified
+sample_R2.fastq      -      -           -  ✗ unreadable
+
+Checked
+  ✗ the bytes against the ones the lock pins: 2 of 3 files pass
+  ✓ what the lock says of 2 files is what the content says
+  ✓ format and structure of 1 file
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+  – files the lock does not list: colligo does not look for them
+  – the content of 1 file: colligo does not read the format, so only the hashes are taken
+
+What to do
+  1. Bring back the file the lock pins. If the change is meant, run colligo lock again and keep the new lock with the analysis.
+  2. Check the path, the permissions and the health of the storage, then run the check again.
+
+4 files: 2 verified, 1 invalid, 1 unreadable · 955 B · <time>
+
+Explain
+  colligo explain lock_mismatch
+  colligo explain read_failed

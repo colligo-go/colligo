@@ -1,0 +1,20 @@
+✓ VERIFIED  lock: 4 files are the ones it pins  exit 0
+
+File             Reads  Bases  Bases/read  Result
+aligned.bam          -      -           -  ✓ verified
+annotation.gtf       -      -           -  ✓ verified
+sample_R1.fastq     20    200        10.0  ✓ verified
+sample_R2.fastq     20    200        10.0  ✓ verified
+
+Checked
+  ✓ the bytes of 4 files are the ones the lock pins
+  ✓ what the lock says of 4 files is what the content says
+  ✓ format and structure of 3 files
+  ✓ the mates among 2 files agree in read count, read names and read order, and hold different reads
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+  – files the lock does not list: colligo does not look for them
+  – the content of 1 file: colligo does not read the format, so only the hashes are taken
+
+4 files: 4 verified · 1.6 kB · <time>

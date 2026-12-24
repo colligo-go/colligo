@@ -42,6 +42,8 @@ func Check(ctx context.Context, req request.Request, fetch Fetch, opts Options) 
 		decl.From = string(req.Source.Provenance)
 	}
 	switch {
+	case req.Lock != nil:
+		report, err = CheckLock(ctx, req.Names(), req.Lock, opts)
 	case req.Sheet != nil && req.Source != nil:
 		report, err = CheckSamplesheetAgainstSource(ctx, *req.Sheet, decl, opts)
 		report.Elapsed = time.Since(started)

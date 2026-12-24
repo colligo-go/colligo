@@ -1,0 +1,1 @@
+colligo check: colligo.lock line 1: the lock is of version 2, and this colligo reads version 1

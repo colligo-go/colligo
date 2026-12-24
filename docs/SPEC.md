@@ -847,7 +847,7 @@ The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` 
 
 ### Lockfile
 
-`colligo lock` generates `colligo.lock`: the manifest reduced to what an analysis needs to pin, in text, sorted and stable, made to be versioned in the analysis repository — the `go.sum` of data.
+`colligo lock` writes `colligo.lock`: the manifest reduced to what an analysis needs to pin, in text, sorted and stable, made to be versioned in the analysis repository — the `go.sum` of data.
 
 One logical line per entry: relative name, `blake3_root`, size, format, and the confirmed identities (`release`, `seqcol_digest`, `coord_digest`, `reads`, `bases`). No timestamps, so that the diff between two commits shows only what actually changed.
 
@@ -985,8 +985,8 @@ Implemented today: `check`, `validate`, `get` (see "`get`" below), `identify` (F
 | `--debug`               | 3     | logs each metadata request to stderr; never a response body (implemented, see "Debug log")                                       |
 | `explain`               | 2     | the long explanation of a diagnosis of the `diagnoses/` catalogue, offline (see "Text output")                                   |
 | `get`                   | 3     | accession → download with overlapped verification → `samplesheet.csv` + `colligo.lock`; no database (implemented, see below)     |
-| `lock`                  | 4     | generates `colligo.lock` from loose files or from a study                                                                        |
-| `check --lock`          | 4     | checks the collection against a `colligo.lock`                                                                                   |
+| `lock`                  | 4     | pins loose files, or those of a study, in a `colligo.lock` (implemented, see "`lock`" below)                                     |
+| `check --lock`          | 4     | checks the files a `colligo.lock` pins and fails closed (implemented, see "`lock`" below)                                        |
 | `compat`                | 6     | compares coordinate systems between FASTA, `.fai`, BAM, VCF, GTF, BED                                                            |
 | `verify` (no database)  | —     | standalone with `--expected` or a checksums file; today `check --expected` and `check --cross-check` cover the use; `verify` without a study database exits 1 and says so |
 | `check --cross-extract` | —     | runs the Go and an external extractor on the same file and compares the facts; only with an external extractor present           |
@@ -1042,6 +1042,13 @@ The `--json` document of `get` (`render/json.GetSchemaVersion`, 1) is an object 
 
 `colligo lock [flags] <path>...` pins files in a `colligo.lock` (§13), and `colligo check --lock` checks them later. With `--config` or `--db` it pins the files of a study: that is the heavy door, and `main.go` sends it there.
 
+**Loose files.** Each file is read once and goes through what `check` does to it; the ones that pass enter the lock, with the release that an official checksum confirms (`identity`). An argument may be a file of a format colligo does not read (a BAM, a VCF, an SRA archive): it is pinned by its bytes, and the report says that its content was not checked. In a folder the files are the ones `check` takes. The lock itself is never one of them.
+
+- **Flags.** `--out` (default `colligo.lock`), `--root` (the folder the names are relative to, by default the one of the lock), `--recursive`, `--files-from`, `--jobs`, `--permissive`, `--json`, `--quiet`, `--verbose`, `--color` and `--debug`.
+- **Before the read.** Without a path, with a file outside the root, or with another file under the name of the lock, it is a usage error and nothing is read.
+- **Output.** The report of `check`, then one line with what became of the lock: `wrote colligo.lock: 4 files (0 added, 1 changed, 0 no longer there)`, or `already pins 4 files: nothing changed`. `--json` is the document of `check`, and the line goes to stderr. With a file that does not pass, the lock is not written; `--permissive` pins the others.
+- **Exit codes** are those of `check`.
+
 **The files of a study.** `colligo lock --config colligo.toml` takes what the last read of each file found and reads none again; `--db`, `--journal-mode` and `COLLIGO_DB_PATH` are as for `fetch`. The lock is, byte for byte, the one of the same files given as paths, but for `release=`, which here comes from the study (`reference_assets`, `confirmed` only), and `seqcol=`, which a study does not record until Slice 6. A file can be pinned while nothing tells it from the content of its last read: it is under custody, at its path, with the `stat` of its baseline and without an open `blocking` or `fatal` row of `discrepancies`. A read older than the window still counts, with a line that says how many are. With a file that cannot be pinned the lock is not written, and the file is named with its custody and the reason; `--permissive` pins the others. The run is a row of `tool_runs` with `step` `lock`. `--json` writes `{schema_version: 1, lock, files, stale, changes: {new, added, removed, changed}, left_out[]: {path, custody, reason}, exit_code}`; `changes` is `null` when the lock was not written.
 
 | Exit | When                                                                                                                       |
@@ -1051,6 +1058,13 @@ The `--json` document of `get` (`render/json.GetSchemaVersion`, 1) is an object 
 | 2    | fatal: a file is gone or no longer matches what was verified, even when `--permissive` pins the others; the database failed |
 | 3    | blocking: a file cannot be pinned, the study holds none, or the clock is behind the last event of the study (M13)           |
 | 4    | interrupted                                                                                                                |
+
+**`check --lock <file>`** reads each file the lock pins once, in the folder of the lock or in `--root`, and checks it as `check` does and against its line:
+
+- Other bytes are `lock_mismatch`, `fatal` (`RELIABILITY.md` M1): the file is not the pinned one. A file that is not there is `read_failed`, `fatal`.
+- The bytes are the pinned ones and the lock says of them what the content does not (`reads=21` where there are 20, another release than the one an official checksum confirms): `lock_field_mismatch`, `blocking`. Something the lock says and this colligo cannot tell from the content (`coord=`, a `release=` that its table does not have) is the same assertion with `skipped: true` and `skipped_by: "not_derived"`: it is listed under "Not checked", and the verdict says it has gaps.
+- `--permissive`, `--quick`, `--expected`, `--format`, `--samplesheet`, `--files-from`, `--source`, `--recursive` and paths do not go with it and are usage errors: a file that is not the pinned one always fails, and the lock says which files to read. `--json`, `--jobs`, `--cross-check` and `--certificate` work as in `check`.
+- A file of the folder that the lock does not list is not looked for, and the report says so.
 
 ### `identify`
 

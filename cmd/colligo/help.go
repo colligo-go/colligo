@@ -37,6 +37,7 @@ var helpTexts = map[string]helpText{
 			"colligo check --files-from files.txt     check the files listed one per line",
 			"find . -name '*.fastq.gz' | colligo check --files-from -",
 			"colligo check --samplesheet samples.csv  check an nf-core samplesheet against the files it lists",
+			"colligo check --lock colligo.lock        check that the files are the ones an analysis pinned",
 		},
 	},
 	"validate": {
@@ -61,6 +62,16 @@ var helpTexts = map[string]helpText{
 			"colligo get --dir reads ena:SRR1234567    one run into reads/",
 			"colligo get --permissive PRJEB12345       keep the samplesheet of the runs that are done",
 			"colligo check --samplesheet samplesheet.csv --source ena:PRJEB12345   check what get wrote, later",
+		},
+	},
+	"lock": {
+		does: "Reads each file once, checks it as colligo check does, and pins it in colligo.lock: its size and BLAKE3, and the format, the counts and\nthe confirmed release of its content. Kept in version control beside the analysis, the lock says exactly which file changed and when.\nWithout every file valid it writes nothing, unless --permissive. With --config or --db it takes the files of a study.",
+		examples: []string{
+			"colligo lock data/*.fastq.gz refs/*.gtf.gz   pin these files in colligo.lock",
+			"colligo lock --recursive data                every data file of a folder",
+			"colligo lock --root /scratch/run7 --out colligo.lock /scratch/run7/*.bam",
+			"colligo lock --config colligo.toml           the files of a study, without reading them again",
+			"colligo check --lock colligo.lock            later, or at the start of a pipeline",
 		},
 	},
 	"explain": {

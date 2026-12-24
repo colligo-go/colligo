@@ -195,6 +195,18 @@ var explanations = map[string]Explanation{
 		Do:      "Exchange the fastq_2 values of the two lines named in the report.",
 		Confirm: "Compare the first read names of the fastq_1 and fastq_2 files of each line with 'zcat file | head -1'. The names of a pair match.",
 	},
+	LockMismatch: {
+		Means:   "The analysis was pinned to certain files, byte by byte, and this file is not the one that was pinned.",
+		Why:     "Someone replaced it (a newer release of the annotation saved under the same name is the usual case), a program rewrote it, or the disk damaged it.",
+		Do:      "If nobody meant to change it, bring the pinned file back and check again. If the change is wanted, run colligo lock again, look at the difference between the two locks, and commit the new one with the analysis that uses it.",
+		Confirm: "'b3sum file' prints the same digest colligo shows. In the history of the analysis, 'git log -p colligo.lock' says when the pinned file was chosen and by whom.",
+	},
+	LockFieldMismatch: {
+		Means:   "The file is the pinned one, byte for byte, but the lock describes it wrongly: a release, a count or a format that its content does not have.",
+		Why:     "The lock was edited by hand, a merge of two branches took parts of one line from each side, or a version of colligo that reads this format in another way wrote it.",
+		Do:      "The data needs nothing. Write the lock again with colligo lock and commit it, so that what it says about the file is true.",
+		Confirm: "Run 'colligo check' or 'colligo identify' on the file and compare what they say with its line in colligo.lock.",
+	},
 	SourceStatus: {
 		Means:   "The archive says the run is not public: it is suppressed, withdrawn or restricted. The files on your disk are unchanged, but the archive no longer stands behind them.",
 		Why:     "Archives suppress runs when the data is found to be wrong or is withdrawn by whoever submitted it. Nothing on your disk changes when that happens, so only a comparison with the source shows it.",

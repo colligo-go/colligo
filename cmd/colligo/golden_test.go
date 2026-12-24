@@ -61,6 +61,30 @@ func sourceFlagCase(accession, flagValue string, mutate func(spec runSpec, files
 	}
 }
 
+func lockCase(change func(t *testing.T, dir string), edited string) func(t *testing.T, dir string) goldenRun {
+	return func(t *testing.T, dir string) goldenRun {
+		put(t, dir, "sample_R1.fastq", fastq("S", 20))
+		put(t, dir, "sample_R2.fastq", mate2("S", 20))
+		put(t, dir, "annotation.gtf", []byte(cliGencodeHeader+"chr1"+cliGencodeGene))
+		bam := put(t, dir, "aligned.bam", []byte(smallBAM))
+		lock := filepath.Join(dir, "colligo.lock")
+		if code, out, errb := pin(identity.Table{}, "--out", lock, dir, bam); code != 0 {
+			t.Fatalf("exit %d: %s%s", code, out, errb)
+		}
+		if edited != "" {
+			held := strings.Join(lines(t, lock), "\n") + "\n"
+			if !strings.Contains(held, edited) {
+				t.Fatalf("%q is not in the lock:\n%s", edited, held)
+			}
+			put(t, dir, "colligo.lock", []byte(strings.Replace(held, edited, " reads=21 bases=200 coord=0123\nsample_R2", 1)))
+		}
+		if change != nil {
+			change(t, dir)
+		}
+		return checkRun([]string{"--lock", lock}, nil)
+	}
+}
+
 func shortenSecondMate(accession string) func(runSpec, map[string][]byte) {
 	return func(_ runSpec, files map[string][]byte) {
 		name := accession + "_2.fastq.gz"
@@ -155,6 +179,14 @@ func goldenCases() []goldenCase {
 				"B,ERR12477684_1.fastq,DRR021374_2.fastq\n"))
 			return checkRun([]string{"--samplesheet", sheet, "--source", "ena:PRJDB0001"}, &fakeTransport{body: body})
 		}},
+		{"lock-verified", lockCase(nil, "")},
+		{"lock-other-file", lockCase(func(t *testing.T, dir string) {
+			put(t, dir, "annotation.gtf", []byte(cliGencodeHeader+"chr1"+strings.Replace(cliGencodeGene, "DDX11L2", "DDX11L1", 1)))
+			if err := os.Remove(filepath.Join(dir, "sample_R2.fastq")); err != nil {
+				t.Fatal(err)
+			}
+		}, "")},
+		{"lock-edited", lockCase(nil, " reads=20 bases=200\nsample_R2")},
 		{"identify-fasta", func(t *testing.T, dir string) goldenRun {
 			known := put(t, dir, "known.fa", []byte(cliFasta))
 			return identifyRun(cliReferences, []string{known})
@@ -279,6 +311,22 @@ func usageCases() []usageCase {
 			list := put(t, dir, "files.txt", []byte("a.fastq\n"))
 			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\nA,a.fastq,\n"))
 			return []string{"check", "--files-from", list, "--samplesheet", sheet}
+		}},
+		{"lock-with-a-merge-conflict", func(t *testing.T, dir string) []string {
+			lock := put(t, dir, "colligo.lock", []byte("colligo-lock 1\n<<<<<<< HEAD\n"))
+			return []string{"check", "--lock", lock}
+		}},
+		{"lock-of-a-newer-colligo", func(t *testing.T, dir string) []string {
+			lock := put(t, dir, "colligo.lock", []byte("colligo-lock 2\n"))
+			return []string{"check", "--lock", lock}
+		}},
+		{"lock-outside-the-root", func(t *testing.T, dir string) []string {
+			path := put(t, dir, "a.fastq", fastq("S", 5))
+			return []string{"lock", "--root", filepath.Join(dir, "elsewhere"), "--out", filepath.Join(dir, "colligo.lock"), path}
+		}},
+		{"lock-over-another-file", func(t *testing.T, dir string) []string {
+			path := put(t, dir, "a.fastq", fastq("S", 5))
+			return []string{"lock", "--out", path, path}
 		}},
 		{"identify-files-from-missing-list", func(t *testing.T, dir string) []string {
 			return []string{"identify", "--files-from", filepath.Join(dir, "refs.txt")}

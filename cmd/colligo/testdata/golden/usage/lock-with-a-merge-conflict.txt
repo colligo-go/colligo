@@ -1,0 +1,1 @@
+colligo check: colligo.lock line 2: a merge conflict is not resolved; run colligo lock on the files again
