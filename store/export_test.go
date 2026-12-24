@@ -16,9 +16,6 @@ func withDetector(detect func(string) (Filesystem, error)) Option {
 	}
 }
 
-func withDirSync(sync func(secret.Name) error) Option {
-	return func(o *options) error {
-		o.syncDir = sync
-		return nil
-	}
+func (s *Store) beforeEachOperation(rule func(fsaccess.Op) error) {
+	s.fs = fsaccess.NewFaulty(s.fs, rule)
 }

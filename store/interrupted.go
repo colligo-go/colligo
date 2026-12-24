@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
 // Interruption is the last fetch or verify of the study when it never wrote
@@ -41,7 +43,7 @@ func (s *Store) heldElsewhere() (bool, error) {
 	if s.lock != nil {
 		return false, nil
 	}
-	held, err := s.lockHeld()
+	held, err := fsaccess.Locked(s.mutex().Raw)
 	if errors.Is(err, errors.ErrUnsupported) {
 		return false, nil
 	}

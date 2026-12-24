@@ -2,23 +2,24 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
-func withLock(take func(secret.Name) (io.Closer, error)) Option {
-	return func(o *options) error {
-		o.takeLock = take
-		return nil
-	}
+type lockless struct {
+	fsaccess.FS
+	err error
 }
 
-func noLocks(secret.Name) (io.Closer, error) { return nil, errors.ErrUnsupported }
+func (l lockless) Lock(fsaccess.Path) (io.Closer, error) { return nil, l.err }
+
+func withoutLocks(err error) Option { return WithFS(lockless{fsaccess.OS{}, err}) }
 
 func TestASecondRunOfAStudyIsRefusedUntilTheFirstEnds(t *testing.T) {
 	name := freshName(t)
@@ -90,15 +91,38 @@ func TestARunThatTakesTheStudyKnowsTheLastOneWasKilled(t *testing.T) {
 	}
 }
 
+func TestAStudyOpenedThroughALinkIsTheSameStudy(t *testing.T) {
+	name, link := freshName(t), freshName(t)
+	_, first := runOn(t, name)
+	if err := os.Symlink(rawPath(name), rawPath(link)); err != nil {
+		t.Fatal(err)
+	}
+	other := reopen(t, link)
+	if in := other.Interrupted(); in == nil || !in.Running {
+		t.Errorf("the fetch running through the other name is reported as %+v", in)
+	}
+	var busy *BusyError
+	if _, err := other.BeginRun(context.Background(), RunMeta{Step: "fetch", ArgvShape: "fetch"}); !errors.As(err, &busy) {
+		t.Fatalf("two fetches of one database began: %v", err)
+	}
+	if err := first.End(0); err != nil {
+		t.Fatal(err)
+	}
+	_, next := runOn(t, link)
+	if err := next.write(context.Background(), durable, func(context.Context, *sql.Tx, int64) error { return nil }); err != nil {
+		t.Fatalf("a durable commit through the link: %v", err)
+	}
+}
+
 func TestAStudyOnAFilesystemWithoutLocksRunsWithAWarning(t *testing.T) {
-	s, _ := runOn(t, freshName(t), withLock(noLocks))
+	s, _ := runOn(t, freshName(t), withoutLocks(errors.ErrUnsupported))
 	if w := strings.Join(s.Warnings(), "\n"); !strings.Contains(w, "no locks") {
 		t.Fatalf("warnings %q", w)
 	}
 }
 
 func TestAStudyWhoseLockCannotBeTakenDoesNotRun(t *testing.T) {
-	s, err := openLocal(t, freshName(t), withLock(func(secret.Name) (io.Closer, error) { return nil, os.ErrPermission }))
+	s, err := openLocal(t, freshName(t), withoutLocks(os.ErrPermission))
 	if err != nil {
 		t.Fatal(err)
 	}

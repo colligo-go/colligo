@@ -11,6 +11,7 @@ import (
 
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/journaltest"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -57,14 +58,21 @@ func TestStoreJournalPassesTheJournalContract(t *testing.T) {
 		name := freshName(t)
 		s, run := runOn(t, name)
 		f := declaredFile(t, s, run)
+		survivor := copyStudy(t, s)
+		s.beforeEachOperation(func(op fsaccess.Op) error {
+			if op.Kind == fsaccess.OpSync {
+				survivor = copyStudy(t, s)
+			}
+			return nil
+		})
 		return journaltest.Subject{
 			Journal: run.Journal(f.ID(), f.Name),
 			Reopen: func(t *testing.T) downloader.Journal {
-				_, next := runOn(t, name, withLock(noLocks))
+				_, next := runOn(t, name, withoutLocks(errors.ErrUnsupported))
 				return next.Journal(f.ID(), f.Name)
 			},
 			PowerLoss: func(t *testing.T) downloader.Journal {
-				_, next := runOn(t, copyMainFile(t, s))
+				_, next := runOn(t, survivor)
 				return next.Journal(f.ID(), f.Name)
 			},
 		}

@@ -118,7 +118,7 @@ func (r *Run) commitEnd(ctx context.Context, code int) error {
 	if err := tx.Commit(); err != nil {
 		return &WriteError{Err: err}
 	}
-	if err := r.s.makeDurable(ctx, r.w.conn); err != nil {
+	if err := r.s.makeDurable(); err != nil {
 		return &WriteError{Err: err}
 	}
 	return nil

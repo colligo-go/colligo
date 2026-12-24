@@ -22,15 +22,14 @@ const timeLayout = "2006-01-02T15:04:05.000Z"
 type Store struct {
 	db          *sql.DB
 	name        secret.Name
+	file        secret.Name
 	root        string
 	mode        JournalMode
 	overridden  bool
 	filesystem  Filesystem
 	warnings    []string
 	now         func() time.Time
-	syncDir     func() error
-	takeLock    func() (io.Closer, error)
-	lockHeld    func() (bool, error)
+	fs          fsaccess.FS
 	lock        io.Closer
 	interrupted *Interruption
 	active      *writer
@@ -40,8 +39,7 @@ type options struct {
 	mode       JournalMode
 	now        func() time.Time
 	detect     func(dir string) (Filesystem, error)
-	syncDir    func(secret.Name) error
-	takeLock   func(secret.Name) (io.Closer, error)
+	fs         fsaccess.FS
 	study      string
 	classified string
 }
@@ -74,6 +72,18 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithFS replaces the disk on which the store takes the lock of the study and
+// syncs what a durable commit wrote. The database is still a file of SQLite.
+func WithFS(fsys fsaccess.FS) Option {
+	return func(o *options) error {
+		if fsys == nil {
+			return errors.New("store: filesystem is required")
+		}
+		o.fs = fsys
+		return nil
+	}
+}
+
 // WithStudy names the study and its classification. A new database records
 // them in study_meta; an existing one must hold the same classification,
 // which never changes (CONFIDENTIALITY.md §2). Only "public" is accepted
@@ -94,12 +104,7 @@ func WithStudy(id, classification string) Option {
 // every new connection, checks the contract tables before writing anything,
 // creates tool_runs when it is missing and applies the embedded migrations.
 func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error) {
-	o := options{
-		now:      time.Now,
-		detect:   detectFilesystem,
-		syncDir:  func(n secret.Name) error { return fsaccess.OS{}.SyncDir(n.Raw) },
-		takeLock: func(n secret.Name) (io.Closer, error) { return fsaccess.OS{}.Lock(n.Raw) },
-	}
+	o := options{now: time.Now, detect: detectFilesystem, fs: fsaccess.OS{}}
 	for _, opt := range opts {
 		if err := opt(&o); err != nil {
 			return nil, err
@@ -109,12 +114,13 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 	if err != nil {
 		return nil, &OpenError{Name: name, Reason: "cannot resolve the path", Err: err}
 	}
-	s := &Store{name: secret.NewName(abs), root: filepath.Dir(abs), now: o.now}
-	s.syncDir = func() error { return o.syncDir(s.name) }
-	mutex := s.name.WithSuffix("-mutex")
-	s.takeLock = func() (io.Closer, error) { return o.takeLock(mutex) }
-	s.lockHeld = func() (bool, error) { return fsaccess.Locked(mutex.Raw) }
-	if err := s.resolveJournalMode(o); err != nil {
+	s := &Store{name: secret.NewName(abs), root: filepath.Dir(abs), now: o.now, fs: o.fs}
+	real, err := fsaccess.RealPath(s.name.Raw)
+	if err != nil {
+		return nil, &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
+	}
+	s.file = secret.NewName(real)
+	if err := s.resolveJournalMode(o, filepath.Dir(real)); err != nil {
 		return nil, err
 	}
 	s.db = sql.OpenDB(newConnector(dsnFor(abs, s.mode)))
@@ -125,11 +131,7 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 	return s, nil
 }
 
-func (s *Store) resolveJournalMode(o options) error {
-	dir, err := fsaccess.RealDir(s.name.Raw)
-	if err != nil {
-		return &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
-	}
+func (s *Store) resolveJournalMode(o options, dir string) error {
 	fs, err := o.detect(dir)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot read the filesystem of its directory", Err: err}
@@ -197,7 +199,7 @@ func (s *Store) hold(ctx context.Context) error {
 	if s.lock != nil {
 		return nil
 	}
-	lock, err := s.takeLock()
+	lock, err := s.fs.Lock(s.mutex().Raw)
 	switch {
 	case errors.Is(err, fsaccess.ErrLocked):
 		return &BusyError{Name: s.name}
@@ -210,6 +212,8 @@ func (s *Store) hold(ctx context.Context) error {
 	s.lock = lock
 	return s.findInterruption(ctx)
 }
+
+func (s *Store) mutex() secret.Name { return s.file.WithSuffix("-mutex") }
 
 func (s *Store) release() error {
 	if s.lock == nil {

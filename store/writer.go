@@ -151,7 +151,7 @@ func (w *writer) apply(batch []event) (err error) {
 	wantsDurable := batch[len(batch)-1].urgency == durable
 	w.commits(len(batch), wantsDurable)
 	if wantsDurable {
-		return w.s.makeDurable(ctx, w.conn)
+		return w.s.makeDurable()
 	}
 	return nil
 }
@@ -172,19 +172,22 @@ func (w *writer) close() error {
 	return w.failure()
 }
 
-func (s *Store) makeDurable(ctx context.Context, conn *sql.Conn) error {
-	if s.mode == JournalDelete {
-		if err := s.syncDir(); err != nil {
-			return fmt.Errorf("cannot sync the directory of the database: %w", err)
+func (s *Store) makeDurable() error {
+	if s.mode == JournalWAL {
+		if err := s.syncLog(); err != nil {
+			return fmt.Errorf("cannot sync the write-ahead log of the database: %w", err)
 		}
-		return nil
 	}
-	var busy, log, moved int
-	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(FULL)").Scan(&busy, &log, &moved); err != nil {
-		return fmt.Errorf("checkpoint: %w", err)
-	}
-	if busy != 0 || log != moved {
-		return fmt.Errorf("checkpoint did not complete (blocked %d, %d of %d frames moved): the commit is not known to be durable", busy, moved, log)
+	if err := s.fs.SyncDir(s.file.Raw); err != nil {
+		return fmt.Errorf("cannot sync the directory of the database: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) syncLog() error {
+	log, err := s.fs.Open(s.file.WithSuffix("-wal").Raw)
+	if err != nil {
+		return err
+	}
+	return errors.Join(log.Sync(), log.Close())
 }

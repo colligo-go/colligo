@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -245,21 +245,20 @@ func TestEndDrainsEveryAcceptedEventBeforeWritingTheEnd(t *testing.T) {
 	}
 }
 
-func copyMainFile(t *testing.T, s *Store) secret.Name {
+func copyStudy(t *testing.T, s *Store) secret.Name {
 	t.Helper()
-	src, err := os.Open(rawPath(s.name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer src.Close()
 	path := filepath.Join(t.TempDir(), "after-power-loss.db")
-	dst, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, src); err != nil {
-		t.Fatal(err)
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(rawPath(s.name) + suffix)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+suffix, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return secret.NewName(path)
 }
@@ -271,48 +270,65 @@ func notesIn(t *testing.T, name secret.Name) int {
 	return notes(t, db)
 }
 
-func TestADurableCommitIsInTheDatabaseFileAndALazyOneMayNotBe(t *testing.T) {
-	s, run := startRun(t)
-	if err := run.write(context.Background(), durable, note(1)); err != nil {
-		t.Fatal(err)
-	}
-	if n := notesIn(t, copyMainFile(t, s)); n != 1 {
-		t.Fatalf("the database file alone holds %d notes after a durable commit, want 1", n)
-	}
-	if err := run.write(context.Background(), lazy, note(2)); err != nil {
-		t.Fatal(err)
-	}
-	if n := notesIn(t, copyMainFile(t, s)); n != 1 {
-		t.Fatalf("the database file alone holds %d notes after a lazy commit: the copy no longer stands for a power loss", n)
-	}
-}
-
-func TestADurableCommitSyncsTheDirectoryInDeleteMode(t *testing.T) {
-	var syncs atomic.Int64
-	_, run := startRun(t, WithJournalMode(JournalDelete), withDirSync(func(secret.Name) error { syncs.Add(1); return nil }))
-	if err := run.write(context.Background(), lazy, note(1)); err != nil {
-		t.Fatal(err)
-	}
-	if syncs.Load() != 0 {
-		t.Fatalf("a lazy commit synced the directory")
-	}
-	if err := run.write(context.Background(), durable, note(2)); err != nil {
-		t.Fatal(err)
-	}
-	if syncs.Load() != 1 {
-		t.Fatalf("%d directory syncs after a durable commit, want 1", syncs.Load())
-	}
-	broken := errors.New("EIO")
-	run.s.syncDir = func() error { return broken }
-	if err := run.write(context.Background(), durable, note(3)); !errors.Is(err, broken) {
-		t.Fatalf("a failed directory sync gave %v", err)
+func TestADurableCommitSurvivesAPowerLossAndALazyOneMayNot(t *testing.T) {
+	for mode, kind := range map[JournalMode]fsaccess.OpKind{JournalWAL: fsaccess.OpSync, JournalDelete: fsaccess.OpSyncDir} {
+		t.Run(string(mode), func(t *testing.T) {
+			s, run := startRun(t, WithJournalMode(mode))
+			var synced []fsaccess.Op
+			var survivor secret.Name
+			s.beforeEachOperation(func(op fsaccess.Op) error {
+				synced = append(synced, op)
+				if op.Kind == kind {
+					survivor = copyStudy(t, s)
+				}
+				return nil
+			})
+			for n := 1; n <= 3; n += 2 {
+				synced = nil
+				if err := run.write(context.Background(), durable, note(n)); err != nil {
+					t.Fatal(err)
+				}
+				if len(synced) == 0 || synced[len(synced)-1].Kind != fsaccess.OpSyncDir || (mode == JournalWAL && (synced[0].Kind != fsaccess.OpSync || synced[0].Base != filepath.Base(rawPath(s.name))+"-wal")) {
+					t.Fatalf("a durable commit made %+v durable", synced)
+				}
+				if got := notesIn(t, survivor); got != n {
+					t.Fatalf("%d notes survive a power loss after a durable commit, want %d", got, n)
+				}
+				synced = nil
+				if err := run.write(context.Background(), lazy, note(n+1)); err != nil {
+					t.Fatal(err)
+				}
+				if len(synced) != 0 {
+					t.Fatalf("a lazy commit made %+v durable", synced)
+				}
+			}
+		})
 	}
 }
 
-func TestADurableCommitFailsWhenTheCheckpointIsBlocked(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits for the busy timeout")
+func TestACommitThatCannotBeMadeDurableStopsTheRun(t *testing.T) {
+	for kind, mode := range map[fsaccess.OpKind]JournalMode{fsaccess.OpSync: JournalWAL, fsaccess.OpSyncDir: JournalDelete} {
+		t.Run(string(mode), func(t *testing.T) {
+			s, run := startRun(t, WithJournalMode(mode))
+			broken := errors.New("EIO")
+			s.beforeEachOperation(func(op fsaccess.Op) error {
+				if op.Kind == kind {
+					return broken
+				}
+				return nil
+			})
+			var write *WriteError
+			if err := run.write(context.Background(), durable, note(1)); !errors.Is(err, broken) || !errors.As(err, &write) {
+				t.Fatalf("a failed %s gave %v", kind, err)
+			}
+			if err := run.write(context.Background(), lazy, note(2)); !errors.Is(err, broken) {
+				t.Fatalf("the run went on writing: %v", err)
+			}
+		})
 	}
+}
+
+func TestADurableCommitDoesNotWaitForAReader(t *testing.T) {
 	s, run := startRun(t)
 	if err := run.write(context.Background(), lazy, note(1)); err != nil {
 		t.Fatal(err)
@@ -331,9 +347,14 @@ func TestADurableCommitFailsWhenTheCheckpointIsBlocked(t *testing.T) {
 	if err := tx.QueryRow(`SELECT count(*) FROM writer_notes`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	err = run.write(context.Background(), durable, note(2))
-	var write *WriteError
-	if !errors.As(err, &write) {
-		t.Fatalf("a checkpoint blocked by a reader gave %v, want a failed durable commit", err)
+	began := time.Now()
+	if err := run.write(context.Background(), durable, note(2)); err != nil {
+		t.Fatalf("a reader with an older snapshot stopped the run: %v", err)
+	}
+	if took := time.Since(began); took >= busyTimeoutMS*time.Millisecond {
+		t.Errorf("the commit waited %s for the reader", took)
+	}
+	if got := notesIn(t, copyStudy(t, s)); got != 2 {
+		t.Errorf("%d notes in the files of the study, want 2", got)
 	}
 }
