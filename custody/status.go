@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
@@ -83,6 +84,7 @@ type ExperimentSummary struct {
 	Complete          bool
 	Samples           []SampleSummary
 	Empty             []string
+	Rejected          []string
 }
 
 // Report is the state of the study at At, under a window of Window. Files
@@ -203,7 +205,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		}
 		report.Files = append(report.Files, c)
 	}
-	report.Experiments = summarize(experiments, report.Files, holding)
+	report.Experiments = summarize(experiments, report.Files, holding, rejectedRecords(report.Open))
 	report.Duplicates = Duplicates(files)
 	return report, nil
 }
@@ -234,8 +236,26 @@ func Duplicates(files []store.FileRecord) []Duplicate {
 func findings(open []store.OpenDiscrepancy) map[store.FileID][]store.OpenDiscrepancy {
 	out := map[store.FileID][]store.OpenDiscrepancy{}
 	for _, d := range open {
-		if (d.Step == "verify" || d.Step == "adopt") && d.File != "" && d.Severity != model.Advisory {
+		if d.File != "" && d.Severity != model.Advisory && failedCheck(d) {
 			out[d.File] = append(out[d.File], d)
+		}
+	}
+	return out
+}
+
+func failedCheck(d store.OpenDiscrepancy) bool {
+	if d.Step != "fetch" {
+		return true
+	}
+	_, check := diagnoses.Lookup(d.Field)
+	return check
+}
+
+func rejectedRecords(open []store.OpenDiscrepancy) map[string][]string {
+	out := map[string][]string{}
+	for _, d := range open {
+		if d.Field == diagnoses.SourceRowRejected && !slices.Contains(out[d.Experiment], d.Declared) {
+			out[d.Experiment] = append(out[d.Experiment], d.Declared)
 		}
 	}
 	return out
@@ -319,10 +339,10 @@ func Days(d time.Duration) string {
 
 func sampleKey(experiment, sample string) string { return experiment + "\x00" + sample }
 
-func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool) []ExperimentSummary {
+func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, rejected map[string][]string) []ExperimentSummary {
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
-		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount}
+		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID]}
 		samples := map[string]int{}
 		for _, f := range files {
 			if f.Experiment != e.ID {
@@ -357,7 +377,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0
+		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0
 		out = append(out, s)
 	}
 	return out

@@ -148,3 +148,21 @@ func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty
 		return nil
 	})
 }
+
+// SaveRejectedRecords keeps one open blocking discrepancy for each record of
+// the source that could not be used, in place of the ones an earlier fetch
+// left: what such a record declares is not in the study (RELIABILITY.md M6).
+func (r *Run) SaveRejectedRecords(ctx context.Context, experiment string, rejected []model.ValidationIssue) error {
+	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND field = 'source_row_rejected' AND experiment_id = ?`, experiment); err != nil {
+			return err
+		}
+		for _, issue := range rejected {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
+				VALUES (?, ?, NULL, 'source_row_rejected', ?, ?, 'blocking', ?)`, run, experiment, issue.Subject, issue.Message, r.s.timestamp()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

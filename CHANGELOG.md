@@ -31,6 +31,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `fetch` says why a study with every file done is incomplete, and `status` no longer calls it complete and verified. The reason can be a run whose bases are not the ones the source declares (M15) or that the source suppressed (M16), a pair whose mates do not match (M5), or a record of the source that could not be used (M6). It was exit 3 without a word. The study keeps each one until a `fetch` passes: `status` shows the files as `invalid`, `lock` does not pin them, and an experiment with such a record is not complete. A study fetched before learns it on its next `fetch`, which downloads no file that is done. The JSON of `fetch` has `failed` and `records_rejected`, and the one of `status` `records_rejected`.
+- `fetch --permissive` of an incomplete study exits 0 and no longer ends with "every file is done and verified".
 - `status` no longer calls a file `verified` when its last read is dated after the clock of the machine. It is `stale` until it is read again, and a scrub reads it first.
 - `check .` passes an ordinary folder. A README, a VCF, a table of counts or a compressed file of another format is skipped and counted, and no longer taken for a broken FASTQ or GTF. A pipe, a socket or a device in the folder is skipped without being opened, where the command waited for ever.
 - A SAM file is `input_alignment`, as BAM and CRAM are, and no longer a broken FASTQ.

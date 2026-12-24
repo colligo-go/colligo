@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -86,7 +87,8 @@ exit codes:
   1  usage or configuration error, or another colligo process is working on
      the study: nothing was attempted
   2  fatal: a file, the disk or the database failed
-  3  blocking: a file is not done, or a release is not confirmed
+  3  blocking: a file is not done, a check failed, a record of the source
+     could not be used, or a release is not confirmed
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -526,6 +528,7 @@ type fileDoc struct {
 	Name        secret.Name  `json:"name"`
 	Status      model.Status `json:"status"`
 	Error       string       `json:"error,omitempty"`
+	Failed      []failedDoc  `json:"failed,omitempty"`
 	unconfirmed bool
 }
 
@@ -538,15 +541,27 @@ type assetDoc struct {
 }
 
 type experimentDoc struct {
-	Source     string     `json:"source"`
-	Accession  string     `json:"accession"`
-	Experiment string     `json:"experiment,omitempty"`
-	Complete   bool       `json:"complete"`
-	Error      string     `json:"error,omitempty"`
-	Files      []fileDoc  `json:"files"`
-	Empty      []string   `json:"runs_without_files,omitempty"`
-	Assets     []assetDoc `json:"assets,omitempty"`
-	SourceSet  *setDoc    `json:"source_set_changed,omitempty"`
+	Source     string         `json:"source"`
+	Accession  string         `json:"accession"`
+	Experiment string         `json:"experiment,omitempty"`
+	Complete   bool           `json:"complete"`
+	Error      string         `json:"error,omitempty"`
+	Files      []fileDoc      `json:"files"`
+	Failed     []failedRunDoc `json:"failed,omitempty"`
+	Empty      []string       `json:"runs_without_files,omitempty"`
+	Rejected   []rejectedDoc  `json:"records_rejected,omitempty"`
+	Assets     []assetDoc     `json:"assets,omitempty"`
+	SourceSet  *setDoc        `json:"source_set_changed,omitempty"`
+}
+
+type failedRunDoc struct {
+	Run string `json:"run"`
+	failedDoc
+}
+
+type rejectedDoc struct {
+	Subject string `json:"subject"`
+	Reason  string `json:"reason"`
 }
 
 type setDoc struct {
@@ -568,8 +583,18 @@ func document(results []outcome, code int) fetchDoc {
 		if o.err != nil {
 			e.Error = o.err.Error()
 		}
+		failed := map[string][]model.Assertion{}
+		for _, f := range o.result.Failures() {
+			if f.Run != "" {
+				e.Failed = append(e.Failed, failedRunDoc{Run: f.Run, failedDoc: failedDocOf(f.Check)})
+				continue
+			}
+			for _, name := range f.Files {
+				failed[name.String()] = append(failed[name.String()], f.Check)
+			}
+		}
 		for _, f := range o.result.Files {
-			d := fileDoc{Name: f.Name, Status: f.Status}
+			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[f.Name.String()])}
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -578,6 +603,9 @@ func document(results []outcome, code int) fetchDoc {
 			e.Files = append(e.Files, d)
 		}
 		e.Empty = o.result.Empty
+		for _, r := range o.result.Rejected {
+			e.Rejected = append(e.Rejected, rejectedDoc{Subject: r.Subject, Reason: r.Message})
+		}
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
 		}
@@ -597,7 +625,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
-	empty, unconfirmed, moves := false, false, false
+	empty, unconfirmed, failed, moves := false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
@@ -605,13 +633,19 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			continue
 		}
 		done, held, inferred := 0, 0, 0
-		var problems []string
+		var failures, problems []string
+		for _, f := range e.Failed {
+			failures = append(failures, fmt.Sprintf("  ✗ %s  %s", f.Run, f.line()))
+		}
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
 				held++
 			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
+				for _, c := range f.Failed {
+					failures = append(failures, fmt.Sprintf("  ✗ %s  %s", f.Name, c.line()))
+				}
 				continue
 			}
 			problem := string(f.Status)
@@ -623,10 +657,13 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			if f.Error != "" {
 				problem += ": " + strings.TrimPrefix(f.Error, f.Name.String()+": ")
 			}
+			for _, c := range f.Failed {
+				problem += ": " + c.line()
+			}
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
 		switch {
-		case len(e.Files) == 0:
+		case len(e.Files) == 0 && len(e.Rejected) == 0:
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
@@ -636,6 +673,8 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			empty = true
 		case inferred > 0:
 			unconfirmed = true
+		case len(failures) > 0:
+			failed = true
 		case !e.Complete:
 			moves = true
 		}
@@ -643,6 +682,10 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		for _, run := range e.Empty {
 			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
 		}
+		for _, r := range e.Rejected {
+			lines = append(lines, fmt.Sprintf("  ✗ %s  the source returned a record that could not be used: %s; colligo status lists it", r.Subject, r.Reason))
+		}
+		lines = append(lines, failures...)
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
@@ -653,7 +696,10 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 		}
 	}
-	lines = append(lines, verdict(code, stuck(empty, unconfirmed, moves)))
+	if code == verifier.ExitOK && slices.ContainsFunc(doc.Experiments, func(e experimentDoc) bool { return !e.Complete }) {
+		code = verifier.ExitIncomplete
+	}
+	lines = append(lines, verdict(code, stuck(empty, unconfirmed, failed, moves)))
 	return text.Write(w, theme.NoColor(), lines)
 }
 
@@ -664,7 +710,7 @@ func nothingListed(source string) string {
 	return "file"
 }
 
-func stuck(empty, unconfirmed, moves bool) string {
+func stuck(empty, unconfirmed, failed, moves bool) string {
 	switch {
 	case moves:
 		return ""
@@ -672,6 +718,8 @@ func stuck(empty, unconfirmed, moves bool) string {
 		return "the source lists nothing to download for a run above"
 	case unconfirmed:
 		return "every file is downloaded and intact, but nothing in a file above confirms its release"
+	case failed:
+		return "every file is downloaded and intact, but a check above failed"
 	}
 	return ""
 }
@@ -684,7 +732,7 @@ func verdict(code int, stuck string) string {
 	case verifier.ExitOK:
 		return "every file is done and verified"
 	case verifier.ExitIncomplete:
-		return "the study is incomplete: see the files above; run colligo fetch again to resume what can move"
+		return "the study is incomplete: see above; run colligo fetch again to resume what can move"
 	case verifier.ExitInterrupted:
 		return "interrupted: every file keeps the bytes already verified, and colligo fetch resumes from them"
 	case verifier.ExitUsage:

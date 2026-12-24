@@ -144,6 +144,42 @@ func TestACheckTheLastVerifyFailedMakesTheFileInvalid(t *testing.T) {
 	}
 }
 
+func TestOnlyACheckAFetchFailedMakesTheFileInvalid(t *testing.T) {
+	const found = `INSERT INTO discrepancies (run_id, file_id, field, severity, created_at)
+		SELECT (SELECT max(id) FROM tool_runs WHERE step = 'fetch'), id, ?, ?, '2026-12-24T00:00:00.000Z' FROM files WHERE path = ?`
+	for _, c := range []struct {
+		field, severity string
+		want            Custody
+	}{
+		{"pair_count", "blocking", CustodyInvalid},
+		{"count_mismatch", "blocking", CustodyInvalid},
+		{"read_count_unexplained", "advisory", CustodyVerified},
+		{"release_unconfirmed", "blocking", CustodyVerified},
+		{"swapped_md5", "blocking", CustodyVerified},
+	} {
+		s := fetched(t)
+		s.exec(found, c.field, c.severity, mateOne)
+		if f := custodyByPath(s.status(StatusOptions{}))[mateOne]; f.Custody != c.want {
+			t.Errorf("%s %s: custody %s (%s), want %s", c.field, c.severity, f.Custody, f.Reason, c.want)
+		}
+	}
+}
+
+func TestAnExperimentWithARecordThatCouldNotBeUsedIsIncomplete(t *testing.T) {
+	s := fetched(t)
+	for _, defect := range []string{"read_count is not a number", "base_count is not a number"} {
+		s.exec(`INSERT INTO discrepancies (run_id, experiment_id, field, declared, observed, severity, created_at)
+			SELECT max(id), 'PRJEB0001', 'source_row_rejected', 'SRR0000009', ?, 'blocking', '2026-12-24T00:00:00.000Z' FROM tool_runs`, defect)
+	}
+	if e := s.status(StatusOptions{}).Experiments[0]; e.Complete || len(e.Rejected) != 1 || e.Rejected[0] != "SRR0000009" || e.Downloaded != 3 {
+		t.Fatalf("experiment %+v: one record with two defects", e)
+	}
+	s.exec(`UPDATE discrepancies SET resolved = 1`)
+	if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Rejected) != 0 {
+		t.Fatalf("experiment %+v once the record can be used", e)
+	}
+}
+
 func TestASupersededFileCountsNowhere(t *testing.T) {
 	s := fetched(t)
 	s.exec(`UPDATE files SET status = 'superseded' WHERE path = ?`, big)

@@ -305,6 +305,8 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `cmd/colligo/internal/heavy/status_test.go` runs the command: without a database it exits 1, names the path and creates nothing; after a fetch the JSON and the text show the funnel `2 → 2 → 2`, `✓ COMPLETE AND VERIFIED`, and each run is a row of `tool_runs` with `step` `status`; after `verify --deep` found a byte, the file is listed `invalid`, the `fatal` discrepancy is named with its file and group, and the exit is 2; a `fetch` left without `ended_at` is reported with `to resume: colligo fetch --config … ena:PRJEB0001`; an argument, an unknown flag and a window of `0d` exit 1. A source that drops a run makes `fetch` exit 3 naming the file no longer declared, and `status` then shows the experiment incomplete with 3 files held and 2 declared, and the `blocking` `source_set_removed`, with exit 0.
 
+`cmd/colligo/internal/heavy/checks_test.go` spoils the study at the source in five ways that leave its files downloaded: the bases of a run, its status, the mates of a pair, a file broken before it was published, and a record that cannot be used. `fetch` names each one in the text and in the JSON, also with `--quiet` and `--permissive`, `status` keeps it after any `verify`, `lock` refuses the files, and the first `fetch` that passes closes it.
+
 `custody/adopted_test.go` gives the custody of an adopted file in each state (with and without its checksum, read long ago, not read yet, gone, touched, damaged), and the completeness of an experiment that has adopted files alone, beside the downloaded ones, and in the place of one that failed.
 
 ## 6.10 `colligo adopt`
