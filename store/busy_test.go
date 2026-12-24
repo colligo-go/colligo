@@ -114,6 +114,31 @@ func TestAStudyOpenedThroughALinkIsTheSameStudy(t *testing.T) {
 	}
 }
 
+func TestARunThatCannotBeginReleasesTheStudy(t *testing.T) {
+	name := freshName(t)
+	s, err := openLocal(t, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	refused := func(ctx context.Context, why string) {
+		t.Helper()
+		if _, err := s.BeginRun(ctx, RunMeta{Step: "fetch", ArgvShape: "fetch"}); err == nil {
+			t.Fatalf("a run began (%s)", why)
+		}
+		if _, err := os.Stat(rawPath(name) + "-mutex"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the study stayed locked by a run that never began (%s): %v", why, err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	refused(cancelled, "cancelled")
+	if _, err := s.db.Exec(`CREATE TRIGGER no_room BEFORE INSERT ON tool_runs BEGIN SELECT RAISE(ABORT, 'no room'); END`); err != nil {
+		t.Fatal(err)
+	}
+	refused(context.Background(), "its row cannot be written")
+}
+
 func TestAStudyOnAFilesystemWithoutLocksRunsWithAWarning(t *testing.T) {
 	s, _ := runOn(t, freshName(t), withoutLocks(errors.ErrUnsupported))
 	if w := strings.Join(s.Warnings(), "\n"); !strings.Contains(w, "no locks") {

@@ -72,7 +72,7 @@ const stepStatus = "status"
 func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 	if meta.Step != stepStatus {
 		if err := s.hold(ctx); err != nil {
-			return nil, err
+			return nil, errors.Join(err, s.release())
 		}
 	}
 	id, err := s.insertRun(ctx, meta)
