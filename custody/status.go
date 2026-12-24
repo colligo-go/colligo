@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"github.com/colligo-go/colligo/model"
@@ -20,20 +21,22 @@ type Custody string
 
 const (
 	CustodyVerified   Custody = "verified"
+	CustodyAdopted    Custody = "adopted"
 	CustodyStale      Custody = "stale"
 	CustodyUnverified Custody = "unverified"
 	CustodyInvalid    Custody = "invalid"
 )
 
-var Custodies = []Custody{CustodyVerified, CustodyStale, CustodyUnverified, CustodyInvalid}
+var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
 
-// FileCustody is the custody of one file of the study. Gone says a done
-// file is no longer under its path.
+// FileCustody is the custody of one file of the study. Gone says a file
+// under custody is no longer at its path.
 type FileCustody struct {
 	ID             store.FileID
 	Source         string
 	Experiment     string
 	Sample         string
+	Origin         string
 	Path           secret.Name
 	Status         model.Status
 	Custody        Custody
@@ -54,8 +57,15 @@ type SupersededFile struct {
 	By         secret.Name
 }
 
-// SampleSummary is the funnel of one sample: the files declared, those
-// done and those whose custody is verified. A superseded file is in none.
+// Duplicate is one content held under two or more accessions
+// (RELIABILITY.md M19): counted as replicates, they inflate the evidence.
+type Duplicate struct {
+	Root  string
+	Files []store.FileRecord
+}
+
+// SampleSummary is the funnel of one sample: the files declared, those done
+// or adopted and those whose custody is verified. A superseded file is in none.
 type SampleSummary struct {
 	Accession  string
 	Declared   int
@@ -64,13 +74,14 @@ type SampleSummary struct {
 }
 
 // ExperimentSummary is the funnel of one experiment, a line for each sample
-// recorded. ExpectedFileCount is -1 when no fetch recorded it. Complete
-// follows RELIABILITY.md M6.
+// recorded. ExpectedFileCount is -1 when no fetch recorded it, and Adopted
+// counts the files no source declared. Complete follows RELIABILITY.md M6.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
 	Type              string
 	ExpectedFileCount int
+	Adopted           int
 	Declared          int
 	Downloaded        int
 	Verified          int
@@ -88,6 +99,7 @@ type Report struct {
 	Experiments []ExperimentSummary
 	Files       []FileCustody
 	Superseded  []SupersededFile
+	Duplicates  []Duplicate
 	Open        []store.OpenDiscrepancy
 	Interrupted *store.Interruption
 }
@@ -112,7 +124,7 @@ func (r Report) OpenBySeverity() map[model.Severity]int {
 }
 
 // Fatal reports whether something in the study is fatal: an open fatal
-// discrepancy, or a done file gone from its path.
+// discrepancy, or a file under custody gone from its path.
 func (r Report) Fatal() bool {
 	if r.OpenBySeverity()[model.Fatal] > 0 {
 		return true
@@ -151,8 +163,8 @@ type StatusOptions struct {
 }
 
 // Status derives the custody of every file and the funnel of every
-// experiment from the store and the stat of each done file. It reads no
-// content and writes nothing.
+// experiment from the store and the stat of each file under custody. It reads
+// no content and writes nothing.
 func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, error) {
 	now := time.Now
 	if opts.Now != nil {
@@ -173,7 +185,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	}
 	findings := map[store.FileID]store.OpenDiscrepancy{}
 	for _, d := range report.Open {
-		if d.Step != "verify" || d.File == "" || d.Severity == model.Advisory {
+		if (d.Step != "verify" && d.Step != "adopt") || d.File == "" || d.Severity == model.Advisory {
 			continue
 		}
 		if _, ok := findings[d.File]; !ok {
@@ -196,30 +208,63 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
-		c := FileCustody{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, Status: f.Status, LastVerifiedAt: f.LastVerifiedAt}
+		c := FileCustody{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Origin: f.Origin, Path: f.Path, Status: f.Status, LastVerifiedAt: f.LastVerifiedAt}
 		finding, found := findings[f.ID]
 		c.Custody, c.Reason, c.Gone = classify(f, finding, found, report.At, opts.Window)
 		report.Files = append(report.Files, c)
 	}
 	report.Experiments = summarize(experiments, report.Files, holding)
+	report.Duplicates = Duplicates(files)
 	return report, nil
 }
 
+// Duplicates returns each content that files done or adopted under two or more
+// accessions share. A reference is left out: two releases may well publish the
+// same file.
+func Duplicates(files []store.FileRecord) []Duplicate {
+	index := map[string]int{}
+	var all []Duplicate
+	for _, f := range files {
+		if f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
+			continue
+		}
+		i, seen := index[f.Root]
+		if !seen {
+			i = len(all)
+			index[f.Root] = i
+			all = append(all, Duplicate{Root: f.Root})
+		}
+		all[i].Files = append(all[i].Files, f)
+	}
+	return slices.DeleteFunc(all, func(d Duplicate) bool {
+		return !slices.ContainsFunc(d.Files, func(f store.FileRecord) bool { return f.Sample != d.Files[0].Sample })
+	})
+}
+
 func classify(f store.FileRecord, finding store.OpenDiscrepancy, found bool, at time.Time, window time.Duration) (Custody, string, bool) {
+	adopted := f.Origin == store.OriginAdopted
+	verified, back := "downloaded", "removing it lets fetch download it again"
+	if adopted {
+		verified, back = "adopted", "colligo adopt takes it again once the content it had is back at its path"
+	}
 	switch {
 	case f.Status == model.StatusStale:
-		return CustodyInvalid, "verify found it no longer matches what was verified when it was downloaded; it stays where it is, and removing it lets fetch download it again", false
-	case f.Status == model.StatusInvalid:
+		return CustodyInvalid, "verify found it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + back, false
+	case f.Status == model.StatusInvalid && !adopted:
 		return CustodyInvalid, "its download failed a check; fetch names it", false
 	case found:
-		return CustodyInvalid, fmt.Sprintf("the last verify found %s (%s)", finding.Field, finding.Severity), false
-	case f.Status != model.StatusDone:
+		return CustodyInvalid, fmt.Sprintf("the last %s found %s (%s)", finding.Step, finding.Field, finding.Severity), false
+	case adopted && f.Status == model.StatusPending:
+		return CustodyUnverified, "colligo adopt did not read it yet; run the same colligo adopt again", false
+	case f.Status != model.StatusDone && f.Status != model.StatusAdopted:
 		return CustodyUnverified, fmt.Sprintf("not downloaded (%s)", f.Status), false
 	case f.LastVerifiedAt == "" || f.Baseline == nil:
-		return CustodyUnverified, "done but never read by content; colligo verify reads it", false
+		return CustodyUnverified, fmt.Sprintf("%s but never read by content; colligo verify reads it", f.Status), false
 	}
 	current, err := store.StatBaseline(f.Name)
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && adopted:
+		return CustodyStale, "it is gone from its path; put it back, since no source can send it again", true
 	case errors.Is(err, fs.ErrNotExist):
 		return CustodyStale, "it is gone from its path; fetch downloads it again", true
 	case err != nil:
@@ -231,8 +276,15 @@ func classify(f store.FileRecord, finding store.OpenDiscrepancy, found bool, at 
 	if err != nil {
 		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt), false
 	}
-	if age := at.Sub(last); age > window {
+	age := at.Sub(last)
+	if age < 0 {
+		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt), false
+	}
+	if age > window {
 		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window)), false
+	}
+	if f.Status == model.StatusAdopted {
+		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with", false
 	}
 	return CustodyVerified, "", false
 }
@@ -274,7 +326,10 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			sample := &s.Samples[i]
 			sample.Declared++
 			s.Declared++
-			if f.Status == model.StatusDone {
+			if f.Origin == store.OriginAdopted {
+				s.Adopted++
+			}
+			if f.Status == model.StatusDone || f.Status == model.StatusAdopted {
 				sample.Downloaded++
 				s.Downloaded++
 			}
@@ -291,7 +346,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared > 0 && s.Declared == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0
+		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0
 		out = append(out, s)
 	}
 	return out

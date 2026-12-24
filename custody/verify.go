@@ -1,6 +1,6 @@
-// Package custody answers what the study holds: verify reads the done files
-// (SPEC §7), and status derives the custody of each one (RELIABILITY.md §3),
-// computed every time and never stored.
+// Package custody answers what the study holds: verify reads the files under
+// custody (SPEC §7), and status derives the custody of each one
+// (RELIABILITY.md §3), computed every time and never stored.
 package custody
 
 import (
@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -22,14 +24,15 @@ import (
 )
 
 // Mode says what the stat gate lets through. Gated reads a file whose stat
-// differs from its baseline, Deep reads every file, and TrustMtime reads
-// nothing, so it never produces Verified.
+// differs from its baseline, Deep every file, Scrub the ones left unread the
+// longest, up to a ceiling, and TrustMtime none, so it never gives Verified.
 type Mode int
 
 const (
 	Gated Mode = iota
 	Deep
 	TrustMtime
+	Scrub
 )
 
 func (m Mode) String() string {
@@ -38,11 +41,13 @@ func (m Mode) String() string {
 		return "deep"
 	case TrustMtime:
 		return "trust-mtime"
+	case Scrub:
+		return "scrub"
 	}
 	return "gated"
 }
 
-// Outcome is what verify did with one done file.
+// Outcome is what verify did with one file under custody.
 type Outcome string
 
 const (
@@ -51,11 +56,11 @@ const (
 	// Unchanged: its stat equals the baseline of its last read, so it was
 	// not read. A stat is not a verification.
 	Unchanged Outcome = "unchanged"
-	// Changed: under TrustMtime, a stat that differs from the baseline, or
-	// no baseline; the file was not read.
+	// Changed: under TrustMtime, or a Scrub without room for it, a stat that
+	// differs from the baseline, or no baseline; the file was not read.
 	Changed Outcome = "changed"
 	// Stale: read, and its groups or its root no longer match what was
-	// verified: the file went from done to stale.
+	// verified: the file is now stale.
 	Stale Outcome = "stale"
 	// Invalid: read, the content is the one verified, but a check against
 	// the declaration failed.
@@ -66,11 +71,12 @@ const (
 
 var Outcomes = []Outcome{Verified, Unchanged, Changed, Stale, Invalid, Unreadable}
 
-// Options of a verify. Workers is the number of files read at the same
-// time ([verify] workers, 2 by default).
+// Options of a verify. Workers is the number of files read at the same time
+// ([verify] workers, 2 by default), Ceiling the most bytes a Scrub reads.
 type Options struct {
 	Mode    Mode
 	Workers int
+	Ceiling int64
 }
 
 // FileResult is the outcome of one file. Diverging lists the groups that no
@@ -90,11 +96,13 @@ type FileResult struct {
 }
 
 // Result of a verify. NotDone counts the files of the study that are not
-// done, which verify does not read.
+// under custody, which verify does not read. Oldest is the last read of the
+// file left unread the longest, empty when there is none.
 type Result struct {
 	Mode    Mode
 	Files   []FileResult
 	NotDone int
+	Oldest  string
 }
 
 func (r Result) Counts() map[Outcome]int {
@@ -119,9 +127,9 @@ func (r Result) Worst() model.Severity {
 	return worst
 }
 
-// ExitCode follows RELIABILITY.md §1: 2 for fatal, 3 for blocking or no done
-// file, 5 under TrustMtime, which read no content, and otherwise 0. Permissive
-// lowers 3 to 0, or to 5 under TrustMtime.
+// ExitCode follows RELIABILITY.md §1: 2 for fatal, 3 for blocking or no file
+// under custody, 5 under TrustMtime, which read no content, and otherwise 0.
+// Permissive lowers 3 to 0, or to 5 under TrustMtime.
 func (r Result) ExitCode(permissive bool) int {
 	nothing := verifier.ExitOK
 	if r.Mode == TrustMtime {
@@ -142,9 +150,9 @@ func (r Result) ExitCode(permissive bool) int {
 	return nothing
 }
 
-// Verify runs the funnel of SPEC §7 over every done file of the study,
-// opts.Workers at a time, each read once. It returns an error only when the
-// run cannot go on: a write failed, or ctx was cancelled.
+// Verify runs the funnel of SPEC §7 over every file under custody, done or
+// adopted, opts.Workers at a time, each read once. It returns an error only
+// when the run cannot go on: a write failed, or ctx was cancelled.
 func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) (Result, error) {
 	if opts.Workers < 1 {
 		opts.Workers = 2
@@ -153,28 +161,42 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	if err != nil {
 		return Result{Mode: opts.Mode}, err
 	}
-	var done []store.FileRecord
+	var held []store.FileRecord
 	res := Result{Mode: opts.Mode}
 	for _, f := range all {
 		switch f.Status {
-		case model.StatusDone:
-			done = append(done, f)
+		case model.StatusDone, model.StatusAdopted:
+			held = append(held, f)
 		case model.StatusSuperseded:
 		default:
 			res.NotDone++
 		}
 	}
-	res.Files = make([]FileResult, len(done))
+	modes := modesOf(held, opts)
+	res.Files = make([]FileResult, len(held))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Workers)
-	for i, f := range done {
+	for i, f := range held {
 		g.Go(func() error {
-			out, err := verifyFile(gctx, st, run, f, opts.Mode)
+			out, err := verifyFile(gctx, st, run, f, modes[i])
 			res.Files[i] = out
 			return err
 		})
 	}
-	if err := g.Wait(); err != nil {
+	err = g.Wait()
+	for i, f := range held {
+		out := &res.Files[i]
+		if out.Outcome != Unchanged && out.Outcome != Changed {
+			continue
+		}
+		if f.LastVerifiedAt != "" && (res.Oldest == "" || f.LastVerifiedAt < res.Oldest) {
+			res.Oldest = f.LastVerifiedAt
+		}
+		if opts.Mode == Scrub && out.Outcome == Changed {
+			out.Reason += "; this scrub had no room for it, and the next one starts with it"
+		}
+	}
+	if err != nil {
 		var kept []FileResult
 		for _, f := range res.Files {
 			if f.Outcome != "" {
@@ -187,11 +209,53 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	return res, nil
 }
 
+func modesOf(held []store.FileRecord, opts Options) []Mode {
+	modes := make([]Mode, len(held))
+	if opts.Mode != Scrub {
+		for i := range modes {
+			modes[i] = opts.Mode
+		}
+		return modes
+	}
+	type candidate struct {
+		index  int
+		size   int64
+		urgent bool
+	}
+	now := time.Now()
+	var queue []candidate
+	for i, f := range held {
+		modes[i] = TrustMtime
+		if current, err := store.StatBaseline(f.Name); err == nil {
+			last, err := store.ParseTime(f.LastVerifiedAt)
+			queue = append(queue, candidate{index: i, size: current.Size, urgent: err != nil || last.After(now) || f.Baseline == nil || *f.Baseline != current})
+		}
+	}
+	slices.SortStableFunc(queue, func(a, b candidate) int {
+		if a.urgent != b.urgent {
+			if a.urgent {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(held[a.index].LastVerifiedAt, held[b.index].LastVerifiedAt)
+	})
+	room := opts.Ceiling
+	for i, c := range queue {
+		if i > 0 && c.size > room {
+			break
+		}
+		modes[c.index] = Deep
+		room -= c.size
+	}
+	return modes
+}
+
 func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.FileRecord, mode Mode) (FileResult, error) {
 	out := FileResult{ID: f.ID, Name: f.Name, Path: f.Path}
 	current, err := store.StatBaseline(f.Name)
 	if err != nil {
-		return unreadable(out, gone(err)), nil
+		return unreadable(out, gone(f, err)), nil
 	}
 	if mode != Deep && f.Baseline != nil && *f.Baseline == current {
 		out.Outcome = Unchanged
@@ -211,19 +275,19 @@ func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.Fi
 		return out, err
 	}
 	reuse := f.Root != "" && facts.Reusable(stored)
-	declared := declaredFormat(f.Name)
-	read, after, err := readOnce(ctx, f.Name, declared, reuse)
+	declared := declaredFormat(f)
+	read, after, err := ReadOnce(ctx, f.Name, declared, reuse)
 	out.Read, out.Extracted = read.Size, !reuse
 	switch {
 	case ctx.Err() != nil:
 		return out, ctx.Err()
-	case errors.Is(err, errChanged):
-		out.Outcome, out.Severity, out.Reason = Unreadable, model.Blocking, "it changed during the read, so the read describes no single version of it; nothing was recorded"
+	case errors.Is(err, ErrChanged):
+		out.Outcome, out.Severity, out.Reason = Unreadable, model.Blocking, ErrChanged.Error()+"; nothing was recorded"
 		return out, nil
 	case err != nil:
 		return unreadable(out, err.Error()), nil
 	}
-	if finding, diverging := integrity(f.Root, groups, size, read); finding != nil {
+	if finding, diverging := Compare(f, groups, size, read); finding != nil {
 		if err := run.MarkStale(ctx, f.ID, diverging, *finding); err != nil {
 			return out, err
 		}
@@ -265,9 +329,9 @@ func unreadable(out FileResult, reason string) FileResult {
 	return out
 }
 
-func gone(err error) string {
+func gone(f store.FileRecord, err error) string {
 	if errors.Is(err, fs.ErrNotExist) {
-		return "it is gone: the study records it as done, and no file is at its path"
+		return fmt.Sprintf("it is gone: the study records it as %s, and no file is at its path", f.Status)
 	}
 	return "its stat failed: " + err.Error()
 }
@@ -289,8 +353,11 @@ func changedReason(base *store.Baseline, now store.Baseline) string {
 	return "its " + strings.Join(what, " and ") + " changed since its last read, and it was not read"
 }
 
-func declaredFormat(name secret.Name) string {
-	container, content := format.FromName(name)
+func declaredFormat(f store.FileRecord) string {
+	if f.Origin == store.OriginAdopted {
+		return f.Format
+	}
+	container, content := format.FromName(f.Name)
 	if container != format.ContainerNone {
 		return container
 	}
@@ -306,9 +373,13 @@ func expected(d store.Declared) verifier.Expected {
 	return exp
 }
 
-var errChanged = errors.New("changed during the read")
+// ErrChanged is a file that another program wrote while it was read.
+var ErrChanged = errors.New("it changed during the read, so the read describes no single version of it")
 
-func readOnce(ctx context.Context, name secret.Name, declared string, reuse bool) (facts.Result, store.Baseline, error) {
+// ReadOnce reads a file once, on one descriptor, and returns its facts and the
+// baseline that read stands for. With reuse no extractor runs. A stat that
+// differs before and after the read is ErrChanged.
+func ReadOnce(ctx context.Context, name secret.Name, declared string, reuse bool) (facts.Result, store.Baseline, error) {
 	file, err := fsaccess.Open(name.Raw)
 	if err != nil {
 		return facts.Result{}, store.Baseline{}, fmt.Errorf("cannot be opened: %w", err)
@@ -328,12 +399,18 @@ func readOnce(ctx context.Context, name secret.Name, declared string, reuse bool
 	}
 	baseline := store.BaselineOf(fsaccess.StampOf(after))
 	if store.BaselineOf(fsaccess.StampOf(before)) != baseline || res.Size != after.Size() {
-		return res, store.Baseline{}, errChanged
+		return res, store.Baseline{}, ErrChanged
 	}
 	return res, baseline, nil
 }
 
-func integrity(root string, groups []string, size int64, read facts.Result) (*store.Finding, []int) {
+// Compare tells how a read differs from the content the study verified: the
+// groups that diverge and the finding that says so, nil when nothing does.
+func Compare(f store.FileRecord, groups []string, size int64, read facts.Result) (*store.Finding, []int) {
+	verified := "downloaded"
+	if f.Origin == store.OriginAdopted {
+		verified = "adopted"
+	}
 	var diverging []int
 	for g, cv := range groups {
 		if g >= len(read.Groups) || cv != fmt.Sprintf("%x", read.Groups[g]) {
@@ -342,26 +419,26 @@ func integrity(root string, groups []string, size int64, read facts.Result) (*st
 	}
 	switch {
 	case read.Size != size:
-		where := "the groups verified when it was downloaded still match, so bytes were added after them"
+		where := "the groups verified when it was " + verified + " still match, so bytes were added after them"
 		if len(diverging) > 0 {
-			where = store.GroupList(diverging, len(groups)) + noLongerMatch(diverging)
+			where = store.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)
 		}
 		return &store.Finding{Field: "groups_diverged", Declared: fmt.Sprintf("%d bytes", size),
 			Observed: fmt.Sprintf("its size is %d bytes instead of %d, and %s", read.Size, size, where)}, diverging
 	case len(diverging) > 0:
 		return &store.Finding{Field: "groups_diverged", Declared: "the chaining values of file_groups",
-			Observed: store.GroupList(diverging, len(groups)) + noLongerMatch(diverging)}, diverging
-	case root != "" && read.RootHex() != root:
-		return &store.Finding{Field: "root_mismatch", Declared: root, Observed: "its BLAKE3 root is " + read.RootHex() + ", not the root the study records"}, nil
+			Observed: store.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)}, diverging
+	case f.Root != "" && read.RootHex() != f.Root:
+		return &store.Finding{Field: "root_mismatch", Declared: f.Root, Observed: "its BLAKE3 root is " + read.RootHex() + ", not the root the study records"}, nil
 	}
 	return nil, nil
 }
 
-func noLongerMatch(groups []int) string {
+func noLongerMatch(groups []int, verified string) string {
 	if len(groups) == 1 {
-		return " no longer matches the chaining value verified when the file was downloaded"
+		return " no longer matches the chaining value verified when the file was " + verified
 	}
-	return " no longer match the chaining values verified when the file was downloaded"
+	return " no longer match the chaining values verified when the file was " + verified
 }
 
 func failedIDs(as []model.Assertion) string {

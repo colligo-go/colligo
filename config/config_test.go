@@ -406,3 +406,16 @@ func TestAWindowIsADurationOfTheConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestASizeIsReadInThousands(t *testing.T) {
+	for text, want := range map[string]int64{"1B": 1, "7KB": 7e3, "200MB": 2e8, "20GB": 2e10, "3TB": 3e12, "9223372TB": 9223372e12} {
+		if got, err := Size(text); err != nil || got != want {
+			t.Errorf("Size(%q) = %d, %v; want %d", text, got, err, want)
+		}
+	}
+	for _, text := range []string{"", "0GB", "20", "20 GB", "20gb", "20GiB", "-1GB", "1.5GB", "9223373TB", "99999999999999999999B"} {
+		if n, err := Size(text); err == nil {
+			t.Errorf("Size(%q) = %d without an error", text, n)
+		}
+	}
+}

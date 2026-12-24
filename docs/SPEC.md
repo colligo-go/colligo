@@ -31,10 +31,10 @@ colligo/
 ├── downloader/       worker pools, retry, rate limit, resume
 ├── acquire/          the downloads of one accession, judged against its declaration; `get` and `fetch` share it
 ├── fetch/            `colligo fetch`: metadata, downloads and facts into the study database
-├── custody/          `colligo verify` and `colligo status` over the study database: the funnel over done files and the custody of each file in time
+├── custody/          `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time
 ├── config/           the configuration of the heavy door, a strict subset of TOML (§14)
-├── adopt/            registration of a pre-existing file under custody
-├── verifier/         funnel: stat gate, facts, assertions, comparison with a source declaration, scrub
+├── adopt/            `colligo adopt`: takes files already on disk under custody (§6)
+├── verifier/         the assertions of a file, of a pair and of a source declaration, from the facts of one read
 ├── request/          turns what the user typed into one request: paths, folders, list files, samplesheets, source references (§16 "Input"); reads no data file, only the first 64 KiB of a folder entry to tell data from clutter
 ├── render/           presentation of a report, apart from the checks: text, json, theme, format, progress (§16 "Text output")
 ├── format/           structural validators that also extract facts
@@ -482,14 +482,14 @@ Without `url`, there is no resume — there is nowhere to resume from. Reverific
 ## 7. Verification funnel
 
 ```
-verify(file):                          # every file whose status is done
+verify(file):                          # every file whose status is done or adopted
     if mode != deep and baseline exists and current stat == baseline:
         return UNCHANGED                   # not read; custody stays what the last read gave it
     if mode == trust-mtime:
         return CHANGED                     # not read; blocking; never VERIFIED
     read file once, recomputing the group CVs and the root
     if size or any CV diverges from file_groups, or root != blake3_root:
-        status done → stale; mark the diverging groups; fatal discrepancy; return STALE
+        status done or adopted → stale; mark the diverging groups; fatal discrepancy; return STALE
     for each fact kind:
         if facts has (root, kind, current version): reuse
         else: extract in the same read
@@ -499,7 +499,7 @@ verify(file):                          # every file whose status is done
     return VERIFIED
 ```
 
-`UNCHANGED` is not `VERIFIED`. The `stat` gate decides what needs to be read; it does not update `last_verified_at` nor take the custody state to `verified`, because silent disk corruption changes neither size nor mtime. "Invalid" in the funnel is the custody state of `RELIABILITY.md` §3, derived; the status of a file whose groups or root diverge goes `done → stale`, the one transition SPEC §4 allows from `done` on a reverification, and that status is what makes every result that used the file stale (`CONTRACT.md` §6).
+`UNCHANGED` is not `VERIFIED`. The `stat` gate decides what needs to be read; it does not update `last_verified_at` nor take the custody state to `verified`, because silent disk corruption changes neither size nor mtime. "Invalid" in the funnel is the custody state of `RELIABILITY.md` §3, derived; the status of a file whose groups or root diverge goes to `stale`, the one transition SPEC §4 allows from `done` or `adopted` on a reverification, and that status is what makes every result that used the file stale (`CONTRACT.md` §6).
 
 The same hash implies the same structure: with the root matching, format facts are only re-extracted when the extractor version changes.
 
@@ -511,13 +511,14 @@ Modes (resolved in session 3.6b, where the text left the default and `--trust-mt
 
 `--reextract` (re-extract facts whose root matches) is not built.
 
-What `verify` does (session 3.6b, `custody.Verify`). It takes every file whose status is `done`; the others are counted and not read. Each file goes through the gate; a file it lets through is opened once, its `stat` is taken on the open descriptor before and after the single read, and a difference (size, modification time to the nanosecond, inode) or a read whose length is not the size is `UNREADABLE`, `blocking`, with nothing recorded: the read describes no single version of the file. A file that is gone, or that cannot be opened or read, is `UNREADABLE`, `fatal`, and stays `done`: `fetch` downloads it again. The chaining value of each group is compared with `file_groups`, the size with the end of the last group, and the root with `blake3_root`; any difference is `store.Run.MarkStale`, one transaction committed at once like every `fatal` event: the event `done → stale` with its reason, the diverging groups marked `diverged` in `file_groups` with the chaining value verified at download kept beside them, and a `fatal` row of `discrepancies`, `groups_diverged` (naming the groups: `group 1 of 3`, counted from 0) or `root_mismatch`. A file whose facts for its root are of the current version of every extractor that read it (`facts.Reusable`: each format named by a `structure` fact has one from its current extractor) is read with no extractor (`facts.Options.SkipExtractors`), and its facts come from the store (`facts.WithStored`); otherwise the extractors run in the same read and the new facts are recorded. The assertions are those of the download (`verifier.Evaluate`) against the declaration recorded for the file: a failure is `INVALID` with a row of `discrepancies` per failed check at its severity (`store.Run.SaveFinding`), and the status stays `done`, since the content is the one verified; such a row stays open until a later read of the file passes. Only a read that passed calls `store.Run.MarkVerified`, which writes `last_verified_at` and the baseline and closes the rows an earlier `verify` opened for the file. Pair assertions are not evaluated again: their facts are functions of the roots, which matched. Files are read `[verify] workers` at a time (2 by default, `--jobs`), in one `errgroup` with `SetLimit`; a failed write or a cancellation stops the others.
+What `verify` does (session 3.6b, `custody.Verify`). It takes every file under custody, `done` or `adopted`; the others are counted and not read. Each file goes through the gate; a file it lets through is opened once, its `stat` is taken on the open descriptor before and after the single read, and a difference (size, modification time to the nanosecond, inode) or a read whose length is not the size is `UNREADABLE`, `blocking`, with nothing recorded: the read describes no single version of the file. A file that is gone, or that cannot be opened or read, is `UNREADABLE`, `fatal`, and keeps its status: `fetch` downloads it again when it was downloaded. The chaining value of each group is compared with `file_groups`, the size with the end of the last group, and the root with `blake3_root`; any difference is `store.Run.MarkStale`, one transaction committed at once like every `fatal` event: the event to `stale` with its reason, the diverging groups marked `diverged` in `file_groups` with the chaining value verified before kept beside them, and a `fatal` row of `discrepancies`, `groups_diverged` (naming the groups: `group 1 of 3`, counted from 0) or `root_mismatch`. A file whose facts for its root are of the current version of every extractor that read it (`facts.Reusable`: each format named by a `structure` fact has one from its current extractor) is read with no extractor (`facts.Options.SkipExtractors`), and its facts come from the store (`facts.WithStored`); otherwise the extractors run in the same read and the new facts are recorded. The assertions are those of the download (`verifier.Evaluate`) against the declaration recorded for the file: a failure is `INVALID` with a row of `discrepancies` per failed check at its severity (`store.Run.SaveFinding`), and the status stays what it was, since the content is the one verified; such a row stays open until a later read of the file passes. Only a read that passed calls `store.Run.MarkVerified`, which writes `last_verified_at` and the baseline and closes the rows an earlier `verify` opened for the file. Pair assertions are not evaluated again: their facts are functions of the roots, which matched. Files are read `[verify] workers` at a time (2 by default, `--jobs`), in one `errgroup` with `SetLimit`; a failed write or a cancellation stops the others.
 
-Scrub: selects by number of dependent results descending (count in Scribo's `result_inputs`, when it exists), then by `last_verified_at` ascending; I/O ceiling per run; covers the collection in an amortised way. Verifying first the file that the most results depend on covers the greater risk with the same I/O.
+**Scrub.** `verify --scrub` is for a job that runs every night: a full read of a large collection does not fit in one, and a damage nobody reads stays unknown. Each run reads the files whose `stat` changed, that were never read or whose last read is dated after now (`RELIABILITY.md` M13), then the ones with the oldest `last_verified_at`, and stops at the first that does not fit in `[verify] scrub_io_cap`. It never skips a large file to read a smaller one behind it, which would leave the large one unread for ever, and it always reads one file, even one larger than the ceiling. The files left are `UNCHANGED`, or `CHANGED` (`blocking`) when their `stat` says so and there was no room for them. Each read is that of `--deep`, so it moves `last_verified_at` and the next run goes on from there: the collection is covered in as many runs as it has ceilings. A scrub that was killed forgot nothing, so it is not reported as one (`RELIABILITY.md` M7). With Scribo, the number of dependent results (`result_inputs`) comes before `last_verified_at`, so that the greater risk is covered with the same I/O (`CONTRACT.md` §8, Slice 5).
 
 Verification concurrency: default 2 (`[verify] workers`, `--jobs`), configurable, rises only on flash storage.
 
 `check`, `validate` and `verify` standalone, stateless, with no database: accept a loose file with `--expected`, a checksums file, or `--source` (Slice 2) to compare against the source. `--cross-check` emits output compatible with `sha256sum` and `b3sum`.
+- **`--scrub`**: as much as fits in `[verify] scrub_io_cap`, as described below.
 
 ### Single read
 
@@ -904,6 +905,7 @@ type = "rnaseq"
 A credential in TOML → error naming the key and the line. See `CONFIDENTIALITY.md` §5.4.
 
 Env: `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL`.
+- `[verify] workers` is how many files `verify` and `adopt` read at the same time, and `scrub_io_cap` how many bytes one `verify --scrub` reads (§7). A size counts in thousands: `1KB` is 1,000 bytes (`config.Size`).
 
 As a lib, secrets via options; the lib has no opinion on the origin of the secret.
 
