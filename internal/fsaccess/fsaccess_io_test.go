@@ -50,18 +50,6 @@ func TestReadDirIsSortedAndIsDir(t *testing.T) {
 	}
 }
 
-func TestCreateAppendsSuffix(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "x")
-	f, err := Create(named(base), ".out")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	if _, err := os.Stat(base + ".out"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestStatErrorNeverCarriesThePathAndKeepsTheCause(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "patient-123.fastq")
 	_, err := Stat(named(missing))

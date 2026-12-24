@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/internal/buildinfo"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/manifest"
 	jsonout "github.com/colligo-go/colligo/render/json"
 	"github.com/colligo-go/colligo/render/text"
@@ -348,23 +350,20 @@ func failed(err error, stderr io.Writer) int {
 }
 
 func writeCrossCheck(report verifier.Report) error {
-	sha, err := os.Create("colligo.sha256")
-	if err != nil {
+	var sha, b3 bytes.Buffer
+	if err := report.WriteChecksums(&sha, &b3); err != nil {
 		return err
 	}
-	b3, err := os.Create("colligo.b3")
-	if err != nil {
-		sha.Close()
+	if err := writeSums("colligo.sha256", sha.Bytes()); err != nil {
 		return err
 	}
-	if err := report.WriteChecksums(sha, b3); err != nil {
-		sha.Close()
-		b3.Close()
-		return err
+	return writeSums("colligo.b3", b3.Bytes())
+}
+
+func writeSums(file string, sums []byte) error {
+	name := secret.NewName(file)
+	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name.Raw, sums); err != nil {
+		return fmt.Errorf("%s was not written: %w", name, err)
 	}
-	if err := sha.Close(); err != nil {
-		b3.Close()
-		return err
-	}
-	return b3.Close()
+	return nil
 }

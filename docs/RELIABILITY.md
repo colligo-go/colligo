@@ -39,7 +39,7 @@ Colligo fails closed. Three severities:
 
 `--expected` with a malformed hash is also a usage error, code 1, before any file is read: MD5 has 32 hexadecimal characters, SHA-256 and BLAKE3 have 64, case-insensitive. A malformed expected value is the typist's error, not evidence of a corrupted file, so it never becomes a fatal `checksum_mismatch`.
 
-`--cross-check` writes `colligo.sha256` and `colligo.b3` in the GNU format: if the name has `\` or a line break, the line starts with `\` and the name comes out with `\\` and `\n`, which `sha256sum -c` and `b3sum -c` understand. A symbolic link to a directory is never followed (avoids cycles with `--recursive`); it comes out as "symbolic link to a directory, not followed" and in `skipped_directory_links` in the JSON, and not as an unrecognised file.
+`--cross-check` writes `colligo.sha256` and `colligo.b3` in the GNU format: if the name has `\` or a line break, the line starts with `\` and the name comes out with `\\` and `\n`, which `sha256sum -c` and `b3sum -c` understand. Each of the two takes the place of an older one whole or not at all. A symbolic link to a directory is never followed (avoids cycles with `--recursive`); it comes out as "symbolic link to a directory, not followed" and in `skipped_directory_links` in the JSON, and not as an unrecognised file.
 
 The `5` exists because `colligo check --quick x && pipeline` must not proceed as if the file had been verified: a gzip truncated in the middle passes the quick check. The `0` stays reserved for "complete and verified". A problem found by the quick check still exits `2` or `3`; `--permissive` lowers a `blocking` to `5`, never to `0`.
 

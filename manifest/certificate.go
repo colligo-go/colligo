@@ -3,6 +3,7 @@
 package manifest
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/colligo-go/colligo/facts"
@@ -55,15 +56,11 @@ func Certifiable(f *verifier.FileReport) bool {
 }
 
 func Write(f *verifier.FileReport) error {
-	out, err := fsaccess.Create(f.Name.Raw, CertificateSuffix)
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(out)
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(FromReport(f)); err != nil {
-		out.Close()
 		return err
 	}
-	return out.Close()
+	return fsaccess.WriteAtomically(fsaccess.OS{}, f.Name.WithSuffix(CertificateSuffix).Raw, out.Bytes())
 }

@@ -122,11 +122,6 @@ func MkdirAll(name func(FSAccess) string) error {
 	return sanitize(os.MkdirAll(Reveal(name), 0o755))
 }
 
-func Create(name func(FSAccess) string, suffix string) (*os.File, error) {
-	f, err := os.Create(Reveal(name) + suffix)
-	return f, sanitize(err)
-}
-
 func IsDir(name func(FSAccess) string) (bool, error) {
 	info, err := os.Stat(Reveal(name))
 	if err != nil {
