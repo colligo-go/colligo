@@ -16,6 +16,7 @@ import (
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -23,23 +24,23 @@ import (
 
 type crashStudy struct {
 	*study
-	mem     *fsaccess.Mem
+	mem     *fsfake.Mem
 	main    []byte
 	sources map[string][]byte
 }
 
 type death struct {
-	mem    *fsaccess.Mem
+	mem    *fsfake.Mem
 	main   []byte
 	wal    []byte
-	ops    []fsaccess.Op
+	ops    []fsfake.Op
 	before int
 	synced int
 }
 
 func newCrashStudy(t *testing.T) *crashStudy {
 	t.Helper()
-	c := &crashStudy{study: newStudy(t), mem: fsaccess.NewMem(), sources: map[string][]byte{}}
+	c := &crashStudy{study: newStudy(t), mem: fsfake.NewMem(), sources: map[string][]byte{}}
 	st, run := c.open()
 	if err := errors.Join(run.End(0), st.Close()); err != nil {
 		t.Fatal(err)
@@ -87,9 +88,9 @@ func commitEnds(wal []byte) []int {
 	return ends
 }
 
-func (c *crashStudy) begin(rule func(fsaccess.Op) error) (*store.Store, *store.Run) {
+func (c *crashStudy) begin(rule func(fsfake.Op) error) (*store.Store, *store.Run) {
 	c.t.Helper()
-	st, err := store.Open(context.Background(), c.db, store.WithStudy("test", "public"), store.WithFS(fsaccess.NewFaulty(fsaccess.OS{}, rule)))
+	st, err := store.Open(context.Background(), c.db, store.WithStudy("test", "public"), store.WithFS(fsfake.NewFaulty(fsaccess.OS{}, rule)))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -100,21 +101,21 @@ func (c *crashStudy) begin(rule func(fsaccess.Op) error) (*store.Store, *store.R
 	return st, run
 }
 
-func (c *crashStudy) fetch(run *store.Run, mem *fsaccess.Mem, rule func(fsaccess.Op) error) (Result, error) {
+func (c *crashStudy) fetch(run *store.Run, mem *fsfake.Mem, rule func(fsfake.Op) error) (Result, error) {
 	c.t.Helper()
-	return Fetch(context.Background(), run, c.net, c.enaRequest("PRJEB0001"), Options{Root: secret.NewName(c.root), Jobs: 1, FS: fsaccess.NewFaulty(mem, rule)})
+	return Fetch(context.Background(), run, c.net, c.enaRequest("PRJEB0001"), Options{Root: secret.NewName(c.root), Jobs: 1, FS: fsfake.NewFaulty(mem, rule)})
 }
 
-func (c *crashStudy) die(when func(n int, op fsaccess.Op) bool) death {
+func (c *crashStudy) die(when func(n int, op fsfake.Op) bool) death {
 	c.t.Helper()
 	c.restore(c.main, nil)
 	out := death{mem: c.mem.Clone()}
 	var mu sync.Mutex
-	rule := func(op fsaccess.Op) error {
+	rule := func(op fsfake.Op) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if out.main != nil {
-			return fsaccess.ErrHalted
+			return fsfake.ErrHalted
 		}
 		if op.Seq == 0 {
 			return nil
@@ -123,10 +124,10 @@ func (c *crashStudy) die(when func(n int, op fsaccess.Op) bool) death {
 		wal := c.read("-wal")
 		if when(len(out.ops), op) {
 			out.main, out.wal = c.read(""), wal
-			return fsaccess.ErrHalted
+			return fsfake.ErrHalted
 		}
 		out.before = len(commitEnds(wal)) - 1
-		if op.Kind == fsaccess.OpSync && strings.HasSuffix(op.Base, "-wal") {
+		if op.Kind == fsfake.OpSync && strings.HasSuffix(op.Base, "-wal") {
 			out.synced = out.before
 		}
 		return nil
@@ -148,7 +149,7 @@ func (c *crashStudy) startFrom(d death) {
 	c.settle(d.mem.Clone())
 }
 
-func (c *crashStudy) settle(mem *fsaccess.Mem) {
+func (c *crashStudy) settle(mem *fsfake.Mem) {
 	c.t.Helper()
 	st, err := store.Open(context.Background(), c.db)
 	if err != nil {
@@ -160,7 +161,7 @@ func (c *crashStudy) settle(mem *fsaccess.Mem) {
 	c.main, c.mem = c.read(""), mem
 }
 
-func (c *crashStudy) check(st *store.Store, run *store.Run, mem *fsaccess.Mem, label string) []store.FileRecord {
+func (c *crashStudy) check(st *store.Store, run *store.Run, mem *fsfake.Mem, label string) []store.FileRecord {
 	c.t.Helper()
 	files, err := st.Files(context.Background())
 	if err != nil {
@@ -184,7 +185,7 @@ func (c *crashStudy) check(st *store.Store, run *store.Run, mem *fsaccess.Mem, l
 	return files
 }
 
-func (c *crashStudy) complete(mem *fsaccess.Mem, label string, runs int) {
+func (c *crashStudy) complete(mem *fsfake.Mem, label string, runs int) {
 	c.t.Helper()
 	for n := 1; ; n++ {
 		st, run := c.begin(nil)
@@ -212,12 +213,12 @@ func (c *crashStudy) complete(mem *fsaccess.Mem, label string, runs int) {
 	}
 }
 
-func crashPoints(ops []fsaccess.Op) []int {
+func crashPoints(ops []fsfake.Op) []int {
 	every := os.Getenv("COLLIGO_SLOW") != ""
 	points := []int{1}
 	for i, op := range ops[:len(ops)-1] {
-		partSynced := op.Kind == fsaccess.OpSync && strings.HasSuffix(op.Base, ".part")
-		renamed := op.Kind == fsaccess.OpSyncDir && strings.HasSuffix(op.Base, ".gz")
+		partSynced := op.Kind == fsfake.OpSync && strings.HasSuffix(op.Base, ".part")
+		renamed := op.Kind == fsfake.OpSyncDir && strings.HasSuffix(op.Base, ".gz")
 		if every || partSynced || renamed {
 			points = append(points, i+2)
 		}
@@ -227,13 +228,13 @@ func crashPoints(ops []fsaccess.Op) []int {
 
 func (c *crashStudy) dieEverywhere(runs int) {
 	c.t.Helper()
-	ops := c.die(func(int, fsaccess.Op) bool { return false }).ops
+	ops := c.die(func(int, fsfake.Op) bool { return false }).ops
 	points := crashPoints(ops)
 	resumed := 0
 	for _, point := range points {
-		d := c.die(func(n int, _ fsaccess.Op) bool { return n == point })
+		d := c.die(func(n int, _ fsfake.Op) bool { return n == point })
 		ends := commitEnds(d.wal)
-		resume := func(mem *fsaccess.Mem, commit int, label string) {
+		resume := func(mem *fsfake.Mem, commit int, label string) {
 			c.restore(d.main, d.wal[:ends[commit]])
 			c.complete(mem, fmt.Sprintf("%s at operation %d of %d, the database at commit %d", label, point, len(ops), commit), runs)
 			resumed++
@@ -266,8 +267,8 @@ func (c *crashStudy) swap(data []byte) {
 	c.sources[md5Of(data)] = data
 }
 
-func insideTheSecondGroup(_ int, op fsaccess.Op) bool {
-	return op.Kind == fsaccess.OpWrite && op.Offset > facts.GroupSize
+func insideTheSecondGroup(_ int, op fsfake.Op) bool {
+	return op.Kind == fsfake.OpWrite && op.Offset > facts.GroupSize
 }
 
 func TestACrashAnywhereInAFetchKeepsTheInvariantsAndTheNextRunCompletesTheStudy(t *testing.T) {

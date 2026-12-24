@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -30,7 +30,7 @@ func stateWith(t *testing.T, statuses ...model.Status) State {
 }
 
 func TestMissingStateFileIsAFreshState(t *testing.T) {
-	sf := NewStateFile(fsaccess.NewMem(), secret.NewName("/d/x.colligo.json"))
+	sf := NewStateFile(fsfake.NewMem(), secret.NewName("/d/x.colligo.json"))
 	st, err := sf.Load(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestMissingStateFileIsAFreshState(t *testing.T) {
 }
 
 func TestStateFileRoundTripsAndSurvivesAPowerLoss(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	sf := NewStateFile(mem, StateFileFor(secret.NewName("/d/reads.fastq.gz")))
 	st := stateWith(t, model.StatusQueued, model.StatusDownloading)
 	st.Size = 9 << 20
@@ -69,9 +69,9 @@ func TestStateFileCommitIsAtomicAtEveryCrashPoint(t *testing.T) {
 	next := stateWith(t, model.StatusQueued, model.StatusDownloading)
 	name := secret.NewName("/d/x.colligo.json")
 
-	reference := fsaccess.NewMem()
+	reference := fsfake.NewMem()
 	_ = NewStateFile(reference, name).Commit(context.Background(), old, Durable)
-	counting := fsaccess.NewFaulty(reference, nil)
+	counting := fsfake.NewFaulty(reference, nil)
 	if err := NewStateFile(counting, name).Commit(context.Background(), next, Durable); err != nil {
 		t.Fatal(err)
 	}
@@ -86,15 +86,15 @@ func TestStateFileCommitIsAtomicAtEveryCrashPoint(t *testing.T) {
 	}
 
 	for crash := 1; crash <= ops; crash++ {
-		mem := fsaccess.NewMem()
+		mem := fsfake.NewMem()
 		_ = NewStateFile(mem, name).Commit(context.Background(), old, Durable)
 		halted := false
-		faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+		faulty := fsfake.NewFaulty(mem, func(op fsfake.Op) error {
 			if op.Seq == crash {
 				halted = true
 			}
 			if halted {
-				return fsaccess.ErrHalted
+				return fsfake.ErrHalted
 			}
 			return nil
 		})
@@ -128,7 +128,7 @@ func TestStateFileThatCannotBeTrustedIsAFatalError(t *testing.T) {
 	}
 	for label, content := range cases {
 		t.Run(label, func(t *testing.T) {
-			mem := fsaccess.NewMem()
+			mem := fsfake.NewMem()
 			name := secret.NewName("/d/x.colligo.json")
 			mem.Put(name.Raw, []byte(content))
 			_, err := NewStateFile(mem, name).Load(context.Background())
@@ -141,7 +141,7 @@ func TestStateFileThatCannotBeTrustedIsAFatalError(t *testing.T) {
 }
 
 func TestStateFileLargerThanTheBoundIsRefused(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	name := secret.NewName("/d/x.colligo.json")
 	mem.Put(name.Raw, make([]byte, maxStateFileBytes+1))
 	_, err := NewStateFile(mem, name).Load(context.Background())
@@ -152,9 +152,9 @@ func TestStateFileLargerThanTheBoundIsRefused(t *testing.T) {
 }
 
 func TestStateFileCommitFailuresAreJournalErrors(t *testing.T) {
-	for _, kind := range []fsaccess.OpKind{fsaccess.OpOpenWrite, fsaccess.OpTruncate, fsaccess.OpWrite, fsaccess.OpSync, fsaccess.OpReplace, fsaccess.OpSyncDir} {
+	for _, kind := range []fsfake.OpKind{fsfake.OpOpenWrite, fsfake.OpTruncate, fsfake.OpWrite, fsfake.OpSync, fsfake.OpReplace, fsfake.OpSyncDir} {
 		t.Run(string(kind), func(t *testing.T) {
-			faulty := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
+			faulty := fsfake.NewFaulty(fsfake.NewMem(), func(op fsfake.Op) error {
 				if op.Kind == kind {
 					return syscall.EIO
 				}
@@ -167,9 +167,9 @@ func TestStateFileCommitFailuresAreJournalErrors(t *testing.T) {
 			}
 		})
 	}
-	short := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpWrite {
-			return fsaccess.ErrShortWrite
+	short := fsfake.NewFaulty(fsfake.NewMem(), func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpWrite {
+			return fsfake.ErrShortWrite
 		}
 		return nil
 	})
@@ -179,8 +179,8 @@ func TestStateFileCommitFailuresAreJournalErrors(t *testing.T) {
 }
 
 func TestStateFileLoadFailures(t *testing.T) {
-	faulty := fsaccess.NewFaulty(fsaccess.NewMem(), func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRead {
+	faulty := fsfake.NewFaulty(fsfake.NewMem(), func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRead {
 			return syscall.EIO
 		}
 		return nil

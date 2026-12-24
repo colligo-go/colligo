@@ -15,6 +15,8 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+const module = "github.com/colligo-go/colligo/"
+
 var Analyzer = &analysis.Analyzer{
 	Name:     "noleak",
 	Doc:      "bans raw string where the domain requires secret.*, and real-value access outside the authorized packages",
@@ -25,20 +27,19 @@ var Analyzer = &analysis.Analyzer{
 var suspectName = regexp.MustCompile(`(?i)(path|url|uri|file|name|token|secret|key)`)
 
 func allowedToReveal(pkgPath string) bool {
-	return strings.HasSuffix(pkgPath, "/fsaccess") ||
-		pkgPath == "fsaccess" ||
-		strings.Contains(pkgPath, "/transport") ||
-		strings.HasSuffix(pkgPath, "transport")
+	switch strings.TrimPrefix(pkgPath, module) {
+	case "internal/fsaccess", "internal/fsfake", "transport":
+		return true
+	}
+	return false
 }
 
 func exemptFromStringCheck(pkgPath string) bool {
-	return strings.Contains(pkgPath, "/source/") ||
-		strings.HasSuffix(pkgPath, "/transport") ||
-		strings.HasSuffix(pkgPath, "transport") ||
-		strings.HasSuffix(pkgPath, "/fsaccess") ||
-		strings.Contains(pkgPath, "/cmd/") ||
-		strings.HasSuffix(pkgPath, "/cmd") ||
-		strings.HasSuffix(pkgPath, "/noleak")
+	inner := strings.TrimPrefix(pkgPath, module)
+	return allowedToReveal(pkgPath) ||
+		inner == "internal/noleak" ||
+		strings.HasPrefix(inner, "source/") ||
+		strings.Contains("/"+inner, "/cmd/")
 }
 
 func isTestFile(pass *analysis.Pass, pos ast.Node) bool {

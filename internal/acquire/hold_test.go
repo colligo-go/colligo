@@ -13,6 +13,7 @@ import (
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -79,7 +80,7 @@ func (w *warnings) Warn(msg string, _ ...logf.Field) { w.seen = append(w.seen, m
 
 func TestADirectoryWithoutLocksIsUsedWithAWarning(t *testing.T) {
 	log := &warnings{}
-	release, err := Hold(Options{Dir: secret.NewName("/study"), FS: noLockFS{FS: fsaccess.NewMem(), err: errors.ErrUnsupported}, Logger: log})
+	release, err := Hold(Options{Dir: secret.NewName("/study"), FS: noLockFS{FS: fsfake.NewMem(), err: errors.ErrUnsupported}, Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}

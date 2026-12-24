@@ -109,7 +109,7 @@ Passing a raw `string` to one of those fields does not compile. This is what mak
 
 The guarantee above only holds if there is no side door. `logf` has no field typed for a path, URL or credential other than the `secret` types, but its generic `Str` field accepts any `string`, and nothing prevents `fmt.Sprintf("%s", raw)` followed by `logf.Str`, nor a `string` with a path crossing code that does not use `logf`. The closure is a custom `go/analysis` analyzer, running in CI:
 
-- It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess` and `transport/`: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
+- It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess`, its test double `internal/fsfake`, and `transport`, each named in full: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
 - It forbids `string` fields and parameters whose name matches `(?i)(path|url|uri|file|name|token|secret|key)` in core packages, except where annotated by type.
 - It fails the build, it does not emit a warning.
 

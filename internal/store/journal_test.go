@@ -11,7 +11,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/facts"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/journaltest"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -59,8 +59,8 @@ func TestStoreJournalPassesTheJournalContract(t *testing.T) {
 		s, run := runOn(t, name)
 		f := declaredFile(t, s, run)
 		survivor := copyStudy(t, s)
-		s.beforeEachOperation(func(op fsaccess.Op) error {
-			if op.Kind == fsaccess.OpSync {
+		s.beforeEachOperation(func(op fsfake.Op) error {
+			if op.Kind == fsfake.OpSync {
 				survivor = copyStudy(t, s)
 			}
 			return nil

@@ -7,5 +7,5 @@ import (
 )
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), Analyzer, "a", "debuglog")
+	analysistest.Run(t, analysistest.TestData(), Analyzer, module+"a", module+"debuglog", module+"transport", module+"internal/nottransport")
 }

@@ -4,14 +4,14 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/downloader"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/journaltest"
 	"github.com/colligo-go/colligo/secret"
 )
 
 func TestStateFilePassesTheJournalContract(t *testing.T) {
 	journaltest.Run(t, func(t *testing.T) journaltest.Subject {
-		mem := fsaccess.NewMem()
+		mem := fsfake.NewMem()
 		name := downloader.StateFileFor(secret.NewName("/d/reads.fastq.gz"))
 		return journaltest.Subject{
 			Journal: downloader.NewStateFile(mem, name),

@@ -1,4 +1,6 @@
-package fsaccess
+// Package fsfake is a disk for tests: one in memory that can lose power, and
+// one that fails when a rule says so.
+package fsfake
 
 import (
 	"bytes"
@@ -8,6 +10,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
 // Mem simulates a disk for tests with the two levels of spec/resume.tla, the
@@ -18,7 +22,7 @@ type Mem struct {
 	names   map[string]*memNode
 	durable map[string]*memNode
 	locked  map[string]bool
-	space   Space
+	space   fsaccess.Space
 	inodes  int64
 }
 
@@ -35,20 +39,20 @@ func (n *memNode) touch(off int) {
 	n.changes++
 }
 
-var _ FS = (*Mem)(nil)
+var _ fsaccess.FS = (*Mem)(nil)
 
 func NewMem() *Mem {
-	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}, locked: map[string]bool{}, space: Space{Free: 1 << 50, Total: 1 << 50}}
+	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}, locked: map[string]bool{}, space: fsaccess.Space{Free: 1 << 50, Total: 1 << 50}}
 }
 
 // SetSpace sets what Space reports from now on.
-func (m *Mem) SetSpace(s Space) {
+func (m *Mem) SetSpace(s fsaccess.Space) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.space = s
 }
 
-func (m *Mem) Space(Path) (Space, error) {
+func (m *Mem) Space(fsaccess.Path) (fsaccess.Space, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.space, nil
@@ -66,20 +70,20 @@ type memFile struct {
 	closed   bool
 }
 
-func (m *Mem) Open(p Path) (File, error) {
+func (m *Mem) Open(p fsaccess.Path) (fsaccess.File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.names[filepath.Clean(Reveal(p))]
+	node, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	if !ok {
 		return nil, fmt.Errorf("open: %w", fs.ErrNotExist)
 	}
 	return &memFile{m: m, node: node, readOnly: true}, nil
 }
 
-func (m *Mem) OpenWrite(p Path) (File, error) {
+func (m *Mem) OpenWrite(p fsaccess.Path) (fsaccess.File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(p))
 	node, ok := m.names[path]
 	if !ok {
 		node = m.newNode()
@@ -88,43 +92,43 @@ func (m *Mem) OpenWrite(p Path) (File, error) {
 	return &memFile{m: m, node: node}, nil
 }
 
-func (m *Mem) Exists(p Path) (bool, error) {
+func (m *Mem) Exists(p fsaccess.Path) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, ok := m.names[filepath.Clean(Reveal(p))]
+	_, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	return ok, nil
 }
 
-func (m *Mem) Rename(from, to Path) error {
+func (m *Mem) Rename(from, to fsaccess.Path) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.names[filepath.Clean(Reveal(to))]; ok {
+	if _, ok := m.names[filepath.Clean(fsaccess.Reveal(to))]; ok {
 		return fmt.Errorf("rename: %w", fs.ErrExist)
 	}
 	return m.move(from, to)
 }
 
-func (m *Mem) Replace(from, to Path) error {
+func (m *Mem) Replace(from, to fsaccess.Path) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.move(from, to)
 }
 
-func (m *Mem) move(from, to Path) error {
-	src := filepath.Clean(Reveal(from))
+func (m *Mem) move(from, to fsaccess.Path) error {
+	src := filepath.Clean(fsaccess.Reveal(from))
 	node, ok := m.names[src]
 	if !ok {
 		return fmt.Errorf("rename: %w", fs.ErrNotExist)
 	}
 	delete(m.names, src)
-	m.names[filepath.Clean(Reveal(to))] = node
+	m.names[filepath.Clean(fsaccess.Reveal(to))] = node
 	return nil
 }
 
-func (m *Mem) SyncDir(p Path) error {
+func (m *Mem) SyncDir(p fsaccess.Path) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir := filepath.Dir(filepath.Clean(Reveal(p)))
+	dir := filepath.Dir(filepath.Clean(fsaccess.Reveal(p)))
 	for path := range m.durable {
 		if filepath.Dir(path) == dir {
 			delete(m.durable, path)
@@ -138,10 +142,10 @@ func (m *Mem) SyncDir(p Path) error {
 	return nil
 }
 
-func (m *Mem) Remove(p Path) error {
+func (m *Mem) Remove(p fsaccess.Path) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(p))
 	if _, ok := m.names[path]; !ok {
 		return fmt.Errorf("remove: %w", fs.ErrNotExist)
 	}
@@ -161,12 +165,12 @@ func (l memLock) Close() error {
 	return nil
 }
 
-func (m *Mem) Lock(p Path) (io.Closer, error) {
+func (m *Mem) Lock(p fsaccess.Path) (io.Closer, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(p))
 	if m.locked[path] {
-		return nil, ErrLocked
+		return nil, fsaccess.ErrLocked
 	}
 	m.locked[path] = true
 	return memLock{m: m, path: path}, nil
@@ -212,10 +216,10 @@ func (m *Mem) PowerLoss() {
 }
 
 // Content returns what a reader sees at p now, page cache included.
-func (m *Mem) Content(p Path) ([]byte, bool) {
+func (m *Mem) Content(p fsaccess.Path) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.names[filepath.Clean(Reveal(p))]
+	node, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	if !ok {
 		return nil, false
 	}
@@ -224,10 +228,10 @@ func (m *Mem) Content(p Path) ([]byte, bool) {
 
 // View returns what a reader sees at p now, without a copy. The slice must
 // not be changed, and is valid only until the next write.
-func (m *Mem) View(p Path) ([]byte, bool) {
+func (m *Mem) View(p fsaccess.Path) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.names[filepath.Clean(Reveal(p))]
+	node, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	if !ok {
 		return nil, false
 	}
@@ -235,10 +239,10 @@ func (m *Mem) View(p Path) ([]byte, bool) {
 }
 
 // Put creates a durable file at p, as if it had been there before the test.
-func (m *Mem) Put(p Path, data []byte) {
+func (m *Mem) Put(p fsaccess.Path, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(p))
 	node := m.newNode()
 	node.cached, node.durable, node.dirty = append([]byte(nil), data...), append([]byte(nil), data...), len(data)
 	m.names[path] = node
@@ -247,10 +251,10 @@ func (m *Mem) Put(p Path, data []byte) {
 
 // Damage flips one byte of the file at p on both levels, as a disk fault or
 // another process would between two runs.
-func (m *Mem) Damage(p Path, offset int64) bool {
+func (m *Mem) Damage(p fsaccess.Path, offset int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.names[filepath.Clean(Reveal(p))]
+	node, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	if !ok || offset >= int64(len(node.cached)) {
 		return false
 	}
@@ -263,10 +267,10 @@ func (m *Mem) Damage(p Path, offset int64) bool {
 }
 
 // Shorten truncates the file at p on both levels.
-func (m *Mem) Shorten(p Path, size int64) bool {
+func (m *Mem) Shorten(p fsaccess.Path, size int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	node, ok := m.names[filepath.Clean(Reveal(p))]
+	node, ok := m.names[filepath.Clean(fsaccess.Reveal(p))]
 	if !ok || size > int64(len(node.cached)) {
 		return false
 	}
@@ -342,10 +346,10 @@ func (f *memFile) Size() (int64, error) {
 	return int64(len(f.node.cached)), nil
 }
 
-func (f *memFile) Stamp() (Stamp, error) {
+func (f *memFile) Stamp() (fsaccess.Stamp, error) {
 	f.m.mu.Lock()
 	defer f.m.mu.Unlock()
-	return Stamp{Size: int64(len(f.node.cached)), ModTime: time.Unix(0, f.node.changes).UTC(), Inode: f.node.inode}, nil
+	return fsaccess.Stamp{Size: int64(len(f.node.cached)), ModTime: time.Unix(0, f.node.changes).UTC(), Inode: f.node.inode}, nil
 }
 
 func (f *memFile) Close() error {

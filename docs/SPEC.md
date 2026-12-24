@@ -55,7 +55,7 @@ colligo/
 │   ├── retry/        policies: exponential, linear, custom
 │   ├── storetest/    Store conformance suite
 │   ├── mutants/      (planned, Slice 7) generator of silent failures for test and benchmark
-│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, csvtable, printable, and the test helpers enafake, journaltest and crashtest
+│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, csvtable, printable, and the test helpers enafake, fsfake, journaltest and crashtest, which the program never reaches (verified in test)
 ├── spec/             TLA+ models of resume, rename and the state machine
 └── tools/            independent certificate verifier, the checksum table generator and the MultiQC plugin (Python)
 ```

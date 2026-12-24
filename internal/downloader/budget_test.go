@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/facts"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 )
 
@@ -136,7 +136,7 @@ func TestDoneIsReadAgainAndNeverFetchedAgain(t *testing.T) {
 	}
 	reads := int64(0)
 	for _, op := range r.faulty.Ops() {
-		if op.Kind == fsaccess.OpRead && op.Base == "reads.fastq" {
+		if op.Kind == fsfake.OpRead && op.Base == "reads.fastq" {
 			reads += int64(op.Len)
 		}
 	}
@@ -179,8 +179,8 @@ func TestDoneWhoseFileChangesDuringTheReadIsNotJudged(t *testing.T) {
 	r := newRig(t, smallContent())
 	r.expectDone(r.get())
 	var once sync.Once
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRead && op.Base == "reads.fastq" {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRead && op.Base == "reads.fastq" {
 			once.Do(func() {
 				f, err := r.mem.OpenWrite(r.req.Name.Raw)
 				if err != nil {
@@ -258,7 +258,7 @@ func TestStaleIsNeverRepairedWhileTheFileIsThere(t *testing.T) {
 		t.Fatalf("the journal changed: %v", statusesOf(got))
 	}
 	for _, op := range r.faulty.Ops() {
-		if op.Kind == fsaccess.OpRead && op.Base == "reads.fastq" {
+		if op.Kind == fsfake.OpRead && op.Base == "reads.fastq" {
 			t.Fatal("a stale file was read: there is nothing to check it against until it is downloaded again")
 		}
 	}

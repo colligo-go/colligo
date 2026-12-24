@@ -16,6 +16,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -27,7 +28,7 @@ var fourGroupContent = sync.OnceValue(func() []byte { return fastqOf(3*facts.Gro
 func (r *rig) partReads() int {
 	reads := 0
 	for _, op := range r.faulty.Ops() {
-		if op.Kind == fsaccess.OpRead && onPart(op) {
+		if op.Kind == fsfake.OpRead && onPart(op) {
 			reads++
 		}
 	}
@@ -368,14 +369,14 @@ func TestAFailedFsyncStopsTheCommitsOfEveryConnection(t *testing.T) {
 	r := newRig(t, fiveGroupContent())
 	r.meet(several)
 	var syncs, written atomic.Int32
-	r.rule = func(op fsaccess.Op) error {
+	r.rule = func(op fsfake.Op) error {
 		if !onPart(op) {
 			return nil
 		}
-		if op.Kind == fsaccess.OpWrite && op.Offset >= facts.GroupSize && (op.Offset+int64(op.Len))%facts.GroupSize == 0 {
+		if op.Kind == fsfake.OpWrite && op.Offset >= facts.GroupSize && (op.Offset+int64(op.Len))%facts.GroupSize == 0 {
 			written.Add(1)
 		}
-		if op.Kind != fsaccess.OpSync || syncs.Add(1) != 2 {
+		if op.Kind != fsfake.OpSync || syncs.Add(1) != 2 {
 			return nil
 		}
 		for limit := time.Now().Add(10 * time.Second); written.Load() < several && time.Now().Before(limit); {
@@ -420,8 +421,8 @@ func TestAFailedFsyncEndsTheSessionEvenAfterAnotherConnectionFailed(t *testing.T
 		}
 	})
 	var syncs atomic.Int32
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind != fsaccess.OpSync || !onPart(op) || syncs.Add(1) != 2 {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind != fsfake.OpSync || !onPart(op) || syncs.Add(1) != 2 {
 			return nil
 		}
 		close(syncing)
@@ -439,12 +440,12 @@ func TestAFailureOfThisMachineOnOneConnectionEndsTheSessionAndKeepsTheGroupsOfTh
 	t.Parallel()
 	var commits atomic.Int32
 	for label, c := range map[string]struct {
-		rule func(fsaccess.Op) error
+		rule func(fsfake.Op) error
 		is   func(error) bool
 	}{
 		"a full disk":         {once(writeAt(2*facts.GroupSize+1<<20), syscall.ENOSPC), func(err error) bool { return errors.Is(err, syscall.ENOSPC) }},
 		"a write that fails":  {once(writeAt(2*facts.GroupSize+1<<20), syscall.EIO), isA[*DiskError]},
-		"a commit that fails": {once(func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpReplace && commits.Add(1) == 4 }, syscall.EIO), isA[*JournalError]},
+		"a commit that fails": {once(func(op fsfake.Op) bool { return op.Kind == fsfake.OpReplace && commits.Add(1) == 4 }, syscall.EIO), isA[*JournalError]},
 	} {
 		r := newRig(t, fourGroupContent())
 		r.rule = c.rule
@@ -466,7 +467,7 @@ func TestTooLittleSpaceStopsEveryConnection(t *testing.T) {
 	r := newRig(t, fourGroupContent())
 	guard := NewSpaceGuard(r.mem, r.req.Name, int64(len(r.origin.content)), nil)
 	guard.every = facts.GroupSize
-	r.rule = func(op fsaccess.Op) error {
+	r.rule = func(op fsfake.Op) error {
 		if writeAt(facts.GroupSize)(op) {
 			r.mem.SetSpace(fsaccess.Space{Free: 1 << 20, Total: 1 << 40})
 		}
@@ -528,7 +529,7 @@ func TestACancelledDownloadLeavesNoConnectionWriting(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, fourGroupContent())
 	ctx, cancel := context.WithCancel(context.Background())
-	r.rule = func(op fsaccess.Op) error {
+	r.rule = func(op fsfake.Op) error {
 		if writeAt(2*facts.GroupSize + 1<<20)(op) {
 			cancel()
 		}
@@ -583,7 +584,7 @@ func TestAFileEndsWhileItsOtherConnectionsWaitForTheDomain(t *testing.T) {
 	domain := r.client().Domain(r.req.URL)
 	another, _, _ := a.TryAcquire(domain)
 	growOnce(r.clock, another, 1<<20)
-	r.rule = func(op fsaccess.Op) error {
+	r.rule = func(op fsfake.Op) error {
 		if writeAt(3 * facts.GroupSize)(op) {
 			a.Observe(transport.Signal{Domain: domain, Kind: transport.Throttled})
 		}

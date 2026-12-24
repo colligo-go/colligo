@@ -3,40 +3,13 @@
 package fsaccess
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestALockIsHeldByOneAtATime(t *testing.T) {
-	for name, c := range filesystems(t) {
-		t.Run(name, func(t *testing.T) {
-			p := at(filepath.Join(c.dir, LockFileName))
-			first, err := c.fsys.Lock(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := c.fsys.Lock(p); !errors.Is(err, ErrLocked) {
-				t.Fatalf("a second lock over a held one: %v", err)
-			}
-			if err := first.Close(); err != nil {
-				t.Fatal(err)
-			}
-			second, err := c.fsys.Lock(p)
-			if err != nil {
-				t.Fatalf("a lock after the first was released: %v", err)
-			}
-			if err := second.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if there, err := c.fsys.Exists(p); err != nil || there {
-				t.Fatalf("the lock file stayed after the release: %v (%v)", there, err)
-			}
-		})
-	}
-}
+func at(path string) Path { return func(FSAccess) string { return path } }
 
 func TestLockedTellsAHeldLockFromAFileLeftBehind(t *testing.T) {
 	path := filepath.Join(t.TempDir(), LockFileName)

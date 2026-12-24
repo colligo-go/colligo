@@ -12,6 +12,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -29,7 +30,7 @@ func TestFreshDownloadReachesDoneReadingTheFileOnce(t *testing.T) {
 		t.Fatalf("the source served %d bytes for a file of %d", served, len(r.origin.content))
 	}
 	for _, op := range r.faulty.Ops() {
-		if op.Kind == fsaccess.OpRead && onPart(op) {
+		if op.Kind == fsfake.OpRead && onPart(op) {
 			t.Fatalf("the uninterrupted download read its .part back: %+v", op)
 		}
 	}
@@ -70,13 +71,13 @@ func TestEveryGroupIsOnDiskBeforeItIsVerified(t *testing.T) {
 	verified := 0
 	for i, op := range r.faulty.Ops() {
 		switch {
-		case op.Kind == fsaccess.OpSyncDir && onPart(op):
+		case op.Kind == fsfake.OpSyncDir && onPart(op):
 			dirSynced = true
-		case op.Kind == fsaccess.OpWrite && onPart(op):
+		case op.Kind == fsfake.OpWrite && onPart(op):
 			lastWrite = i
-		case op.Kind == fsaccess.OpSync && onPart(op):
+		case op.Kind == fsfake.OpSync && onPart(op):
 			lastSync = i
-		case op.Kind == fsaccess.OpReplace:
+		case op.Kind == fsfake.OpReplace:
 			verified++
 			if verified < 3 {
 				continue
@@ -141,7 +142,7 @@ func TestCutBodyResumesFromTheSafePointWithIfRange(t *testing.T) {
 	}
 	reads := 0
 	for _, op := range r.faulty.Ops() {
-		if op.Kind == fsaccess.OpRead && onPart(op) {
+		if op.Kind == fsfake.OpRead && onPart(op) {
 			reads++
 		}
 	}
@@ -443,8 +444,8 @@ func TestAPartIsCreatedOnlyAfterADurableCommitSaysSo(t *testing.T) {
 
 func TestFinalPathFilledDuringTheDownloadIsNeverOverwritten(t *testing.T) {
 	r := newRig(t, smallContent())
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRename {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRename {
 			if ok, _ := r.mem.Exists(r.req.Name.Raw); !ok {
 				r.mem.Put(r.req.Name.Raw, []byte("arrived meanwhile"))
 			}
@@ -747,8 +748,8 @@ func TestCancelledDownloadSavesTheSafeOffset(t *testing.T) {
 	r := newRig(t, largeContent())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset >= facts.GroupSize+facts.GroupSize/2 {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpWrite && onPart(op) && op.Offset >= facts.GroupSize+facts.GroupSize/2 {
 			cancel()
 			return context.Canceled
 		}
@@ -830,8 +831,8 @@ func TestCancelInTheFirstGroupStillSavesSizeAndValidator(t *testing.T) {
 	r := newRig(t, largeContent())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset >= facts.GroupSize/2 {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpWrite && onPart(op) && op.Offset >= facts.GroupSize/2 {
 			cancel()
 			return context.Canceled
 		}
@@ -859,9 +860,9 @@ func TestAGroupIsNeverCommittedBeforeTheDirectorySync(t *testing.T) {
 func TestGroupThatDivergesWhileValidatingIsSentBackAndTheFileIsInvalid(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.req.Expected.MD5 = ""
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRename {
-			return fsaccess.ErrHalted
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRename {
+			return fsfake.ErrHalted
 		}
 		return nil
 	}

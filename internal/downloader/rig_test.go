@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/facts"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -234,10 +234,10 @@ type rig struct {
 	t      *testing.T
 	origin *origin
 	server *httptest.Server
-	mem    *fsaccess.Mem
+	mem    *fsfake.Mem
 	clock  *fakeClock
-	rule   func(fsaccess.Op) error
-	faulty *fsaccess.Faulty
+	rule   func(fsfake.Op) error
+	faulty *fsfake.Faulty
 	req    Request
 	opts   []Option
 	ledger secret.Name
@@ -256,7 +256,7 @@ func newRig(t *testing.T, content []byte) *rig {
 		t:      t,
 		origin: o,
 		server: srv,
-		mem:    fsaccess.NewMem(),
+		mem:    fsfake.NewMem(),
 		clock:  newFakeClock(),
 		req:    Request{URL: url, Name: secret.NewName("/study/reads.fastq"), Format: "fastq", Expected: verifier.Expected{MD5: md5Hex(content)}},
 	}
@@ -282,7 +282,7 @@ func (r *rig) client(opts ...transport.Option) *transport.Client {
 func (r *rig) downloader(extra ...Option) *Downloader {
 	r.t.Helper()
 	rule := r.rule
-	r.faulty = fsaccess.NewFaulty(r.mem, func(op fsaccess.Op) error {
+	r.faulty = fsfake.NewFaulty(r.mem, func(op fsfake.Op) error {
 		if rule == nil {
 			return nil
 		}
@@ -355,4 +355,4 @@ func groupsVerified(st State) int {
 	return n
 }
 
-func onPart(op fsaccess.Op) bool { return strings.HasSuffix(op.Base, ".part") }
+func onPart(op fsfake.Op) bool { return strings.HasSuffix(op.Base, ".part") }

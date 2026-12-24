@@ -13,6 +13,7 @@ import (
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -23,13 +24,13 @@ import (
 type study struct {
 	t   *testing.T
 	ena *enafake.Server
-	mem *fsaccess.Mem
+	mem *fsfake.Mem
 	net *transport.Client
 }
 
 func newStudy(t *testing.T) *study {
 	t.Helper()
-	s := &study{t: t, ena: enafake.New(t), mem: fsaccess.NewMem()}
+	s := &study{t: t, ena: enafake.New(t), mem: fsfake.NewMem()}
 	c, err := transport.New(
 		transport.WithHTTPClient(s.ena.HTTPClient()),
 		transport.WithDefaultRate(1000),
@@ -352,7 +353,7 @@ func TestStudyThatListsNoFileIsNeverComplete(t *testing.T) {
 }
 
 func TestNeedIsWhatNoFinalNameAndNoPartHoldsYet(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	decl := verifier.Declaration{Samples: []model.Sample{{Accession: "SRR1", Artifacts: []model.Artifact{
 		{Name: secret.NewName("a.fastq.gz"), Size: 1000},
 		{Name: secret.NewName("b.fastq.gz"), Size: 500},
@@ -430,7 +431,7 @@ func failedAssertion(as []model.Assertion, id string) bool {
 }
 
 func TestInvalidFileNeverEntersTheLock(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	root := strings.Repeat("ab", 32)
 	good, bad := secret.NewName("/study/good.fastq.gz"), secret.NewName("/study/bad.fastq.gz")
 	diverged := secret.NewName("/study/diverged.fastq.gz")
@@ -483,7 +484,7 @@ func TestRunWithAFileThatFailsItsChecksHasNoLine(t *testing.T) {
 }
 
 func TestOutputsSurviveAPowerLossOnceWritten(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	name := secret.NewName("/study/samplesheet.csv")
 	if err := writeAtomically(mem, name, []byte("sample,fastq_1,fastq_2,strandedness\n")); err != nil {
 		t.Fatal(err)
