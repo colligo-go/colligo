@@ -552,12 +552,14 @@ func TestACancelledDownloadLeavesNoConnectionWriting(t *testing.T) {
 func TestTheConnectionsOfAFileStayInsideTheLimitOfTheDomain(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, fourGroupContent())
+	a := newTestAIMD(t, r.clock, WithDefaultCeiling(2))
+	earlier, _, _ := a.TryAcquire(r.client().Domain(r.req.URL))
+	growOnce(r.clock, earlier, 1<<20)
+	earlier.Release(false)
 	var inFlight, peak atomic.Int32
 	base := r.server.Config.Handler
 	r.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.clock.advance(aimdWindow)
 		now := inFlight.Add(1)
-		defer inFlight.Add(-1)
 		for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
 		}
 		first := strings.HasPrefix(req.Header.Get("Range"), "bytes=0-")
@@ -565,9 +567,9 @@ func TestTheConnectionsOfAFileStayInsideTheLimitOfTheDomain(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		time.Sleep(20 * time.Millisecond)
+		inFlight.Add(-1)
 		base.ServeHTTP(w, req)
 	})
-	a := newTestAIMD(t, r.clock, WithDefaultCeiling(2))
 	r.expectDone(r.get(WithConnections(4), WithAIMD(a)))
 	if p := peak.Load(); p != 2 {
 		t.Fatalf("%d requests at once under a limit of 2", p)
