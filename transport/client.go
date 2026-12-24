@@ -19,11 +19,14 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
+// DefaultBackoffCap is the longest a request waits before it is retried. A
+// Retry-After above it is an error, not a wait.
+const DefaultBackoffCap = 300 * time.Second
+
 const (
 	defaultMaxAttempts    = 4
 	defaultAttemptTimeout = 30 * time.Second
 	defaultBackoffBase    = time.Second
-	defaultBackoffCap     = 300 * time.Second
 	defaultMaxBodyBytes   = 16 << 20
 	defaultFallbackRate   = 2
 	errorBodyDrainBytes   = 4 << 10
@@ -81,7 +84,7 @@ func New(opts ...Option) (*Client, error) {
 		maxAttempts:    defaultMaxAttempts,
 		attemptTimeout: defaultAttemptTimeout,
 		backoffBase:    defaultBackoffBase,
-		backoffCap:     defaultBackoffCap,
+		backoffCap:     DefaultBackoffCap,
 		maxBody:        defaultMaxBodyBytes,
 		allowed:        map[string]bool{},
 		rates:          map[string]int{},

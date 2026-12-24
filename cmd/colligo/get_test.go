@@ -185,6 +185,23 @@ func TestGetSaysHowToGoOnWhenAPartialFileIsNotItsOwn(t *testing.T) {
 	}
 }
 
+func TestGetShowsItsWarningsWithoutDebugAndNoneWithQuiet(t *testing.T) {
+	_, net := enaStudy(t)
+	dir := t.TempDir()
+	if code, out, stderr := get(t, net, "--dir", dir, "PRJEB0001"); code != verifier.ExitOK || stderr != "" {
+		t.Fatalf("exit %d, stderr %q\n%s", code, stderr, out)
+	}
+	for flag, want := range map[string]bool{"--color=never": true, "--quiet": false} {
+		if err := os.Remove(filepath.Join(dir, "SRR0000002.fastq.gz")); err != nil {
+			t.Fatal(err)
+		}
+		code, out, stderr := get(t, net, "--dir", dir, flag, "PRJEB0001")
+		if code != verifier.ExitOK || strings.Contains(stderr, "file recorded as done is gone") != want || strings.Contains(stderr, "level=DEBUG") {
+			t.Errorf("%s: exit %d, stderr %q\n%s", flag, code, stderr, out)
+		}
+	}
+}
+
 func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 	server, net := enaStudy(t)
 	server.Replace("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 13, 70, 'G')))

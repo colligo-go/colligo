@@ -42,6 +42,20 @@ func TestSlowReadDrawsTheBarAndFinishErasesIt(t *testing.T) {
 	}
 }
 
+func TestALineWrittenWhileTheBarIsThereTakesItsPlace(t *testing.T) {
+	var out bytes.Buffer
+	bar := progress.New(&out, theme.NoColor())
+	if n, err := bar.Write([]byte("before\n")); n != 7 || err != nil || out.String() != "before\n" {
+		t.Fatalf("with no bar drawn, %d bytes (%v) gave %q", n, err, out.String())
+	}
+	progress.AdvanceClock(bar, 200)
+	bar.Update(50, 100)
+	bar.Write([]byte("a warning\n"))
+	if !strings.HasSuffix(out.String(), "\r\x1b[2Ka warning\n") {
+		t.Errorf("the line does not start where the bar was: %q", out.String())
+	}
+}
+
 func TestUpdateIsThrottled(t *testing.T) {
 	var out bytes.Buffer
 	bar := progress.New(&out, theme.NoColor())

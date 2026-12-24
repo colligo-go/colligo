@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -111,7 +112,7 @@ type Config struct {
 	Reference   Reference
 	Results     Results
 	Experiments map[string]Experiment
-	LogLevel    string
+	LogLevel    slog.Level
 	SyncDirs    []secret.Name
 	JournalMode string
 }
@@ -127,7 +128,7 @@ func Default() Config {
 		Upstream:    Upstream{RecheckWindow: "30d"},
 		Cache:       Cache{ExperimentMetadataTTL: "30d", SourceStatusTTL: "1d", ReferenceMetadataTTL: "90d", RawResponseTTL: "90d"},
 		Experiments: map[string]Experiment{},
-		LogLevel:    "info",
+		LogLevel:    slog.LevelInfo,
 	}
 }
 
@@ -488,6 +489,8 @@ type EnvError struct {
 
 func (e *EnvError) Error() string { return e.Variable + ": " + e.Reason }
 
+var logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
+
 // ApplyEnv lays the environment over the configuration: COLLIGO_DB_PATH (a
 // relative path is relative to the working directory), COLLIGO_LOG_LEVEL
 // and COLLIGO_SYNC_DIRS (directories separated as in PATH). An empty
@@ -501,12 +504,11 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 		c.Study.DB = secret.NewName(abs)
 	}
 	if v := getenv("COLLIGO_LOG_LEVEL"); v != "" {
-		switch v {
-		case "debug", "info", "warn", "error":
-			c.LogLevel = v
-		default:
+		level, ok := logLevels[v]
+		if !ok {
 			return &EnvError{Variable: "COLLIGO_LOG_LEVEL", Reason: fmt.Sprintf("%q is not one of debug, info, warn, error", v)}
 		}
+		c.LogLevel = level
 	}
 	if v := getenv("COLLIGO_SYNC_DIRS"); v != "" {
 		c.SyncDirs = nil
@@ -525,6 +527,7 @@ type Flags struct {
 	DB          secret.Name
 	JournalMode string
 	Jobs        int
+	Quiet       bool
 	Debug       bool
 }
 
@@ -551,8 +554,11 @@ func (c *Config) ApplyFlags(f Flags) error {
 	if f.Jobs > 0 {
 		c.Download.Workers = f.Jobs
 	}
+	if f.Quiet {
+		c.LogLevel = slog.LevelError
+	}
 	if f.Debug {
-		c.LogLevel = "debug"
+		c.LogLevel = slog.LevelDebug
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package logf
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 
 func TestLoggerWritesTypedFieldsRedactedOneLinePerCall(t *testing.T) {
 	var out bytes.Buffer
-	log := NewLogger(&out)
+	log := NewLogger(&out, slog.LevelDebug)
 	endpoint, err := secret.NewEndpoint("https://user:" + redactionCanary + "@example.org/api/filereport?token=" + redactionCanary)
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +42,18 @@ func TestLoggerWritesTypedFieldsRedactedOneLinePerCall(t *testing.T) {
 	}
 	if strings.Count(text, "\n") != 2 {
 		t.Errorf("two calls, %d lines:\n%s", strings.Count(text, "\n"), text)
+	}
+}
+
+func TestALoggerWritesNothingBelowItsLevel(t *testing.T) {
+	var out bytes.Buffer
+	log := NewLogger(&out, slog.LevelWarn)
+	log.Debug("one step")
+	log.Info("one fact")
+	log.Warn("one warning")
+	log.Error("one error")
+	if text := out.String(); strings.Contains(text, "one step") || strings.Contains(text, "one fact") || !strings.Contains(text, "one warning") || !strings.Contains(text, "one error") {
+		t.Errorf("a logger of warnings wrote:\n%s", text)
 	}
 }
 

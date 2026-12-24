@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 
 	"github.com/colligo-go/colligo/logf"
@@ -29,10 +30,14 @@ func (p *presentation) bind(fs *flag.FlagSet) {
 }
 
 func (p *presentation) logger(stderr io.Writer) *logf.Logger {
-	if !p.debug {
-		return nil
+	level := slog.LevelWarn
+	switch {
+	case p.debug:
+		level = slog.LevelDebug
+	case p.quiet:
+		level = slog.LevelError
 	}
-	return logf.NewLogger(stderr)
+	return logf.NewLogger(stderr, level)
 }
 
 func (p *presentation) validate() error {

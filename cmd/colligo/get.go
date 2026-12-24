@@ -73,7 +73,11 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log := s.presentation.logger(stderr)
+	screen, bar := stderr, s.startDownloadBar(stderr)
+	if bar != nil {
+		screen = bar
+	}
+	log := s.presentation.logger(screen)
 	net, limiter, err := dataTransport(net, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -89,11 +93,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		return verifier.ExitFatal
 	}
 
-	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
-	if log != nil {
-		opts.Logger = log
-	}
-	bar := s.startDownloadBar(stderr)
+	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
 	if bar != nil {
 		opts.Progress = bar.Update
 	}
@@ -139,22 +139,14 @@ func directory(raw string) (secret.Name, error) {
 }
 
 func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	var aimdOpts []downloader.AIMDOption
-	if log != nil {
-		aimdOpts = append(aimdOpts, downloader.WithAIMDLogger(log))
-	}
-	limiter, err := downloader.NewAIMD(aimdOpts...)
+	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
 	if net != nil {
 		return net, limiter, nil
 	}
-	opts := []transport.Option{transport.WithObserver(limiter.Observe)}
-	if log != nil {
-		opts = append(opts, transport.WithLogger(log))
-	}
-	client, err := transport.New(opts...)
+	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}

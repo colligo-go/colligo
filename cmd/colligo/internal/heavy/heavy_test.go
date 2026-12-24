@@ -231,6 +231,21 @@ func TestDebugLogsTheRequestsAndQuietKeepsTheVerdict(t *testing.T) {
 	}
 }
 
+func TestTheLogLevelDecidesWhichWarningsFetchShows(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	for level, want := range map[string]bool{"": true, "warn": true, "error": false} {
+		t.Setenv("COLLIGO_LOG_LEVEL", level)
+		if err := os.Remove(filepath.Join(c.dir, "ena", "PRJEB0001", "SRR0000001_1.fastq.gz")); err != nil {
+			t.Fatal(err)
+		}
+		code, _, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001")
+		if code != verifier.ExitOK || strings.Contains(stderr, "file recorded as done is gone") != want {
+			t.Errorf("COLLIGO_LOG_LEVEL=%q: exit %d, stderr %q", level, code, stderr)
+		}
+	}
+}
+
 func TestAnAccessionTheSourceDoesNotUnderstandIsAUsageError(t *testing.T) {
 	c := newCLI(t, publicENA)
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:not-an-accession")

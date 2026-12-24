@@ -136,10 +136,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var log *logf.Logger
-	if cfg.LogLevel == "debug" {
-		log = logf.NewLogger(stderr)
-	}
+	log := logf.NewLogger(stderr, cfg.LogLevel)
 	net, limiter, err := dataTransport(net, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -162,10 +159,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return codeOf(err)
 	}
 	announce(st, s, stderr)
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
-	if log != nil {
-		opts.Logger = log
-	}
+	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
 	var results []outcome
 	code := verifier.ExitOK
 	for _, t := range targets {
@@ -210,7 +204,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if err := cfg.ApplyEnv(config.Getenv); err != nil {
 		return cfg, err
 	}
-	flags := config.Flags{JournalMode: s.journalMode, Debug: s.debug}
+	flags := config.Flags{JournalMode: s.journalMode, Quiet: s.quiet, Debug: s.debug}
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
@@ -405,22 +399,14 @@ func shellQuote(v string) string {
 }
 
 func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	var aimdOpts []downloader.AIMDOption
-	if log != nil {
-		aimdOpts = append(aimdOpts, downloader.WithAIMDLogger(log))
-	}
-	limiter, err := downloader.NewAIMD(aimdOpts...)
+	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
 	if net != nil {
 		return net, limiter, nil
 	}
-	opts := []transport.Option{transport.WithObserver(limiter.Observe)}
-	if log != nil {
-		opts = append(opts, transport.WithLogger(log))
-	}
-	client, err := transport.New(opts...)
+	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
