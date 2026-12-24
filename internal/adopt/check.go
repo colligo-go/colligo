@@ -119,12 +119,11 @@ func look(db secret.Name, f File) (taken, string) {
 	case f.MD5 != "" && !md5Digits.MatchString(f.MD5):
 		return t, "its MD5 must have 32 hex digits"
 	}
-	root := secret.NewName(fsaccess.Resolve(db.Raw, "."))
-	path, err := fsaccess.Rel(root.Raw, f.Name.Raw)
+	path, err := f.Name.Rel(db.Dir())
 	if err != nil {
-		return t, fmt.Sprintf("it is outside the folder of the study, %s, and a study only holds files inside it", root)
+		return t, fmt.Sprintf("it is outside the folder of the study, %s, and a study only holds files inside it", db.Dir())
 	}
-	t.path = secret.NewName(path)
+	t.path = path
 	info, err := fsaccess.Stat(f.Name.Raw)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

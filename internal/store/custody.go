@@ -4,10 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"time"
 
-	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -79,7 +77,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 		}
 		f.Status = model.Status(status)
 		f.Path = secret.NewName(path.String)
-		f.Name = secret.NewName(fsaccess.Resolve(s.name.Raw, filepath.FromSlash(path.String)))
+		f.Name = s.root.Join(f.Path)
 		f.Expected = Declared{Size: size.Int64, MD5: md5.String, SHA256: sha256.String}
 		if reads.Valid {
 			f.Expected.Reads = &reads.Int64

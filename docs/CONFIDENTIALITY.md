@@ -92,6 +92,8 @@ The classification travels **inside** the `Name`. A `Name` is built only by the 
 
 `String()` returns `raw` if `restricted` is false and `opaque` if it is true.
 
+A name made from another keeps its classification. `Dir`, `Base`, `Join`, `Rel`, `Absolute`, `RealPath`, `WithSuffix` and `WithoutSuffix` give a `Name`, never text, so nothing has to classify the result again. A name joined to a restricted folder that is not restricted itself prints the opaque id of the folder and `[REDACTED]`: a classification that someone forgot shows less, not more.
+
 `Raw()` is the only door to the real value and requires an `FSAccess`: a token whose constructor is unexported and lives in the internal filesystem package. Export, log and manifest cannot obtain an `FSAccess`, therefore cannot call `Raw()` — the error is a compile error, not a runtime one. An earlier version of this section said that `Raw()` "returns an error in an export or log context"; that is not detectable at runtime without an explicit parameter, and was replaced by the token.
 
 ### `Endpoint`
@@ -113,6 +115,7 @@ Passing a raw `string` to one of those fields does not compile. This is what mak
 The guarantee above only holds if there is no side door. `logf` has no field typed for a path, URL or credential other than the `secret` types, but its generic `Str` field accepts any `string`, and nothing prevents `fmt.Sprintf("%s", raw)` followed by `logf.Str`, nor a `string` with a path crossing code that does not use `logf`. The closure is a custom `go/analysis` analyzer, running in CI:
 
 - It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess`, its test double `internal/fsfake`, and `transport`, each named in full: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
+- It forbids asking `internal/fsaccess` for a path as text (`Reveal`, `Absolute`, `RealPath`, `Rel`) outside `secret` and `internal/store`, which writes it in the database, and making a name from what another prints (`secret.NewName(name.String() + ".part")`): either would give a public name to a restricted file. The methods of `Name` do both.
 - It forbids `string` fields and parameters whose name matches `(?i)(path|url|uri|file|name|token|secret|key)` in core packages, except where annotated by type.
 - It fails the build, it does not emit a warning.
 
@@ -276,6 +279,7 @@ Every line of this table is a test. If any fails, the build fails.
 | Restricted body does not reach the database      | inspection of `raw_responses` after a restricted fetch |
 | `%v` of every domain type is safe                | reflection over the exported types; format and grep    |
 | `Raw()` unreachable outside the filesystem       | analyzer §3.1 and a negative compile test              |
+| A name made from a restricted one is restricted  | reflection over the methods of `Name`; analyzer §3.1   |
 | No host other than the configured ones           | the transport refuses it; instrumented dialer          |
 | Restricted database permission is `0600`         | stat after opening, including WAL and SHM              |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |

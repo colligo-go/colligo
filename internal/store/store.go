@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -22,7 +21,7 @@ type Store struct {
 	db          *sql.DB
 	name        secret.Name
 	file        secret.Name
-	root        string
+	root        secret.Name
 	mode        JournalMode
 	overridden  bool
 	filesystem  Filesystem
@@ -103,20 +102,18 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 			return nil, err
 		}
 	}
-	abs, err := fsaccess.Absolute(name.Raw)
+	db, err := name.Absolute()
 	if err != nil {
 		return nil, &OpenError{Name: name, Reason: "cannot resolve the path", Err: err}
 	}
-	s := &Store{name: secret.NewName(abs), root: filepath.Dir(abs), now: o.now, fs: o.fs}
-	file, err := fsaccess.RealPath(s.name.Raw)
-	if err != nil {
+	s := &Store{name: db, root: db.Dir(), now: o.now, fs: o.fs}
+	if s.file, err = db.RealPath(); err != nil {
 		return nil, &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
 	}
-	s.file = secret.NewName(file)
-	if err := s.resolveJournalMode(o, filepath.Dir(file)); err != nil {
+	if err := s.resolveJournalMode(o, fsaccess.Reveal(s.file.Dir().Raw)); err != nil {
 		return nil, err
 	}
-	s.db = sql.OpenDB(newConnector(dsnFor(abs, s.mode)))
+	s.db = sql.OpenDB(newConnector(dsnFor(fsaccess.Reveal(db.Raw), s.mode)))
 	s.db.SetMaxOpenConns(4)
 	if err := s.prepare(ctx, o); err != nil {
 		return nil, errors.Join(err, s.db.Close())

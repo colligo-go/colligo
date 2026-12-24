@@ -99,5 +99,5 @@ func (l FileList) nameOf(text string, fromStdin bool) (secret.Name, error) {
 	if fromStdin {
 		return secret.NewName(filepath.Clean(text)), nil
 	}
-	return secret.NewName(fsaccess.Resolve(l.Name.Raw, text)), nil
+	return l.Name.Dir().Join(secret.NewName(text)), nil
 }

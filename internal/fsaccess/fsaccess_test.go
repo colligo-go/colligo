@@ -22,17 +22,6 @@ func TestRevealCallsFnWithAnFSAccess(t *testing.T) {
 	}
 }
 
-func TestResolvePlacesAPathNextToTheNamedFile(t *testing.T) {
-	name := func(FSAccess) string { return "study/inputs/samples.csv" }
-	if got, want := Resolve(name, "reads/r1.fq"), "study/inputs/reads/r1.fq"; got != want {
-		t.Fatalf("Resolve() = %q, want %q", got, want)
-	}
-	bare := func(FSAccess) string { return "samples.csv" }
-	if got, want := Resolve(bare, "r1.fq"), "r1.fq"; got != want {
-		t.Fatalf("Resolve() = %q, want %q", got, want)
-	}
-}
-
 func TestAKeyIsTheAbsolutePathAndNeverPrintsIt(t *testing.T) {
 	here, err := os.Getwd()
 	if err != nil {

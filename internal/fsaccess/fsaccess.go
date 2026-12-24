@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 )
 
@@ -26,40 +25,20 @@ func Reveal(fn func(FSAccess) string) string { return fn(newFSAccess()) }
 // set and Dir clear, so a walk never follows it. Special is a pipe, a socket
 // or a device, where opening or reading can wait forever.
 type Entry struct {
-	Path    string
+	Base    string
 	Dir     bool
 	DirLink bool
 	Special bool
 }
 
-// Resolve returns the relative path rel placed in the directory that holds
-// name, ready for secret.NewName.
-func Resolve(name func(FSAccess) string, rel string) string {
-	return filepath.Join(filepath.Dir(Reveal(name)), rel)
-}
-
-// Below returns the path of name moved into the directory sub beside it,
-// ready for secret.NewName.
-func Below(name func(FSAccess) string, sub string) string {
-	path := Reveal(name)
-	return filepath.Join(filepath.Dir(path), sub, filepath.Base(path))
-}
-
-// Within returns the file base placed inside the directory dir, ready for
-// secret.NewName.
-func Within(dir func(FSAccess) string, base string) string {
-	return filepath.Join(Reveal(dir), base)
-}
-
-// Absolute returns name as an absolute path, ready for secret.NewName.
+// Absolute returns name as an absolute path, for secret.Name.Absolute.
 func Absolute(name func(FSAccess) string) (string, error) {
 	abs, err := filepath.Abs(Reveal(name))
 	return abs, sanitize(err)
 }
 
-// RealPath returns the path of the file name leads to once symbolic links
-// are followed, ready for secret.NewName. For a file that does not exist it
-// is the path creating name would give it.
+// RealPath returns the path of the file name leads to once symbolic links are
+// followed, for secret.Name.RealPath.
 func RealPath(name func(FSAccess) string) (string, error) {
 	path := Reveal(name)
 	file, err := filepath.EvalSymlinks(path)
@@ -159,24 +138,16 @@ func IsDir(name func(FSAccess) string) (bool, error) {
 
 func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 	root := Reveal(name)
-	info, err := os.Stat(root)
-	if err != nil {
-		return nil, sanitize(err)
-	}
-	if !info.IsDir() {
-		return []Entry{{Path: root}}, nil
-	}
 	items, err := os.ReadDir(root)
 	if err != nil {
 		return nil, sanitize(err)
 	}
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
-		path := filepath.Join(root, it.Name())
 		mode := it.Type()
-		entry := Entry{Path: path, Dir: it.IsDir()}
+		entry := Entry{Base: it.Name(), Dir: it.IsDir()}
 		if mode&os.ModeSymlink != 0 {
-			if target, err := os.Stat(path); err == nil {
+			if target, err := os.Stat(filepath.Join(root, it.Name())); err == nil {
 				mode = target.Mode()
 				entry.DirLink = target.IsDir()
 			}
@@ -184,7 +155,6 @@ func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 		entry.Special = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
 		out = append(out, entry)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }
 

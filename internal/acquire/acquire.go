@@ -65,7 +65,7 @@ func (o Options) settled() Options {
 }
 
 func within(dir secret.Name, base string) secret.Name {
-	return secret.NewName(fsaccess.Within(dir.Raw, base))
+	return dir.Join(secret.NewName(base))
 }
 
 // File is where one declared file stands after the run. Err is what ended it;
@@ -227,7 +227,7 @@ func planFiles(decl verifier.Declaration, opts Options) []planned {
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
 			base := a.Name.String()
-			beside := within(opts.Dir, base)
+			beside := opts.Dir.Join(a.Name)
 			name := beside
 			if opts.Place != nil {
 				name = opts.Place(s.Accession, a)

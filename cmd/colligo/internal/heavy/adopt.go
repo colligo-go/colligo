@@ -15,7 +15,6 @@ import (
 	"github.com/colligo-go/colligo/internal/adopt"
 	"github.com/colligo-go/colligo/internal/checksum"
 	"github.com/colligo-go/colligo/internal/custody"
-	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
@@ -180,21 +179,20 @@ func adoptUsage(req adopt.Request, one adopt.File, list string, paths []string) 
 
 func filesToAdopt(one adopt.File, list string, paths []string) ([]adopt.File, error) {
 	if list != "" {
-		name := secret.NewName(list)
-		abs, err := fsaccess.Absolute(name.Raw)
+		name, err := secret.NewName(list).Absolute()
 		if err != nil {
 			return nil, err
 		}
-		return adopt.ReadList(secret.NewName(abs))
+		return adopt.ReadList(name)
 	}
 	files := make([]adopt.File, len(paths))
 	for i, p := range paths {
-		abs, err := fsaccess.Absolute(secret.NewName(p).Raw)
+		name, err := secret.NewName(p).Absolute()
 		if err != nil {
 			return nil, err
 		}
 		files[i] = one
-		files[i].Name = secret.NewName(abs)
+		files[i].Name = name
 	}
 	return files, nil
 }

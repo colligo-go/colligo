@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -152,7 +151,7 @@ func (f File) ID() FileID { return FileIDFor(f.Sample, f.URL, f.Supersedes) }
 // named after its id, so that nothing of the old file is ever overwritten.
 func (f File) InPlaceOf(old FileID) File {
 	f.Supersedes = old
-	f.Name = secret.NewName(fsaccess.Below(f.Name.Raw, string(f.ID())[:8]))
+	f.Name = f.Name.Dir().Join(secret.NewName(string(f.ID())[:8])).Join(f.Name.Base())
 	return f
 }
 
@@ -177,7 +176,7 @@ type Change struct {
 // the row that stands for its sample and URL. A file not done takes the new
 // declaration; a done one is never written, for the caller to compare.
 func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
-	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+	rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
 	if err != nil {
 		return Redeclaration{}, fmt.Errorf("file %s: %w", f.Name, err)
 	}
@@ -191,7 +190,7 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		out = Redeclaration{Recorded: f}
-		head, found, err := currentRow(ctx, tx, r.s.name, f.Sample, f.URL)
+		head, found, err := currentRow(ctx, tx, r.s.root, f.Sample, f.URL)
 		switch {
 		case err != nil:
 			return err
@@ -200,7 +199,7 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 		case head.status == string(model.StatusSuperseded):
 			f = f.InPlaceOf(head.id)
 			out.Recorded = f
-			rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+			rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
 			if err != nil {
 				return err
 			}
@@ -245,7 +244,7 @@ type row struct {
 	md5, sha256 sql.NullString
 }
 
-func currentRow(ctx context.Context, tx *sql.Tx, db secret.Name, sample SampleID, url secret.Endpoint) (row, bool, error) {
+func currentRow(ctx context.Context, tx *sql.Tx, root secret.Name, sample SampleID, url secret.Endpoint) (row, bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected
 		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), url.String())
 	if err != nil {
@@ -259,7 +258,7 @@ func currentRow(ctx context.Context, tx *sql.Tx, db secret.Name, sample SampleID
 		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256); err != nil {
 			return row{}, false, err
 		}
-		h.name = secret.NewName(fsaccess.Resolve(db.Raw, filepath.FromSlash(rel)))
+		h.name = root.Join(secret.NewName(rel))
 		found = append(found, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -284,7 +283,7 @@ func (r *Run) Supersede(ctx context.Context, f File, reason string) error {
 	if !model.CanTransition(model.StatusDone, model.StatusSuperseded) {
 		return fmt.Errorf("the state machine has no transition from done to superseded")
 	}
-	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+	rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
 	if err != nil {
 		return fmt.Errorf("file %s: %w", f.Name, err)
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -92,7 +91,7 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	}
 	files := make([]secret.Name, len(m.Files))
 	for i, f := range m.Files {
-		files[i] = secret.NewName(fsaccess.Within(root.Raw, filepath.FromSlash(f.Name.String())))
+		files[i] = root.Join(f.Name)
 	}
 	opts.Progress.Expect(files)
 	out := Attestation{Manifest: m, Files: make([]Attested, len(m.Files))}
@@ -174,7 +173,7 @@ func (f File) groups(manifest secret.Name) ([][32]byte, error) {
 	case f.Outboard == "":
 		return nil, errors.New("it has no outboard for this file")
 	}
-	name := secret.NewName(fsaccess.Resolve(manifest.Raw, filepath.FromSlash(f.Outboard)))
+	name := manifest.Dir().Join(secret.NewName(f.Outboard))
 	outboard, err := contents(name, int64(count)*64)
 	if err != nil {
 		return nil, err

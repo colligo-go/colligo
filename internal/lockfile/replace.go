@@ -32,7 +32,7 @@ func PlaceFor(lock, root secret.Name) (Place, error) {
 		return Place{}, err
 	}
 	if root.String() == "" {
-		root = secret.NewName(fsaccess.Resolve(lock.Raw, "."))
+		root = lock.Dir()
 	}
 	return Place{Lock: lock, Root: root}, nil
 }
@@ -40,21 +40,19 @@ func PlaceFor(lock, root secret.Name) (Place, error) {
 // Names returns the name each file has relative to root, as a lock and a
 // manifest write it. A file outside root is a PlaceError.
 func Names(root secret.Name, files []secret.Name) ([]secret.Name, error) {
-	folder, err := fsaccess.Absolute(root.Raw)
+	folder, err := root.Absolute()
 	if err != nil {
 		return nil, err
 	}
 	names := make([]secret.Name, len(files))
 	for i, file := range files {
-		path, err := fsaccess.Absolute(file.Raw)
+		whole, err := file.Absolute()
 		if err != nil {
 			return nil, err
 		}
-		name, err := fsaccess.Rel(secret.NewName(folder).Raw, secret.NewName(path).Raw)
-		if err != nil {
+		if names[i], err = whole.Rel(folder); err != nil {
 			return nil, &PlaceError{Name: file, Reason: fmt.Sprintf("is outside %s, and files are named relative to one folder; give --root a folder that holds them all", root)}
 		}
-		names[i] = secret.NewName(name)
 	}
 	return names, nil
 }

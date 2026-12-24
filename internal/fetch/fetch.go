@@ -343,7 +343,7 @@ func (d *declaration) options(ctx context.Context, opts Options, run *store.Run)
 			if name, ok := d.places[placeKey(sample, a.Name)]; ok {
 				return name
 			}
-			return secret.NewName(fsaccess.Within(d.dir.Raw, a.Name.String()))
+			return d.dir.Join(a.Name)
 		},
 		Journal: func(sample string, a model.Artifact, name secret.Name) downloader.Journal {
 			if f, ok := d.files[name.String()]; ok {
@@ -413,9 +413,9 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		if !ok {
 			return fmt.Errorf("%s: the source no longer declares the file it swapped", old.Name)
 		}
-		beside := secret.NewName(fsaccess.Within(d.dir.Raw, a.Name.String()))
+		beside := d.dir.Join(a.Name)
 		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Name: beside, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}.InPlaceOf(recorded.ID())
-		sub := secret.NewName(fsaccess.Resolve(f.Name.Raw, "."))
+		sub := f.Name.Dir()
 		if err := fsaccess.MkdirAll(sub.Raw); err != nil {
 			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
 		}
@@ -487,7 +487,7 @@ func experimentDir(root secret.Name, sourceID, experiment string) (secret.Name, 
 	case strings.ContainsAny(base, "/\\\x00") || !utf8.ValidString(base) || len(base) > 255:
 		return secret.Name{}, fmt.Errorf("the experiment %q cannot name a directory", experiment)
 	}
-	return secret.NewName(fsaccess.Within(secret.NewName(fsaccess.Within(root.Raw, sourceID)).Raw, base)), nil
+	return root.Join(secret.NewName(sourceID)).Join(secret.NewName(base)), nil
 }
 
 func experimentType(req Request) string {
@@ -520,7 +520,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)
 		for _, a := range s.Artifacts {
-			members = append(members, store.SetMember{Identity: store.IdentityFor(sample, a.URL), Label: secret.NewName(s.Accession + "/" + a.Name.String())})
+			members = append(members, store.SetMember{Identity: store.IdentityFor(sample, a.URL), Label: secret.NewName(s.Accession).Join(a.Name)})
 		}
 	}
 	if err := run.SaveExperiment(ctx, store.Experiment{ID: exp.ID, Source: req.Source.ID(), Type: experimentType(req), ExpectedFileCount: len(members)}); err != nil {
@@ -562,14 +562,14 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 			if strings.ContainsAny(base, "/\\\x00") || base == "" || base == "." || base == ".." {
 				continue
 			}
-			name := secret.NewName(fsaccess.Within(dir.Raw, base))
+			name := dir.Join(a.Name)
 			f := store.File{Sample: sample.ID(), URL: a.URL, Name: name, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}
 			re, err := run.SaveFile(ctx, f)
 			if err != nil {
 				return out, err
 			}
 			name = re.Recorded.Name
-			if parent := secret.NewName(fsaccess.Resolve(name.Raw, ".")); parent.String() != dir.String() {
+			if parent := name.Dir(); parent.String() != dir.String() {
 				if err := fsaccess.MkdirAll(parent.Raw); err != nil {
 					return out, &downloader.DiskError{Name: parent, Op: "mkdir", Err: err}
 				}

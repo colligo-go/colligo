@@ -226,5 +226,5 @@ func reference(line int, column, raw string, sheet secret.Name) (Reference, erro
 	case filepath.IsAbs(raw):
 		return Reference{name: secret.NewName(filepath.Clean(raw)), kind: kindLocal}, nil
 	}
-	return Reference{name: secret.NewName(fsaccess.Resolve(sheet.Raw, raw)), kind: kindLocal}, nil
+	return Reference{name: sheet.Dir().Join(secret.NewName(raw)), kind: kindLocal}, nil
 }

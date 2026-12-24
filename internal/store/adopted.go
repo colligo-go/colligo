@@ -38,7 +38,7 @@ func pairOf(sample SampleID, rel string) string {
 func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample, files []AdoptedFile) ([]FileID, error) {
 	ids, paths := make([]FileID, len(files)), make([]string, len(files))
 	for i, f := range files {
-		rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+		rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
 		if err != nil {
 			return nil, fmt.Errorf("file %s: %w", f.Name, err)
 		}

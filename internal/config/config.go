@@ -287,7 +287,7 @@ func Parse(src []byte, base secret.Name) (Config, error) {
 		return Config{}, err
 	}
 	cfg := Default()
-	cfg.Study.DB = secret.NewName(fsaccess.Resolve(base.Raw, DefaultDatabase))
+	cfg.Study.DB = base.Dir().Join(secret.NewName(DefaultDatabase))
 	for _, header := range doc.order {
 		t := doc.tables[header]
 		section, id, err := sectionOf(header)
@@ -404,7 +404,7 @@ func resolve(text string, base secret.Name) secret.Name {
 	if filepath.IsAbs(text) {
 		return secret.NewName(filepath.Clean(text))
 	}
-	return secret.NewName(fsaccess.Resolve(base.Raw, text))
+	return base.Dir().Join(secret.NewName(text))
 }
 
 func Load(name secret.Name) (Config, error) {
@@ -443,11 +443,11 @@ var logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.Lev
 // is unset.
 func (c *Config) ApplyEnv(getenv func(string) string) error {
 	if v := getenv("COLLIGO_DB_PATH"); v != "" {
-		abs, err := fsaccess.Absolute(secret.NewName(v).Raw)
+		db, err := secret.NewName(v).Absolute()
 		if err != nil {
 			return &EnvError{Variable: "COLLIGO_DB_PATH", Reason: err.Error()}
 		}
-		c.Study.DB = secret.NewName(abs)
+		c.Study.DB = db
 	}
 	if v := getenv("COLLIGO_LOG_LEVEL"); v != "" {
 		level, ok := logLevels[v]
@@ -476,11 +476,11 @@ type Flags struct {
 
 func (c *Config) ApplyFlags(f Flags) error {
 	if f.DB != (secret.Name{}) {
-		abs, err := fsaccess.Absolute(f.DB.Raw)
+		db, err := f.DB.Absolute()
 		if err != nil {
 			return fmt.Errorf("--db: %w", err)
 		}
-		c.Study.DB = secret.NewName(abs)
+		c.Study.DB = db
 	}
 	switch f.JournalMode {
 	case "", "wal", "delete":

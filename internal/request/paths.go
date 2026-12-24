@@ -81,7 +81,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 		if err := ctx.Err(); err != nil {
 			return nil, nil, nil, err
 		}
-		name := secret.NewName(e.Path)
+		name := root.Join(secret.NewName(e.Base))
 		if e.Dir {
 			if !recursive || hidden(name) {
 				continue
@@ -130,6 +130,6 @@ func looksLikeData(name secret.Name) bool {
 	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
 		return true
 	}
-	nameContainer, nameContent := format.FromName(secret.NewName(strings.TrimSuffix(name.String(), partialSuffix)))
+	nameContainer, nameContent := format.FromName(name.WithoutSuffix(partialSuffix))
 	return nameContent != "" || (nameContainer != format.ContainerNone && container == format.ContainerNone)
 }

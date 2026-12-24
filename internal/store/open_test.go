@@ -181,7 +181,7 @@ func TestTheFilesystemIsTheOneBehindASymbolicLink(t *testing.T) {
 	if s.JournalMode() != JournalDelete {
 		t.Fatalf("journal mode %s: only the link is on a local filesystem", s.JournalMode())
 	}
-	if s.root != filepath.Dir(rawPath(link)) {
+	if s.root != link.Dir() {
 		t.Fatalf("the files of the study are looked for in %s, not beside the link", s.root)
 	}
 }

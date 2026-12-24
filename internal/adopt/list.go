@@ -78,5 +78,5 @@ func besideList(list secret.Name, raw string) secret.Name {
 	if filepath.IsAbs(raw) {
 		return secret.NewName(filepath.Clean(raw))
 	}
-	return secret.NewName(fsaccess.Resolve(list.Raw, raw))
+	return list.Dir().Join(secret.NewName(raw))
 }

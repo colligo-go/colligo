@@ -1,6 +1,6 @@
-// Package noleak is the go/analysis check of CONFIDENTIALITY.md §3.1: a
-// real-value accessor of secret.* called or kept outside the authorized
-// packages, and a string field or parameter named like a path or a credential.
+// Package noleak is the go/analysis check of CONFIDENTIALITY.md §3.1: the real
+// value of a secret.* taken outside the authorized packages, a name made out of
+// the text of another, and a string named like a path or a credential.
 package noleak
 
 import (
@@ -34,6 +34,14 @@ func allowedToReveal(pkgPath string) bool {
 	return false
 }
 
+func allowedPathAsText(pkgPath string) bool {
+	switch strings.TrimPrefix(pkgPath, module) {
+	case "secret", "internal/store":
+		return true
+	}
+	return allowedToReveal(pkgPath)
+}
+
 func exemptFromStringCheck(pkgPath string) bool {
 	inner := strings.TrimPrefix(pkgPath, module)
 	return allowedToReveal(pkgPath) ||
@@ -55,6 +63,15 @@ func run(pass *analysis.Pass) (any, error) {
 			call := n.(*ast.CallExpr)
 			if isTestFile(pass, call) {
 				return
+			}
+			if name, ok := givesPathAsText(pass, call); ok {
+				if !allowedPathAsText(pkgPath) {
+					pass.Reportf(call.Pos(), "fsaccess.%s gives a path as text, for secret and internal/store alone: use the methods of secret.Name, which keep it restricted", name)
+				}
+				return
+			}
+			if shown, ok := namedAfterText(pass, call); ok {
+				pass.Reportf(call.Pos(), "a name made from what %s prints, which is not its path when it is restricted: use the methods of secret.Name", shown)
 			}
 			switch fn := call.Fun.(type) {
 			case *ast.SelectorExpr:
@@ -95,6 +112,33 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return nil, nil
+}
+
+func givesPathAsText(pass *analysis.Pass, call *ast.CallExpr) (string, bool) {
+	fn := typeutil.StaticCallee(pass.TypesInfo, call)
+	if fn == nil || !strings.HasPrefix(fn.FullName(), module+"internal/fsaccess.") {
+		return "", false
+	}
+	results := fn.Signature().Results()
+	return fn.Name(), results.Len() > 0 && types.Identical(results.At(0).Type(), types.Typ[types.String])
+}
+
+func namedAfterText(pass *analysis.Pass, call *ast.CallExpr) (shown string, found bool) {
+	fn := typeutil.StaticCallee(pass.TypesInfo, call)
+	if fn == nil || fn.FullName() != module+"secret.NewName" {
+		return "", false
+	}
+	ast.Inspect(call.Args[0], func(n ast.Node) bool {
+		inner, ok := n.(*ast.CallExpr)
+		if !ok || found {
+			return !found
+		}
+		if text := typeutil.StaticCallee(pass.TypesInfo, inner); text != nil && text.FullName() == "("+module+"secret.Name).String" {
+			shown, found = receiverName(inner.Fun.(*ast.SelectorExpr).X), true
+		}
+		return !found
+	})
+	return shown, found
 }
 
 func keepsAccessor(pass *analysis.Pass, sel *ast.SelectorExpr, parent ast.Node) bool {

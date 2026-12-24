@@ -171,7 +171,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 		return code
 	}
 	defer st.Close()
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
+	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
 		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
@@ -270,11 +270,11 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if jobs && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
-	abs, err := fsaccess.Absolute(cfg.Study.DB.Raw)
+	db, err := cfg.Study.DB.Absolute()
 	if err != nil {
 		return cfg, err
 	}
-	cfg.Study.DB = secret.NewName(abs)
+	cfg.Study.DB = db
 	return cfg, nil
 }
 
@@ -389,12 +389,8 @@ func studyID(cfg config.Config) string {
 	return strings.TrimSuffix(filepath.Base(cfg.Study.DB.String()), filepath.Ext(cfg.Study.DB.String()))
 }
 
-func rootOf(cfg config.Config) secret.Name {
-	return secret.NewName(fsaccess.Resolve(cfg.Study.DB.Raw, "."))
-}
-
 func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
-	if err := fsaccess.MkdirAll(rootOf(cfg).Raw); err != nil {
+	if err := fsaccess.MkdirAll(cfg.Study.DB.Dir().Raw); err != nil {
 		return nil, err
 	}
 	opts := []store.Option{store.WithStudy(studyID(cfg), "public")}

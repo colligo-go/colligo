@@ -119,7 +119,7 @@ type careless struct {
 }
 
 func TestFmtPrintsAnUnexportedFieldRaw(t *testing.T) {
-	name := secret.RestrictedNameForTest("/clinic/patient-7.fastq.gz", "0a1b2c3d4e5f6a7b")
+	name := secret.RestrictedName("/clinic/patient-7.fastq.gz", "0a1b2c3d4e5f6a7b")
 	if out := fmt.Sprintf("%v", careless{List: []secret.Name{name}}); strings.Contains(out, "patient-7") {
 		t.Errorf("an exported field prints itself: %s", out)
 	}

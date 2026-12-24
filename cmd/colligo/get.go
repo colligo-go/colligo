@@ -114,11 +114,10 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 }
 
 func directory(raw string) (secret.Name, error) {
-	abs, err := fsaccess.Absolute(secret.NewName(raw).Raw)
+	dir, err := secret.NewName(raw).Absolute()
 	if err != nil {
 		return secret.Name{}, err
 	}
-	dir := secret.NewName(abs)
 	if err := fsaccess.MkdirAll(dir.Raw); err != nil {
 		return secret.Name{}, fmt.Errorf("cannot create the directory %s: %w", dir, err)
 	}

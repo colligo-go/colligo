@@ -253,11 +253,12 @@ func SaveOutboard(name secret.Name, root [32]byte, size int64, groups [][32]byte
 		return "", fmt.Errorf("%s: %w", folder, err)
 	}
 	base := fmt.Sprintf("%x.obao%d", root, facts.GroupLog)
-	file, outboard := secret.NewName(fsaccess.Within(folder.Raw, base)), facts.Outboard(size, groups)
+	file, outboard := folder.Join(secret.NewName(base)), facts.Outboard(size, groups)
 	if held, err := contents(file, int64(len(outboard))+1); err != nil || !bytes.Equal(held, outboard) {
 		if err := fsaccess.WriteAtomically(fsaccess.OS{}, file.Raw, outboard); err != nil {
 			return "", fmt.Errorf("%s was not written: %w", file, err)
 		}
 	}
-	return fsaccess.Rel(secret.NewName(fsaccess.Resolve(name.Raw, ".")).Raw, file.Raw)
+	called, err := file.Rel(name.Dir())
+	return called.String(), err
 }

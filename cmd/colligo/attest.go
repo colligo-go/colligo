@@ -8,7 +8,6 @@ import (
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/checksum"
-	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/manifest"
 	jsonout "github.com/colligo-go/colligo/internal/render/json"
@@ -47,7 +46,7 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	}
 	name, root := secret.NewName(*given), secret.NewName(*folder)
 	if *folder == "" {
-		root = secret.NewName(fsaccess.Resolve(name.Raw, "."))
+		root = name.Dir()
 	}
 	ctx, stop := doors.Interruptible()
 	defer stop()
