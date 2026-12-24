@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -737,11 +738,16 @@ func (s *session) recheck(ctx context.Context) (Result, error) {
 	if err != nil {
 		return s.outcome(), &StateError{Name: s.req.Name, Status: model.StatusDone, Reason: err.Error()}
 	}
+	change, diverging := "", divergingGroups(cvs, res.Groups)
+	switch {
+	case res.Size != s.state.Size:
+		change = fmt.Sprintf("its size changed from %d to %d bytes", s.state.Size, res.Size)
+	case len(diverging) > 0:
+		change = "its content no longer matches the groups verified when it was downloaded (" + facts.GroupList(diverging, len(cvs)) + ")"
+	}
 	var reasons []string
-	if res.Size != s.state.Size {
-		reasons = append(reasons, "its size changed")
-	} else if diverging := divergingGroups(cvs, res.Groups); len(diverging) > 0 {
-		reasons = append(reasons, "its content no longer matches the groups verified when it was downloaded")
+	if change != "" {
+		reasons = append(reasons, change)
 	}
 	if cause := checksumMismatch(s.req.Name, res, s.req.Expected); cause != nil {
 		reasons = append(reasons, cause.Error())
@@ -751,7 +757,7 @@ func (s *session) recheck(ctx context.Context) (Result, error) {
 	}
 	s.log("file recorded as done read again", logf.Int("bytes", res.Size), logf.Int("problems", int64(len(reasons))))
 	if len(reasons) > 0 {
-		return s.outcome(), &RecheckError{Name: s.req.Name, Reasons: reasons}
+		return s.outcome(), &RecheckError{Name: s.req.Name, Reasons: reasons, Change: change, Diverging: diverging}
 	}
 	return s.outcome(), nil
 }

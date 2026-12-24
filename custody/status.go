@@ -248,7 +248,7 @@ func failedCheck(d store.OpenDiscrepancy) bool {
 		return true
 	}
 	_, check := diagnoses.Lookup(d.Field)
-	return check
+	return check || d.Severity == model.Fatal
 }
 
 func rejectedRecords(open []store.OpenDiscrepancy) map[string][]string {
@@ -276,7 +276,7 @@ func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, str
 	}
 	switch {
 	case f.Status == model.StatusStale:
-		return CustodyInvalid, "verify found it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + repair(f), false
+		return CustodyInvalid, "a read found that it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + repair(f), false
 	case f.Status == model.StatusInvalid && !adopted:
 		return CustodyInvalid, "its download failed a check; fetch names it", false
 	case len(found) > 0:

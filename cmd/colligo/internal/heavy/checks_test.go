@@ -2,6 +2,7 @@ package heavy
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -230,6 +231,44 @@ func TestAShortMateIsForgottenOnceTheSourceReplacesIt(t *testing.T) {
 	c.fetch("--config", c.conf, "ena:PRJEB0001")
 	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
 		t.Errorf("exit %d after the source replaced the short mate\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf)
+	contains(t, stdout, "open discrepancies: 0 fatal, 0 blocking, 0 advisory\n", "✓ COMPLETE AND VERIFIED")
+}
+
+func TestADamageThatAFetchSeesIsInTheStudyUntilTheFileIsDownloadedAgain(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	rel := "ena/PRJEB0001/SRR0000001_2.fastq.gz"
+	c.flipKeepingStat(rel, 40)
+	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
+	if code != verifier.ExitFatal {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, c.relative(stdout), "1 of 2 files done\n", "  ✗ "+rel+"  stale: recorded as done, but its content no longer matches the groups verified when it was downloaded (group 0 of 1); ", "removing it lets fetch download it again\n")
+	for _, tc := range []struct {
+		run  func(...string) (int, string, string)
+		args []string
+		want string
+	}{
+		{c.status, nil, "  ✗ " + rel + "  invalid: "},
+		{c.status, nil, "  fatal  groups_diverged  " + rel + ": its content no longer matches the groups verified when it was downloaded (group 0 of 1)\n"},
+		{c.verify, nil, "  ✗ " + rel + "  stale: found by an earlier run and not read again: its content no longer matches the groups verified when it was downloaded (group 0 of 1); "},
+		{c.fetch, []string{"ena:PRJEB0001"}, "  ✗ " + rel + "  stale: "},
+		{c.status, nil, "open discrepancies: 1 fatal, 0 blocking, 0 advisory\n"},
+	} {
+		if code, stdout, _ := tc.run(append([]string{"--config", c.conf}, tc.args...)...); code != verifier.ExitFatal || !strings.Contains(c.relative(stdout), tc.want) {
+			t.Errorf("exit %d, no %q in\n%s", code, tc.want, c.relative(stdout))
+		}
+	}
+	if code, stdout, _ := c.lock("--out", filepath.Join(c.dir, "colligo.lock")); code != verifier.ExitFatal || !strings.Contains(stdout, "  ✗ "+rel+"  invalid: ") || !strings.Contains(stdout, "✗ NOT WRITTEN  1 file cannot be pinned") {
+		t.Errorf("the lock: exit %d\n%s", code, stdout)
+	}
+	if err := os.Remove(filepath.Join(c.dir, rel)); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Errorf("exit %d once the damaged file was removed\n%s", code, stdout)
 	}
 	_, stdout, _ = c.status("--config", c.conf)
 	contains(t, stdout, "open discrepancies: 0 fatal, 0 blocking, 0 advisory\n", "✓ COMPLETE AND VERIFIED")

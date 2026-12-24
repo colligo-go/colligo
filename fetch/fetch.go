@@ -80,10 +80,19 @@ type Failure struct {
 	Check model.Assertion
 }
 
-// Failures returns the checks failed by what arrived, those of the runs first.
-// A file that did not arrive is named by Files, with its error.
+// Failures returns the checks failed by what arrived, those of the runs first,
+// and by a done file that has the content verified and fails one now. A file
+// that did not arrive or that changed is named by Files, with its error.
 func (r Result) Failures() []Failure {
 	var out []Failure
+	add := func(run string, files []secret.Name, as []model.Assertion) {
+		for _, a := range as {
+			if a.Passed || a.Skipped || a.Severity.Rank() < model.Blocking.Rank() || a.ID == diagnoses.SourceFileMissing || a.ID == diagnoses.SourceRunFailed {
+				continue
+			}
+			out = append(out, Failure{Run: run, Files: files, Check: a})
+		}
+	}
 	if r.Report.Source != nil {
 		for _, run := range r.Report.Source.Runs {
 			var files []secret.Name
@@ -92,25 +101,19 @@ func (r Result) Failures() []Failure {
 					files = append(files, *f.Local)
 				}
 			}
-			for _, a := range run.Assertions {
-				if fails(a) && a.ID != diagnoses.SourceFileMissing {
-					out = append(out, Failure{Run: run.Accession, Files: files, Check: a})
-				}
-			}
+			add(run.Accession, files, run.Assertions)
 		}
 	}
 	for _, f := range r.Report.Files {
-		for _, a := range f.Assertions {
-			if fails(a) && a.ID != diagnoses.SourceRunFailed {
-				out = append(out, Failure{Files: []secret.Name{f.Name}, Check: a})
-			}
+		add("", []secret.Name{f.Name}, f.Assertions)
+	}
+	for _, f := range r.Files {
+		var recheck *downloader.RecheckError
+		if errors.As(f.Err, &recheck) && recheck.Change == "" {
+			add("", []secret.Name{f.Name}, f.Assertions)
 		}
 	}
 	return out
-}
-
-func fails(a model.Assertion) bool {
-	return !a.Passed && !a.Skipped && a.Severity.Rank() >= model.Blocking.Rank()
 }
 
 // SourceSetError is an experiment whose source declares another set of files
@@ -203,6 +206,20 @@ func (e *ReplacedError) Unwrap() error { return e.Err }
 
 func (*ReplacedError) Severity() model.Severity { return model.Blocking }
 
+// ChangedError is a done file whose content on disk is no longer the one
+// verified. The study holds it as stale, and nothing was written or deleted.
+type ChangedError struct {
+	Err error
+}
+
+func (e *ChangedError) Error() string {
+	return fmt.Sprintf("%v; it is now stale, and every result that used it is stale with it; it stays where it is, and removing it lets fetch download it again", e.Err)
+}
+
+func (e *ChangedError) Unwrap() error { return e.Err }
+
+func (*ChangedError) Severity() model.Severity { return model.Fatal }
+
 // SourceFailedError is a source whose metadata could not be read: nothing
 // was downloaded.
 type SourceFailedError struct {
@@ -263,7 +280,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
 		res.Complete = false
 	}
-	if err != nil {
+	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
 		return res, err
 	}
 	swapped, err := declared.settle(ctx, run, &res, 0, fetched)
@@ -274,6 +291,22 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	return res, declared.saveChecks(ctx, run, res)
+}
+
+func (d *declaration) markChanged(ctx context.Context, run *store.Run, files []acquire.File) error {
+	for i := range files {
+		f := &files[i]
+		var recheck *downloader.RecheckError
+		if !errors.As(f.Err, &recheck) || recheck.Change == "" {
+			continue
+		}
+		finding := store.Finding{Field: "groups_diverged", Declared: "the content verified when it was downloaded", Observed: recheck.Change}
+		if err := run.MarkStale(ctx, d.files[f.Name.String()].ID(), recheck.Diverging, finding); err != nil {
+			return err
+		}
+		f.Status, f.Err = model.StatusStale, &ChangedError{Err: f.Err}
+	}
+	return nil
 }
 
 func (d *declaration) saveChecks(ctx context.Context, run *store.Run, res Result) error {

@@ -99,7 +99,7 @@ func TestStatusIsFatalOnceVerifyFoundAFileDiverging(t *testing.T) {
 		t.Fatalf("verify exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ := c.status("--config", c.conf)
-	for _, want := range []string{"incomplete: 2 files (2 declared by the source) → 1 downloaded → 1 verified", "✗ " + rel + "  invalid: verify found it no longer matches", "open discrepancies: 1 fatal", "fatal  groups_diverged  " + rel + ": group 0 of 1", "✗ FATAL"} {
+	for _, want := range []string{"incomplete: 2 files (2 declared by the source) → 1 downloaded → 1 verified", "✗ " + rel + "  invalid: a read found that it no longer matches", "open discrepancies: 1 fatal", "fatal  groups_diverged  " + rel + ": group 0 of 1", "✗ FATAL"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
 		}
