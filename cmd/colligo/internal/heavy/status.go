@@ -15,7 +15,10 @@ import (
 
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/render/text"
+	"github.com/colligo-go/colligo/render/theme"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
@@ -66,7 +69,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitOK
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "colligo status: %v\nrun colligo status -h for the flags\n", err)
+		fmt.Fprintf(stderr, "colligo status: %s\nrun colligo status -h for the flags\n", printable.Text(err.Error()))
 		return verifier.ExitUsage
 	}
 	if fs.NArg() > 0 {
@@ -330,8 +333,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		lines = append(lines, interruption(r.Interrupted, s))
 	}
 	lines = append(lines, statusVerdict(r, code))
-	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
-	return err
+	return text.Write(w, theme.NoColor(), lines)
 }
 
 func statusVerdict(r custody.Report, code int) string {

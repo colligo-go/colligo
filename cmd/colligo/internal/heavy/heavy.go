@@ -24,8 +24,11 @@ import (
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/fetch"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/render/text"
+	"github.com/colligo-go/colligo/render/theme"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
@@ -109,7 +112,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return verifier.ExitOK
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "colligo fetch: %v\nrun colligo fetch -h for the flags\n", err)
+		fmt.Fprintf(stderr, "colligo fetch: %s\nrun colligo fetch -h for the flags\n", printable.Text(err.Error()))
 		return verifier.ExitUsage
 	}
 	if fs.NArg() == 0 {
@@ -581,8 +584,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		}
 	}
 	lines = append(lines, verdict(code, empty && !moves))
-	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
-	return err
+	return text.Write(w, theme.NoColor(), lines)
 }
 
 func nothingListed(source string) string {

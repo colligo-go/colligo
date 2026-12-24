@@ -17,7 +17,10 @@ import (
 	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/custody"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/render/text"
+	"github.com/colligo-go/colligo/render/theme"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
@@ -75,7 +78,7 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitOK
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "colligo verify: %v\nrun colligo verify -h for the flags\n", err)
+		fmt.Fprintf(stderr, "colligo verify: %s\nrun colligo verify -h for the flags\n", printable.Text(err.Error()))
 		return verifier.ExitUsage
 	}
 	switch {
@@ -219,8 +222,7 @@ func emitVerify(w io.Writer, res custody.Result, code int, s *fetchSettings) err
 		}
 	}
 	lines = append(lines, verifyVerdict(res, code, s.permissive))
-	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
-	return err
+	return text.Write(w, theme.NoColor(), lines)
 }
 
 func verifySummary(res custody.Result) string {

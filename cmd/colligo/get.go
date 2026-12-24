@@ -357,6 +357,9 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 		}
 		out = append(out, "  "+t.Apply(theme.Strong, note))
 	}
-	_, err := io.WriteString(w, strings.Join(out, "\n")+"\n\n")
+	if err := text.Write(w, t, out); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
 	return err
 }

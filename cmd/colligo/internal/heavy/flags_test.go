@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,6 +37,36 @@ func TestTheDBFlagMovesTheStudyAndNamesItAfterTheDatabase(t *testing.T) {
 	code, stdout, _ := c.verify("--config", c.conf, "--db", db, "--jobs", "1", "--deep")
 	if code != verifier.ExitOK || !strings.Contains(stdout, "2 verified") {
 		t.Fatalf("verify exit %d\n%s", code, stdout)
+	}
+}
+
+func TestNoPathOfAStudyActsOnTheTerminal(t *testing.T) {
+	const act = "\x1b[2K\r\u202e"
+	c := newCLI(t, unnamedENA)
+	db := filepath.Join(c.dir, act, "study.db")
+	c.ena.Fail("SRR0000001", "SRR0000001_2.fastq.gz", 404)
+	for _, step := range []struct {
+		run  func(...string) (int, string, string)
+		args []string
+	}{
+		{c.status, []string{"--config", c.conf, "--db", db}},
+		{c.verify, []string{"--config", c.conf, "--db", db}},
+		{c.fetch, []string{"--config", c.conf, "--db", db, "ena:PRJEB0001"}},
+		{c.verify, []string{"--config", c.conf, "--db", db, "--deep"}},
+		{c.status, []string{"--config", c.conf, "--db", db}},
+		{c.fetch, []string{"--" + act}},
+		{c.verify, []string{"--" + act}},
+		{c.status, []string{"--" + act}},
+	} {
+		_, stdout, stderr := step.run(step.args...)
+		if stdout+stderr == "" {
+			t.Errorf("%q says nothing", step.args)
+		}
+		for _, line := range strings.Split(stdout+stderr, "\n") {
+			if strings.ContainsFunc(line, func(r rune) bool { return !strconv.IsPrint(r) }) {
+				t.Errorf("%q writes %q", step.args, line)
+			}
+		}
 	}
 }
 

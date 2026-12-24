@@ -1141,6 +1141,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 - Green for ✓ verified, red for ✗ blocking with the verdict in bold, yellow for ! advisory, dim for secondary information such as sizes, times and the diagnosis id.
 - Colour only when the output is a terminal; `NO_COLOR` turns it off; `--color=auto|always|never` overrides.
 - Numbers right-aligned with thousands separators, sizes in human units (decimal: kB, MB, GB), prose wrapped to the terminal width. When the output is not a terminal its width is unknown and nothing is wrapped; tables never wrap.
+- Text that came with a name, a file or an answer of a server never acts on the terminal: a character that does not print as itself is shown as an escape (`\x1b`, `\n`). `text.Write`, which writes every line of a report, does it for the report, and formatting a `secret.Name` does it for messages. `Name.String`, the JSON and the files Colligo writes stay exact.
 - The progress of a long read goes to stderr, only when stderr is a terminal and not with `--quiet`, and never into the report. A read shorter than 100 ms draws nothing.
 - Friendlier never means softer: a failure is stated as a failure, with its exit code, in the first line.
 

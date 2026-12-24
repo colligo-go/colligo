@@ -2,8 +2,10 @@ package secret
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/printable"
 )
 
 // Name wraps a file name or path. Classification travels inside the value:
@@ -21,6 +23,12 @@ func (n Name) String() string {
 		return n.opaque
 	}
 	return n.raw
+}
+
+// Format writes the name for a person to read: a name that would move the
+// cursor or start another line is shown with escapes. String stays exact.
+func (n Name) Format(f fmt.State, verb rune) {
+	fmt.Fprintf(f, fmt.FormatString(f, verb), printable.Text(n.String()))
 }
 
 func (n Name) GoString() string             { return n.String() }

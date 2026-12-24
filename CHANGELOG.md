@@ -24,8 +24,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
 - `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
-
 - A redirect from https to plain http is refused (`InsecureRedirectError`) instead of followed.
+- Nothing in a name, in a file or in the answer of a server acts on the terminal. A character that does not print as itself is shown as an escape (`\x1b`, `\n`) in every report and message; the JSON and the files colligo writes stay exact. `get` and `fetch` refuse a source file name with a control character.
 
 ### Changed
 

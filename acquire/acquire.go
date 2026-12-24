@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
@@ -279,6 +280,8 @@ func unsafeName(base string) string {
 		return fmt.Sprintf("is longer than %d bytes", maxNameBytes)
 	case !utf8.ValidString(base):
 		return "is not UTF-8"
+	case strings.ContainsFunc(base, unicode.IsControl):
+		return "holds a control character"
 	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName || base == recordName:
 		return "is the name of a file get writes"
 	}

@@ -27,7 +27,7 @@ func TestErrorMessagesNameTheEndpointAndNeverCarryItsQuery(t *testing.T) {
 			name:  "content type",
 			steps: []http.HandlerFunc{html},
 			raw:   func(base string) string { return base + "/a?key=" + queryCanary },
-			want:  []string{"/a:", "unexpected content type text/html"},
+			want:  []string{"/a:", `unexpected content type "text/html"`},
 		},
 		{
 			name:  "response too large",

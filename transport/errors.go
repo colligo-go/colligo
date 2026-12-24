@@ -2,6 +2,7 @@ package transport
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/colligo-go/colligo/model"
@@ -53,9 +54,9 @@ type ContentTypeError struct {
 }
 
 func (e *ContentTypeError) Error() string {
-	got := e.Got
-	if got == "" {
-		got = "none"
+	got := "none"
+	if e.Got != "" {
+		got = strconv.Quote(e.Got)
 	}
 	return fmt.Sprintf("%s: unexpected content type %s", e.Endpoint, got)
 }
@@ -126,11 +127,11 @@ type SupersededError struct {
 }
 
 func (e *SupersededError) Error() string {
-	got := e.Got
-	if got == "" {
-		got = "none"
+	got := "none"
+	if e.Got != "" {
+		got = strconv.Quote(e.Got)
 	}
-	return fmt.Sprintf("%s: the source replaced the file (status %d, validator %s, earlier %s)", e.Endpoint, e.Status, got, e.Sent)
+	return fmt.Sprintf("%s: the source replaced the file (status %d, validator %s, earlier %q)", e.Endpoint, e.Status, got, e.Sent)
 }
 
 func (*SupersededError) Severity() model.Severity { return model.Blocking }

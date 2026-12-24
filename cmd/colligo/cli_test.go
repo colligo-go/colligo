@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -249,6 +250,36 @@ func TestOddFileNamesInReportJSONAndChecksums(t *testing.T) {
 	}
 	if outp, err := exec.Command("sha256sum", "-c", "colligo.sha256").CombinedOutput(); err != nil {
 		t.Fatalf("sha256sum -c: %v\n%s", err, outp)
+	}
+}
+
+func TestNothingInANameOrInAFileActsOnTheTerminal(t *testing.T) {
+	const act = "\x1b[2K\r\x1b]0;x\a\u009b2K\u202e"
+	dir := t.TempDir()
+	mates := func(other string) []byte { return []byte("@" + act + other + "/1\nACGT\n+\nFFFF\n") }
+	broken := put(t, dir, act+"\n✓ VERIFIED.fastq", []byte("@r\nACGT\n+\nFFF\n"))
+	r1, r2 := put(t, dir, act+"_R1.fastq", mates("a")), put(t, dir, act+"_R2.fastq", mates("b"))
+	gtf := put(t, dir, "a.gtf", []byte("##description: "+act+"\n##provider: "+act+"\n#!genome-build "+act+"\n"+act+cliGencodeGene))
+	fasta := put(t, dir, "a.fa", []byte(">"+act+"\nACGT\n>"+act+"\nACGT\n"))
+	sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2,strandedness\n"+act+","+act+"_R1.fastq,none"+act+".fastq,auto\n"))
+	missing := filepath.Join(dir, act+".fastq")
+	for _, args := range [][]string{
+		{"check", broken}, {"check", r1, r2}, {"check", gtf, fasta}, {"check", missing}, {"check", dir}, {"check", "--verbose", dir},
+		{"check", "--source", "ena:" + act, r1}, {"check", "--samplesheet", sheet}, {"check", "--samplesheet", broken},
+		{"validate", broken}, {"identify", gtf, fasta}, {"identify", missing}, {"get", act}, {act}, {"check", "--" + act}, {"explain", act},
+	} {
+		_, out, errText := invoke(args...)
+		if out+errText == "" {
+			t.Errorf("%q says nothing", args)
+		}
+		for _, line := range strings.Split(out+errText, "\n") {
+			if strings.ContainsFunc(line, func(r rune) bool { return !strconv.IsPrint(r) }) {
+				t.Errorf("%q writes %q", args, line)
+			}
+			if strings.HasPrefix(line, "✓ VERIFIED") && strings.Contains(line, ".fastq") {
+				t.Errorf("%q lets a name write its own verdict: %q", args, line)
+			}
+		}
 	}
 }
 
