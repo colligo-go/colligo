@@ -48,6 +48,7 @@ const (
 	ContentGTF     = "gtf"
 	ContentHTML    = "html"
 	ContentSRA     = "sra"
+	ContentSAM     = "sam"
 	ContentBAM     = "bam"
 	ContentCRAM    = "cram"
 	ContentZIP     = "zip"

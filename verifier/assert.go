@@ -223,6 +223,8 @@ func commonMistake(content string) (id, label string, mistaken bool) {
 	switch content {
 	case format.ContentSRA:
 		return diagnoses.InputSRA, "SRA", true
+	case format.ContentSAM:
+		return diagnoses.InputAlignment, "SAM", true
 	case format.ContentBAM:
 		return diagnoses.InputAlignment, "BAM", true
 	case format.ContentCRAM:

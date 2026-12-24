@@ -139,7 +139,7 @@ var catalogue = []Entry{
 	{
 		ID: InputAlignment, Mode: "M3", Severity: model.Blocking,
 		Observation: "The file is a {observed} alignment, which Colligo does not check yet, so it is not called verified.",
-		Cause:       "BAM and CRAM files hold reads already aligned to a reference; their structure is not verified in this version.",
+		Cause:       "SAM, BAM and CRAM files hold reads already aligned to a reference; their structure is not verified in this version.",
 		Action:      "Check the FASTQ files the alignment came from, and compare this file with the checksum its source published (md5sum or sha256sum).",
 	},
 	{

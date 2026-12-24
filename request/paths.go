@@ -49,7 +49,8 @@ func (p Paths) Resolve(ctx context.Context) (Found, error) {
 // Discover classifies the files of a directory by content. A file is a
 // candidate when its content is a known format or its name says it should
 // be one, so a web page saved as .gtf.gz is rejected instead of ignored. A
-// file named explicitly is always checked.
+// file named explicitly is always checked. A pipe, a socket or a device is
+// skipped unopened, since reading one may never end.
 func Discover(ctx context.Context, root secret.Name, recursive bool) (names []secret.Name, skipped, dirLinks []string, err error) {
 	isDir, err := fsaccess.IsDir(root.Raw)
 	if err != nil {
@@ -87,7 +88,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 		if hidden(name) {
 			continue
 		}
-		if looksLikeData(name) {
+		if !e.Special && looksLikeData(name) {
 			names = append(names, name)
 		} else {
 			skipped = append(skipped, name.String())
@@ -111,10 +112,10 @@ func looksLikeData(name secret.Name) bool {
 	head := make([]byte, headBytes)
 	n, _ := io.ReadFull(f, head)
 	container, content := format.Sniff(head[:n])
-	if container != format.ContainerNone || content == format.ContentFastq || content == format.ContentFasta || content == format.ContentGTF ||
-		content == format.ContentSRA || content == format.ContentCRAM {
+	switch content {
+	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
 		return true
 	}
 	nameContainer, nameContent := format.FromName(name)
-	return nameContainer != format.ContainerNone || nameContent != ""
+	return nameContent != "" || (nameContainer != format.ContainerNone && container == format.ContainerNone)
 }

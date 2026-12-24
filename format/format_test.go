@@ -260,14 +260,34 @@ func TestDetection(t *testing.T) {
 		t.Error("none")
 	}
 	for content, want := range map[string]string{
-		"@r\nA\n+\nI\n":               ContentFastq,
-		">s\nAC\n":                    ContentFasta,
-		"#!x\n":                       ContentGTF,
-		"1\ta\tb\tc\td\te\tf\tg\th\n": ContentGTF,
-		"<!DOCTYPE html>":             ContentHTML,
-		"  <html>":                    ContentHTML,
-		"random":                      ContentUnknown,
-		"":                            ContentUnknown,
+		"@r\nA\n+\nI\n":   ContentFastq,
+		">s\nAC\n":        ContentFasta,
+		"<!DOCTYPE html>": ContentHTML,
+		"  <html>":        ContentHTML,
+		"random":          ContentUnknown,
+		"":                ContentUnknown,
+
+		"1\tensembl\tgene\t11869\t14409\t.\t+\t.\tgene_id \"E\";\n":                               ContentGTF,
+		"chr1\tx\texon\t1\t9\t0.5\t.\t0\n":                                                        ContentGTF,
+		"# stringtie -o a.gtf\n\nchr1\tStringTie\ttranscript\t1\t9\t1000\t-\t.\tgene_id \"S\";\n": ContentGTF,
+		"##gff-version 3\n":            ContentGTF,
+		"#gtf-version 2.2\n":           ContentGTF,
+		"#!genome-build GRCh38.p14\n":  ContentGTF,
+		"##description: evidence\n":    ContentGTF,
+		"# a\n##provider: GENCODE\r\n": ContentGTF,
+
+		"@SQ\tSN:chr1\tLN:248956422\n":        ContentSAM,
+		"@HD\tVN:1.6\tSO:coordinate\n":        ContentSAM,
+		"@SQ1:30:FC\nACGT\n+\nFFFF\n":         ContentFastq,
+		"# My project\n\nNotes.\n":            ContentUnknown,
+		"# My project":                        ContentUnknown,
+		"# " + strings.Repeat("a.gtf ", 1000): ContentGTF,
+		"##fileformat=VCFv4.2\n" + strings.Repeat("##contig=<ID=chr1>\n", 400): ContentUnknown,
+		"# Program:featureCounts v2.0.1\n":                                     ContentUnknown,
+		"##fileformat=VCFv4.2\n##source=x\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\nchr1\t10\t.\tA\tT\t50\tPASS\t.\tGT\n": ContentUnknown,
+		"chr1\t100\t200\tpeak1\t7\t.\t3.1\t9.2\t6.0\n":      ContentUnknown,
+		"chr1\t100\t200\t1\t7\t+\t100\t200\t255,0,0\n":      ContentUnknown,
+		"gene\tchr\tstart\tend\tlen\tscore\tstrand\ta\tb\n": ContentUnknown,
 	} {
 		if got := DetectContent([]byte(content)); got != want {
 			t.Errorf("%q: got %s want %s", content, got, want)

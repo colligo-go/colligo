@@ -3,6 +3,7 @@ package format
 import (
 	"bytes"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/colligo-go/colligo/secret"
@@ -13,12 +14,19 @@ var (
 	sraMagic    = []byte("NCBI.sra")
 	bamMagic    = []byte("BAM\x01")
 	cramMagic   = []byte("CRAM")
+	vcfMagic    = []byte("##fileformat=")
 	zipMagic    = []byte("PK\x03\x04")
 	zipEmptyEnd = []byte("PK\x05\x06")
 	bgzfEOF     = []byte{
 		0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43, 0x02, 0x00,
 		0x1b, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
+)
+
+var (
+	samHeader    = regexp.MustCompile(`^@(?:HD|SQ|RG|PG|CO)\t`)
+	gtfHeader    = regexp.MustCompile(`^(?:##gff-version|#{1,2}gtf-version|##sequence-region|#!gen(?:ome|ebuild)-|##(?:description|provider|contact|format): )`)
+	featureStart = regexp.MustCompile(`^[^\t]+\t[^\t]*\t[^\t]*\t[0-9]+\t[0-9]+\t[^\t]*\t[-+.?]\t`)
 )
 
 func BGZFEOFBlock() []byte { return append([]byte(nil), bgzfEOF...) }
@@ -67,24 +75,37 @@ func DetectContent(head []byte) string {
 	if len(trimmed) == 0 {
 		return ContentUnknown
 	}
-	switch trimmed[0] {
-	case '<':
+	switch {
+	case trimmed[0] == '<':
 		return ContentHTML
-	case '@':
+	case samHeader.Match(trimmed):
+		return ContentSAM
+	case trimmed[0] == '@':
 		return ContentFastq
-	case '>':
+	case trimmed[0] == '>':
 		return ContentFasta
-	case '#':
-		return ContentGTF
-	}
-	line := head
-	if i := bytes.IndexByte(head, '\n'); i >= 0 {
-		line = head[:i]
-	}
-	if bytes.Count(line, []byte{'\t'}) == 8 {
+	case isGTF(trimmed):
 		return ContentGTF
 	}
 	return ContentUnknown
+}
+
+// isGTF tells an annotation from the many other texts whose comments start
+// with #: it has a header line of its own, or its first line of data is laid
+// out as a feature. Comments that fill the head decide nothing: they stay an
+// annotation, unless they start as a VCF.
+func isGTF(head []byte) bool {
+	for text := head; len(text) > 0; {
+		line, rest, _ := bytes.Cut(text, []byte{'\n'})
+		if gtfHeader.Match(line) {
+			return true
+		}
+		if line = bytes.TrimSuffix(line, []byte{'\r'}); len(line) > 0 && line[0] != '#' {
+			return featureStart.Match(line)
+		}
+		text = rest
+	}
+	return len(head) >= sniffContentBytes && !bytes.HasPrefix(head, vcfMagic)
 }
 
 // FromName infers container and content from a file name. The result is

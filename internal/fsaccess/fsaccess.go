@@ -22,11 +22,13 @@ func newFSAccess() FSAccess { return FSAccess{} }
 func Reveal(fn func(FSAccess) string) string { return fn(newFSAccess()) }
 
 // Entry is one directory entry. A symbolic link to a directory has DirLink
-// set and Dir clear, so a walk never follows it.
+// set and Dir clear, so a walk never follows it. Special is a pipe, a socket
+// or a device, where opening or reading can wait forever.
 type Entry struct {
 	Path    string
 	Dir     bool
 	DirLink bool
+	Special bool
 }
 
 // Resolve returns the relative path rel placed in the directory that holds
@@ -151,11 +153,15 @@ func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
 		path := filepath.Join(root, it.Name())
+		mode := it.Type()
 		entry := Entry{Path: path, Dir: it.IsDir()}
-		if it.Type()&os.ModeSymlink != 0 {
-			target, err := os.Stat(path)
-			entry.DirLink = err == nil && target.IsDir()
+		if mode&os.ModeSymlink != 0 {
+			if target, err := os.Stat(path); err == nil {
+				mode = target.Mode()
+				entry.DirLink = target.IsDir()
+			}
 		}
+		entry.Special = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
 		out = append(out, entry)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
