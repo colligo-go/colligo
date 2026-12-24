@@ -1,10 +1,12 @@
-package fsaccess
+package fsfake
 
 import (
 	"errors"
 	"io"
 	"path/filepath"
 	"sync"
+
+	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
 type OpKind string
@@ -45,16 +47,16 @@ var ErrHalted = errors.New("fault: the process is gone")
 // error the operation returns. A write that fails stores half of its bytes
 // first, as a disk that fills up does.
 type Faulty struct {
-	inner FS
+	inner fsaccess.FS
 	rule  func(Op) error
 	mu    sync.Mutex
 	seq   int
 	ops   []Op
 }
 
-var _ FS = (*Faulty)(nil)
+var _ fsaccess.FS = (*Faulty)(nil)
 
-func NewFaulty(inner FS, rule func(Op) error) *Faulty {
+func NewFaulty(inner fsaccess.FS, rule func(Op) error) *Faulty {
 	if rule == nil {
 		rule = func(Op) error { return nil }
 	}
@@ -79,9 +81,9 @@ func (f *Faulty) check(kind OpKind, base string, offset int64, n int) error {
 	return f.rule(op)
 }
 
-func baseOf(p Path) string { return filepath.Base(Reveal(p)) }
+func baseOf(p fsaccess.Path) string { return filepath.Base(fsaccess.Reveal(p)) }
 
-func (f *Faulty) Open(p Path) (File, error) {
+func (f *Faulty) Open(p fsaccess.Path) (fsaccess.File, error) {
 	file, err := f.inner.Open(p)
 	if err != nil {
 		return nil, err
@@ -89,7 +91,7 @@ func (f *Faulty) Open(p Path) (File, error) {
 	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
 }
 
-func (f *Faulty) OpenWrite(p Path) (File, error) {
+func (f *Faulty) OpenWrite(p fsaccess.Path) (fsaccess.File, error) {
 	if err := f.check(OpOpenWrite, baseOf(p), 0, 0); err != nil {
 		return nil, err
 	}
@@ -100,34 +102,34 @@ func (f *Faulty) OpenWrite(p Path) (File, error) {
 	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
 }
 
-func (f *Faulty) Exists(p Path) (bool, error) { return f.inner.Exists(p) }
+func (f *Faulty) Exists(p fsaccess.Path) (bool, error) { return f.inner.Exists(p) }
 
-func (f *Faulty) Space(p Path) (Space, error) { return f.inner.Space(p) }
+func (f *Faulty) Space(p fsaccess.Path) (fsaccess.Space, error) { return f.inner.Space(p) }
 
-func (f *Faulty) Lock(p Path) (io.Closer, error) { return f.inner.Lock(p) }
+func (f *Faulty) Lock(p fsaccess.Path) (io.Closer, error) { return f.inner.Lock(p) }
 
-func (f *Faulty) Rename(from, to Path) error {
+func (f *Faulty) Rename(from, to fsaccess.Path) error {
 	if err := f.check(OpRename, baseOf(to), 0, 0); err != nil {
 		return err
 	}
 	return f.inner.Rename(from, to)
 }
 
-func (f *Faulty) Replace(from, to Path) error {
+func (f *Faulty) Replace(from, to fsaccess.Path) error {
 	if err := f.check(OpReplace, baseOf(to), 0, 0); err != nil {
 		return err
 	}
 	return f.inner.Replace(from, to)
 }
 
-func (f *Faulty) SyncDir(p Path) error {
+func (f *Faulty) SyncDir(p fsaccess.Path) error {
 	if err := f.check(OpSyncDir, baseOf(p), 0, 0); err != nil {
 		return err
 	}
 	return f.inner.SyncDir(p)
 }
 
-func (f *Faulty) Remove(p Path) error {
+func (f *Faulty) Remove(p fsaccess.Path) error {
 	if err := f.check(OpRemove, baseOf(p), 0, 0); err != nil {
 		return err
 	}
@@ -136,7 +138,7 @@ func (f *Faulty) Remove(p Path) error {
 
 type faultyFile struct {
 	fs    *Faulty
-	inner File
+	inner fsaccess.File
 	base  string
 }
 
@@ -179,6 +181,6 @@ func (f *faultyFile) Truncate(size int64) error {
 	return f.inner.Truncate(size)
 }
 
-func (f *faultyFile) Size() (int64, error)  { return f.inner.Size() }
-func (f *faultyFile) Stamp() (Stamp, error) { return f.inner.Stamp() }
-func (f *faultyFile) Close() error          { return f.inner.Close() }
+func (f *faultyFile) Size() (int64, error)           { return f.inner.Size() }
+func (f *faultyFile) Stamp() (fsaccess.Stamp, error) { return f.inner.Stamp() }
+func (f *faultyFile) Close() error                   { return f.inner.Close() }

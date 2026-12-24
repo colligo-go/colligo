@@ -12,7 +12,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/crashtest"
 	"github.com/colligo-go/colligo/internal/facts"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -24,14 +24,14 @@ const (
 	powerLost     crashMode = "power-loss"
 )
 
-func referenceOps(t *testing.T, content []byte, prepare func(*rig)) []fsaccess.Op {
+func referenceOps(t *testing.T, content []byte, prepare func(*rig)) []fsfake.Op {
 	t.Helper()
 	r := newRig(t, content)
 	if prepare != nil {
 		prepare(r)
 	}
 	r.expectDone(r.get())
-	var ops []fsaccess.Op
+	var ops []fsfake.Op
 	for _, op := range r.faulty.Ops() {
 		if op.Seq > 0 {
 			ops = append(ops, op)
@@ -40,7 +40,7 @@ func referenceOps(t *testing.T, content []byte, prepare func(*rig)) []fsaccess.O
 	return ops
 }
 
-func crashPoints(ops []fsaccess.Op, sample, limit int, seed int64) []int {
+func crashPoints(ops []fsfake.Op, sample, limit int, seed int64) []int {
 	total := len(ops)
 	if os.Getenv("COLLIGO_SLOW") != "" || total <= sample {
 		points := make([]int, total)
@@ -51,8 +51,8 @@ func crashPoints(ops []fsaccess.Op, sample, limit int, seed int64) []int {
 	}
 	chosen := map[int]bool{1: true, total: true}
 	for _, op := range ops {
-		ordering := op.Kind == fsaccess.OpRename ||
-			(onPart(op) && (op.Kind == fsaccess.OpSync || op.Kind == fsaccess.OpSyncDir || op.Kind == fsaccess.OpTruncate))
+		ordering := op.Kind == fsfake.OpRename ||
+			(onPart(op) && (op.Kind == fsfake.OpSync || op.Kind == fsfake.OpSyncDir || op.Kind == fsfake.OpTruncate))
 		if ordering {
 			chosen[op.Seq] = true
 			if op.Seq < total {
@@ -79,22 +79,22 @@ func crashPoints(ops []fsaccess.Op, sample, limit int, seed int64) []int {
 
 type crash struct {
 	label string
-	match func(fsaccess.Op) bool
+	match func(fsfake.Op) bool
 	nth   int
 	after bool
 }
 
-func (c crash) halt() func(fsaccess.Op) error {
+func (c crash) halt() func(fsfake.Op) error {
 	var seen atomic.Int32
 	var halted atomic.Bool
-	return func(op fsaccess.Op) error {
+	return func(op fsfake.Op) error {
 		if halted.Load() {
-			return fsaccess.ErrHalted
+			return fsfake.ErrHalted
 		}
 		if c.match(op) && int(seen.Add(1)) == max(c.nth, 1) {
 			halted.Store(true)
 			if !c.after {
-				return fsaccess.ErrHalted
+				return fsfake.ErrHalted
 			}
 		}
 		return nil
@@ -103,19 +103,19 @@ func (c crash) halt() func(fsaccess.Op) error {
 
 var steps = []struct {
 	label string
-	match func(fsaccess.Op) bool
+	match func(fsfake.Op) bool
 }{
-	{"first write of a group", func(op fsaccess.Op) bool {
-		return op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset > 0 && op.Offset%facts.GroupSize == 0
+	{"first write of a group", func(op fsfake.Op) bool {
+		return op.Kind == fsfake.OpWrite && onPart(op) && op.Offset > 0 && op.Offset%facts.GroupSize == 0
 	}},
-	{"sync of the part", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && onPart(op) }},
-	{"sync of the journal", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && !onPart(op) }},
-	{"commit", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpReplace }},
-	{"sync of a directory", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSyncDir }},
-	{"rename", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpRename }},
+	{"sync of the part", func(op fsfake.Op) bool { return op.Kind == fsfake.OpSync && onPart(op) }},
+	{"sync of the journal", func(op fsfake.Op) bool { return op.Kind == fsfake.OpSync && !onPart(op) }},
+	{"commit", func(op fsfake.Op) bool { return op.Kind == fsfake.OpReplace }},
+	{"sync of a directory", func(op fsfake.Op) bool { return op.Kind == fsfake.OpSyncDir }},
+	{"rename", func(op fsfake.Op) bool { return op.Kind == fsfake.OpRename }},
 }
 
-func crashesAtEachStep(ops []fsaccess.Op, seed int64) []crash {
+func crashesAtEachStep(ops []fsfake.Op, seed int64) []crash {
 	rng := rand.New(rand.NewSource(seed))
 	var out []crash
 	for _, step := range steps {
@@ -161,7 +161,7 @@ func runCrashHarness(t *testing.T, content []byte, prepare func(*rig), sample, l
 	t.Logf("%d operations in the reference run, crashing at %d of them", len(ops), len(points))
 	var crashes []crash
 	for _, point := range points {
-		crashes = append(crashes, crash{label: "at operation " + strconv.Itoa(point), match: func(op fsaccess.Op) bool { return op.Seq == point }})
+		crashes = append(crashes, crash{label: "at operation " + strconv.Itoa(point), match: func(op fsfake.Op) bool { return op.Seq == point }})
 	}
 	crashAtEach(t, content, prepare, crashes)
 }
@@ -242,10 +242,10 @@ func TestDamageWhileVerifyingWithoutAChecksumIsCaughtByTheRoot(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.req.Expected.MD5 = ""
 	r.origin.cutAt[1] = facts.GroupSize + facts.GroupSize/2
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpReplace {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpReplace {
 			if st, err := r.journal().Load(context.Background()); err == nil && st.Status() == model.StatusVerifying {
-				return fsaccess.ErrHalted
+				return fsfake.ErrHalted
 			}
 		}
 		return nil

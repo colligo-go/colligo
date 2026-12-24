@@ -8,18 +8,19 @@ import (
 
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
 
-type unsupportedSpace struct{ *fsaccess.Mem }
+type unsupportedSpace struct{ *fsfake.Mem }
 
 func (unsupportedSpace) Space(fsaccess.Path) (fsaccess.Space, error) {
 	return fsaccess.Space{}, errors.ErrUnsupported
 }
 
 func TestSpaceCheckWantsWhatRemainsWithAFivePercentMargin(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	at := secret.NewName("/study/x")
 	mem.SetSpace(fsaccess.Space{Free: 1050, Total: 1 << 40})
 	if err := NewSpaceGuard(mem, at, 1000, nil).Check(); err != nil {
@@ -41,7 +42,7 @@ func TestSpaceCheckWantsWhatRemainsWithAFivePercentMargin(t *testing.T) {
 }
 
 func TestSpaceWarnsOnceAboveNinetyFivePercentAndWhenItCannotTell(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	mem.SetSpace(fsaccess.Space{Free: 40, Total: 1000})
 	log := &recordingLogger{}
 	g := NewSpaceGuard(mem, secret.NewName("/study/x"), 10, log)
@@ -69,8 +70,8 @@ func TestSpaceRecheckEndsTheDownloadBeforeTheDiskFillsAndKeepsWhatWasVerified(t 
 	size := int64(len(r.origin.content))
 	guard := NewSpaceGuard(r.mem, r.req.Name, size, nil)
 	guard.every = facts.GroupSize
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset >= facts.GroupSize {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpWrite && onPart(op) && op.Offset >= facts.GroupSize {
 			r.mem.SetSpace(fsaccess.Space{Free: 1 << 20, Total: 1 << 40})
 		}
 		return nil
@@ -97,7 +98,7 @@ func TestSpaceRecheckEndsTheDownloadBeforeTheDiskFillsAndKeepsWhatWasVerified(t 
 }
 
 func TestSpaceRecheckWantsOnlyWhatIsStillToWrite(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	g := NewSpaceGuard(mem, secret.NewName("/study/x"), 1000, nil)
 	g.every = 100
 	mem.SetSpace(fsaccess.Space{Free: 1050, Total: 1 << 40})

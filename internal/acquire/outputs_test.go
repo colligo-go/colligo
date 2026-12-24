@@ -10,6 +10,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -17,23 +18,23 @@ func TestAFailedWriteOfAnOutputLeavesTheOldOneOrTheNewOneWhole(t *testing.T) {
 	const old, next = "sample,fastq_1,fastq_2,strandedness\nold,a.fastq.gz,,auto\n", "sample,fastq_1,fastq_2,strandedness\nnew,b.fastq.gz,,auto\n"
 	name := secret.NewName("/study/samplesheet.csv")
 	cases := []struct {
-		kind fsaccess.OpKind
+		kind fsfake.OpKind
 		base string
 		err  error
 	}{
-		{fsaccess.OpOpenWrite, "samplesheet.csv.tmp", syscall.EACCES},
-		{fsaccess.OpTruncate, "samplesheet.csv.tmp", syscall.EIO},
-		{fsaccess.OpWrite, "samplesheet.csv.tmp", syscall.ENOSPC},
-		{fsaccess.OpWrite, "samplesheet.csv.tmp", fsaccess.ErrShortWrite},
-		{fsaccess.OpSync, "samplesheet.csv.tmp", syscall.EIO},
-		{fsaccess.OpReplace, "samplesheet.csv", syscall.EXDEV},
-		{fsaccess.OpSyncDir, "samplesheet.csv", syscall.EIO},
+		{fsfake.OpOpenWrite, "samplesheet.csv.tmp", syscall.EACCES},
+		{fsfake.OpTruncate, "samplesheet.csv.tmp", syscall.EIO},
+		{fsfake.OpWrite, "samplesheet.csv.tmp", syscall.ENOSPC},
+		{fsfake.OpWrite, "samplesheet.csv.tmp", fsfake.ErrShortWrite},
+		{fsfake.OpSync, "samplesheet.csv.tmp", syscall.EIO},
+		{fsfake.OpReplace, "samplesheet.csv", syscall.EXDEV},
+		{fsfake.OpSyncDir, "samplesheet.csv", syscall.EIO},
 	}
 	for _, c := range cases {
 		t.Run(string(c.kind)+" "+c.err.Error(), func(t *testing.T) {
-			mem := fsaccess.NewMem()
+			mem := fsfake.NewMem()
 			mem.Put(fsaccess.Path(name.Raw), []byte(old))
-			faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+			faulty := fsfake.NewFaulty(mem, func(op fsfake.Op) error {
 				if op.Kind == c.kind && op.Base == c.base {
 					return c.err
 				}
@@ -41,7 +42,7 @@ func TestAFailedWriteOfAnOutputLeavesTheOldOneOrTheNewOneWhole(t *testing.T) {
 			})
 			err := writeAtomically(faulty, name, []byte(next))
 			var disk *downloader.DiskError
-			short := errors.Is(c.err, fsaccess.ErrShortWrite)
+			short := errors.Is(c.err, fsfake.ErrShortWrite)
 			if !errors.As(err, &disk) || disk.Name != name || errors.Is(err, c.err) == short {
 				t.Fatalf("got %v, want a DiskError of the samplesheet for %v", err, c.err)
 			}
@@ -71,13 +72,13 @@ func outputsIn(t *testing.T, fsys fsaccess.FS, r *Result) *outputs {
 }
 
 func TestAnOutputThatCannotBeRemovedStopsTheRun(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	var r Result
 	if err := outputsIn(t, mem, &r).write("colligo.lock", []byte("stale lock\n")); err != nil {
 		t.Fatal(err)
 	}
-	faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRemove {
+	faulty := fsfake.NewFaulty(mem, func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRemove {
 			return syscall.EACCES
 		}
 		return nil
@@ -90,17 +91,17 @@ func TestAnOutputThatCannotBeRemovedStopsTheRun(t *testing.T) {
 }
 
 func TestAnOutputLeftByAKilledRunIsStillItsOwn(t *testing.T) {
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	killed := false
-	faulty := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+	faulty := fsfake.NewFaulty(mem, func(op fsfake.Op) error {
 		if killed {
-			return fsaccess.ErrHalted
+			return fsfake.ErrHalted
 		}
-		killed = op.Kind == fsaccess.OpReplace && op.Base == SamplesheetName
+		killed = op.Kind == fsfake.OpReplace && op.Base == SamplesheetName
 		return nil
 	})
 	var r Result
-	if err := outputsIn(t, faulty, &r).write(SamplesheetName, []byte("first\n")); !errors.Is(err, fsaccess.ErrHalted) {
+	if err := outputsIn(t, faulty, &r).write(SamplesheetName, []byte("first\n")); !errors.Is(err, fsfake.ErrHalted) {
 		t.Fatalf("the run was not killed: %v", err)
 	}
 	if err := outputsIn(t, mem, &r).write(SamplesheetName, []byte("second\n")); err != nil {
@@ -114,7 +115,7 @@ func TestAnOutputLeftByAKilledRunIsStillItsOwn(t *testing.T) {
 func TestAnOutputWrittenWholeSurvivesAPowerLoss(t *testing.T) {
 	const old, next = "sample,fastq_1,fastq_2,strandedness\nold,a.fastq.gz,,auto\n", "sample,fastq_1,fastq_2,strandedness\nnew,b.fastq.gz,,auto\n"
 	name := secret.NewName("/study/samplesheet.csv")
-	mem := fsaccess.NewMem()
+	mem := fsfake.NewMem()
 	mem.Put(fsaccess.Path(name.Raw), []byte(old))
 	if err := writeAtomically(mem, name, []byte(next)); err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ func TestOnlyWhatGetWroteIsReplacedOrRemoved(t *testing.T) {
 	const first, second, mine = "first\n", "second\n", "mine\n"
 	for _, c := range []struct {
 		label  string
-		before func(t *testing.T, mem *fsaccess.Mem)
+		before func(t *testing.T, mem *fsfake.Mem)
 		act    func(*outputs) error
 		want   string
 		kept   []Kept
@@ -147,7 +148,7 @@ func TestOnlyWhatGetWroteIsReplacedOrRemoved(t *testing.T) {
 		{"removes nothing when there is nothing", nil, removing, "", nil},
 	} {
 		t.Run(c.label, func(t *testing.T) {
-			mem := fsaccess.NewMem()
+			mem := fsfake.NewMem()
 			if c.before != nil {
 				c.before(t, mem)
 			}
@@ -174,26 +175,26 @@ func writing(data string) func(*outputs) error {
 
 func removing(o *outputs) error { return o.remove(SamplesheetName) }
 
-func wrote(data string) func(*testing.T, *fsaccess.Mem) {
-	return func(t *testing.T, mem *fsaccess.Mem) {
+func wrote(data string) func(*testing.T, *fsfake.Mem) {
+	return func(t *testing.T, mem *fsfake.Mem) {
 		if err := outputsIn(t, mem, &Result{}).write(SamplesheetName, []byte(data)); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func put(data string) func(*testing.T, *fsaccess.Mem) {
-	return func(_ *testing.T, mem *fsaccess.Mem) {
+func put(data string) func(*testing.T, *fsfake.Mem) {
+	return func(_ *testing.T, mem *fsfake.Mem) {
 		mem.Put(fsaccess.Path(secret.NewName("/study/samplesheet.csv").Raw), []byte(data))
 	}
 }
 
-func damageRecord(_ *testing.T, mem *fsaccess.Mem) {
+func damageRecord(_ *testing.T, mem *fsfake.Mem) {
 	mem.Put(fsaccess.Path(secret.NewName("/study/"+recordName).Raw), []byte("{"))
 }
 
-func then(steps ...func(*testing.T, *fsaccess.Mem)) func(*testing.T, *fsaccess.Mem) {
-	return func(t *testing.T, mem *fsaccess.Mem) {
+func then(steps ...func(*testing.T, *fsfake.Mem)) func(*testing.T, *fsfake.Mem) {
+	return func(t *testing.T, mem *fsfake.Mem) {
 		for _, step := range steps {
 			step(t, mem)
 		}
@@ -202,9 +203,9 @@ func then(steps ...func(*testing.T, *fsaccess.Mem)) func(*testing.T, *fsaccess.M
 
 func TestACrashWhileAnOutputIsWrittenNeverMakesItSomeoneElses(t *testing.T) {
 	const first, second = "first\n", "second\n"
-	reference := fsaccess.NewMem()
+	reference := fsfake.NewMem()
 	wrote(first)(t, reference)
-	counting := fsaccess.NewFaulty(reference, nil)
+	counting := fsfake.NewFaulty(reference, nil)
 	if err := outputsIn(t, counting, &Result{}).write(SamplesheetName, []byte(second)); err != nil {
 		t.Fatal(err)
 	}
@@ -214,11 +215,11 @@ func TestACrashWhileAnOutputIsWrittenNeverMakesItSomeoneElses(t *testing.T) {
 	}
 	for point := 1; point <= total; point++ {
 		for _, power := range []bool{false, true} {
-			mem := fsaccess.NewMem()
+			mem := fsfake.NewMem()
 			wrote(first)(t, mem)
-			halted := fsaccess.NewFaulty(mem, func(op fsaccess.Op) error {
+			halted := fsfake.NewFaulty(mem, func(op fsfake.Op) error {
 				if op.Seq >= point {
-					return fsaccess.ErrHalted
+					return fsfake.ErrHalted
 				}
 				return nil
 			})

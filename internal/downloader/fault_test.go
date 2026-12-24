@@ -10,17 +10,17 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/facts"
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 )
 
-func writeAt(from int64) func(fsaccess.Op) bool {
-	return func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset >= from }
+func writeAt(from int64) func(fsfake.Op) bool {
+	return func(op fsfake.Op) bool { return op.Kind == fsfake.OpWrite && onPart(op) && op.Offset >= from }
 }
 
-func once(match func(fsaccess.Op) bool, err error) func(fsaccess.Op) error {
+func once(match func(fsfake.Op) bool, err error) func(fsfake.Op) error {
 	var fired atomic.Bool
-	return func(op fsaccess.Op) error {
+	return func(op fsfake.Op) error {
 		if match(op) && fired.CompareAndSwap(false, true) {
 			return err
 		}
@@ -64,8 +64,8 @@ func TestENOSPCInTheFirstGroupStillSavesSizeAndValidator(t *testing.T) {
 func TestFailedFsyncEndsTheSessionAndItsGroupIsNeverVerified(t *testing.T) {
 	r := newRig(t, largeContent())
 	syncs := 0
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpSync && onPart(op) {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpSync && onPart(op) {
 			syncs++
 			if syncs == 2 {
 				return syscall.EIO
@@ -91,7 +91,7 @@ func TestFailedFsyncEndsTheSessionAndItsGroupIsNeverVerified(t *testing.T) {
 
 func TestFailedFsyncInTheFirstGroupStillSavesSizeAndValidator(t *testing.T) {
 	r := newRig(t, largeContent())
-	r.rule = once(func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && onPart(op) }, syscall.EIO)
+	r.rule = once(func(op fsfake.Op) bool { return op.Kind == fsfake.OpSync && onPart(op) }, syscall.EIO)
 	_, err := r.get()
 	var disk *DiskError
 	if !errors.As(err, &disk) || disk.Op != "fsync" {
@@ -108,10 +108,10 @@ func TestFailedFsyncInTheFirstGroupStillSavesSizeAndValidator(t *testing.T) {
 
 func TestPartGoneWhileVerifyingSendsEveryGroupBackAndDownloadsAgain(t *testing.T) {
 	r := newRig(t, largeContent())
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpReplace {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpReplace {
 			if st, err := r.journal().Load(context.Background()); err == nil && st.Status() == model.StatusVerifying {
-				return fsaccess.ErrHalted
+				return fsfake.ErrHalted
 			}
 		}
 		return nil
@@ -135,7 +135,7 @@ func TestPartGoneWhileVerifyingSendsEveryGroupBackAndDownloadsAgain(t *testing.T
 
 func TestShortWriteWithoutAnErrorIsCaught(t *testing.T) {
 	r := newRig(t, largeContent())
-	r.rule = once(writeAt(3<<20), fsaccess.ErrShortWrite)
+	r.rule = once(writeAt(3<<20), fsfake.ErrShortWrite)
 	_, err := r.get()
 	if !errors.Is(err, io.ErrShortWrite) {
 		t.Fatalf("error %v", err)
@@ -160,12 +160,12 @@ func TestWriteErrorSavesTheSafeOffset(t *testing.T) {
 }
 
 func TestEachFailingDiskOperationEndsTheSessionAndAResumeFinishes(t *testing.T) {
-	cases := map[string]func(fsaccess.Op) bool{
-		"open the part":      func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpOpenWrite && onPart(op) },
-		"sync the directory": func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSyncDir && onPart(op) },
-		"rename":             func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpRename },
-		"final sync":         func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSyncDir && op.Base == "reads.fastq" },
-		"journal":            func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpReplace },
+	cases := map[string]func(fsfake.Op) bool{
+		"open the part":      func(op fsfake.Op) bool { return op.Kind == fsfake.OpOpenWrite && onPart(op) },
+		"sync the directory": func(op fsfake.Op) bool { return op.Kind == fsfake.OpSyncDir && onPart(op) },
+		"rename":             func(op fsfake.Op) bool { return op.Kind == fsfake.OpRename },
+		"final sync":         func(op fsfake.Op) bool { return op.Kind == fsfake.OpSyncDir && op.Base == "reads.fastq" },
+		"journal":            func(op fsfake.Op) bool { return op.Kind == fsfake.OpReplace },
 	}
 	for name, match := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -180,11 +180,11 @@ func TestEachFailingDiskOperationEndsTheSessionAndAResumeFinishes(t *testing.T) 
 }
 
 func TestTruncateAndReadFailuresDuringTheReconciliation(t *testing.T) {
-	for name, kind := range map[string]fsaccess.OpKind{"truncate": fsaccess.OpTruncate, "read": fsaccess.OpRead} {
+	for name, kind := range map[string]fsfake.OpKind{"truncate": fsfake.OpTruncate, "read": fsfake.OpRead} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, largeContent())
 			r.origin.cutAt[1] = facts.GroupSize + facts.GroupSize/2
-			r.rule = once(func(op fsaccess.Op) bool { return op.Kind == kind && onPart(op) }, syscall.EIO)
+			r.rule = once(func(op fsfake.Op) bool { return op.Kind == kind && onPart(op) }, syscall.EIO)
 			if _, err := r.get(); !errors.Is(err, syscall.EIO) {
 				t.Fatalf("error %v", err)
 			}
@@ -198,8 +198,8 @@ func TestReadFailureOfThePartWhileVerifyingIsReported(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.origin.cutAt[1] = facts.GroupSize + facts.GroupSize/2
 	reads := 0
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpRead && onPart(op) {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpRead && onPart(op) {
 			reads++
 			if reads > 8 {
 				return syscall.EIO
@@ -262,14 +262,14 @@ func TestWithdrawalIsDurableBeforeTheTruncation(t *testing.T) {
 	}
 	r.mem.Damage(r.req.Name.WithSuffix(".part").Raw, facts.GroupSize+100)
 	var withdrawn bool
-	r.rule = func(op fsaccess.Op) error {
-		if op.Kind == fsaccess.OpTruncate && onPart(op) {
+	r.rule = func(op fsfake.Op) error {
+		if op.Kind == fsfake.OpTruncate && onPart(op) {
 			st, err := r.journal().Load(context.Background())
 			if err != nil {
 				return err
 			}
 			withdrawn = groupsVerified(st) == 1
-			return fsaccess.ErrHalted
+			return fsfake.ErrHalted
 		}
 		return nil
 	}
@@ -281,7 +281,7 @@ func TestWithdrawalIsDurableBeforeTheTruncation(t *testing.T) {
 
 func TestUninterruptedPathNeverReadsThePartEvenWithFaultsElsewhere(t *testing.T) {
 	r := newRig(t, smallContent())
-	r.rule = once(func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpReplace && op.Seq > 10 }, syscall.EIO)
+	r.rule = once(func(op fsfake.Op) bool { return op.Kind == fsfake.OpReplace && op.Seq > 10 }, syscall.EIO)
 	_, _ = r.get()
 	r.rule = nil
 	r.expectDone(r.get())

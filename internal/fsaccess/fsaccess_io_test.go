@@ -120,3 +120,18 @@ func TestRealPathFollowsTheLinkToTheFile(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameIfAbsentReportsAStatFailure(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := renameIfAbsent(filepath.Join(dir, "a"), filepath.Join(blocker, "b"))
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		t.Fatalf("error %v", err)
+	}
+	if err := renameIfAbsent(filepath.Join(dir, "missing"), blocker); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("error %v", err)
+	}
+}

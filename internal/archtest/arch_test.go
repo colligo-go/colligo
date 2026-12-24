@@ -118,6 +118,13 @@ func TestLightDoorDoesNotImportStore(t *testing.T) {
 	}
 }
 
+func TestTheProgramCarriesNoTestDouble(t *testing.T) {
+	all := load(t)
+	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/journaltest", "internal/crashtest", "internal/corpus"} {
+		mustNotReach(t, all, "cmd/colligo", double)
+	}
+}
+
 func TestTheLightCommandsOfTheCLIDoNotReachTheStore(t *testing.T) {
 	all := load(t)
 	heavy := module + "/cmd/colligo/internal/heavy"

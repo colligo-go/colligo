@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -271,12 +271,12 @@ func notesIn(t *testing.T, name secret.Name) int {
 }
 
 func TestADurableCommitSurvivesAPowerLossAndALazyOneMayNot(t *testing.T) {
-	for mode, kind := range map[JournalMode]fsaccess.OpKind{JournalWAL: fsaccess.OpSync, JournalDelete: fsaccess.OpSyncDir} {
+	for mode, kind := range map[JournalMode]fsfake.OpKind{JournalWAL: fsfake.OpSync, JournalDelete: fsfake.OpSyncDir} {
 		t.Run(string(mode), func(t *testing.T) {
 			s, run := startRun(t, WithJournalMode(mode))
-			var synced []fsaccess.Op
+			var synced []fsfake.Op
 			var survivor secret.Name
-			s.beforeEachOperation(func(op fsaccess.Op) error {
+			s.beforeEachOperation(func(op fsfake.Op) error {
 				synced = append(synced, op)
 				if op.Kind == kind {
 					survivor = copyStudy(t, s)
@@ -288,7 +288,7 @@ func TestADurableCommitSurvivesAPowerLossAndALazyOneMayNot(t *testing.T) {
 				if err := run.write(context.Background(), durable, note(n)); err != nil {
 					t.Fatal(err)
 				}
-				if len(synced) == 0 || synced[len(synced)-1].Kind != fsaccess.OpSyncDir || (mode == JournalWAL && (synced[0].Kind != fsaccess.OpSync || synced[0].Base != filepath.Base(rawPath(s.name))+"-wal")) {
+				if len(synced) == 0 || synced[len(synced)-1].Kind != fsfake.OpSyncDir || (mode == JournalWAL && (synced[0].Kind != fsfake.OpSync || synced[0].Base != filepath.Base(rawPath(s.name))+"-wal")) {
 					t.Fatalf("a durable commit made %+v durable", synced)
 				}
 				if got := notesIn(t, survivor); got != n {
@@ -307,11 +307,11 @@ func TestADurableCommitSurvivesAPowerLossAndALazyOneMayNot(t *testing.T) {
 }
 
 func TestACommitThatCannotBeMadeDurableStopsTheRun(t *testing.T) {
-	for kind, mode := range map[fsaccess.OpKind]JournalMode{fsaccess.OpSync: JournalWAL, fsaccess.OpSyncDir: JournalDelete} {
+	for kind, mode := range map[fsfake.OpKind]JournalMode{fsfake.OpSync: JournalWAL, fsfake.OpSyncDir: JournalDelete} {
 		t.Run(string(mode), func(t *testing.T) {
 			s, run := startRun(t, WithJournalMode(mode))
 			broken := errors.New("EIO")
-			s.beforeEachOperation(func(op fsaccess.Op) error {
+			s.beforeEachOperation(func(op fsfake.Op) error {
 				if op.Kind == kind {
 					return broken
 				}

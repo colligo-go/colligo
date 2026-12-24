@@ -28,7 +28,7 @@ var suspectName = regexp.MustCompile(`(?i)(path|url|uri|file|name|token|secret|k
 
 func allowedToReveal(pkgPath string) bool {
 	switch strings.TrimPrefix(pkgPath, module) {
-	case "internal/fsaccess", "transport":
+	case "internal/fsaccess", "internal/fsfake", "transport":
 		return true
 	}
 	return false

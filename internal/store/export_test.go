@@ -2,6 +2,7 @@ package store
 
 import (
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -16,6 +17,6 @@ func withDetector(detect func(string) (Filesystem, error)) Option {
 	}
 }
 
-func (s *Store) beforeEachOperation(rule func(fsaccess.Op) error) {
-	s.fs = fsaccess.NewFaulty(s.fs, rule)
+func (s *Store) beforeEachOperation(rule func(fsfake.Op) error) {
+	s.fs = fsfake.NewFaulty(s.fs, rule)
 }
