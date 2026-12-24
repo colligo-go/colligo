@@ -255,13 +255,18 @@ func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrep
 	slices.SortStableFunc(queue, func(a, b candidate) int {
 		return cmp.Or(a.turn-b.turn, strings.Compare(held[a.index].LastVerifiedAt, held[b.index].LastVerifiedAt))
 	})
-	room := opts.Ceiling
-	for i, c := range queue {
-		if i > 0 && c.size > room {
+	room, first := opts.Ceiling, true
+	for _, c := range queue {
+		if !first && c.size > room {
 			break
 		}
 		modes[c.index] = Deep
-		room -= c.size
+		file, err := fsaccess.Open(held[c.index].Name.Raw)
+		if err != nil {
+			continue
+		}
+		file.Close()
+		room, first = room-c.size, false
 	}
 	return modes
 }

@@ -107,6 +107,21 @@ func TestAFileThatIsGoneTakesNoRoomOfAScrub(t *testing.T) {
 	}
 }
 
+func TestAFileThatCannotBeOpenedTakesNoRoomOfAScrub(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every file")
+	}
+	s := fetched(t)
+	s.readOn(map[string]string{mateOne: "2026-01-01", big: "2026-03-01", mateTwo: "2026-02-01"})
+	if err := os.Chmod(s.path(mateOne), 0); err != nil {
+		t.Fatal(err)
+	}
+	res := s.verify(Options{Mode: Scrub, Ceiling: 1})
+	if got := read(res); len(got) != 1 || got[0] != mateTwo || byPath(res)[mateOne].Outcome != Unreadable || res.ExitCode(false) != verifier.ExitFatal {
+		t.Fatalf("read %q, %+v", got, byPath(res)[mateOne])
+	}
+}
+
 func TestADamagedFileTakesNoRoomOfAScrub(t *testing.T) {
 	s := fetched(t)
 	s.flipKeepingStat(mateOne, 30)
