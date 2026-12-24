@@ -1,6 +1,6 @@
 package a
 
-import "fsaccess"
+import "github.com/colligo-go/colligo/internal/fsaccess"
 
 type Name struct{ raw string }
 
