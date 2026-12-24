@@ -127,7 +127,18 @@ func (s *session) enqueue(ctx context.Context) error {
 }
 
 func (s *session) begin(ctx context.Context) error {
-	if err := s.moveTo(ctx, model.StatusDownloading, Lazy, nil); err != nil {
+	durability := Lazy
+	if s.state.Status() == model.StatusQueued {
+		size, err := fsaccess.SizeOf(s.d.fs, s.part.Raw)
+		if err != nil {
+			return &DiskError{Name: s.part, Op: "stat", Err: err}
+		}
+		if size > 0 {
+			return &PartExistsError{Name: s.part}
+		}
+		durability = Durable
+	}
+	if err := s.moveTo(ctx, model.StatusDownloading, durability, nil); err != nil {
 		return err
 	}
 	return s.download(ctx)

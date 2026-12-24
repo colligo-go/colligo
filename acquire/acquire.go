@@ -13,7 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -109,9 +109,9 @@ type Excluded struct {
 // comparison with the source found nothing blocking: only then are the
 // samplesheet and the lock written, unless the run was permissive. Written
 // names what was written, Removed the outputs of an earlier run that no
-// longer hold and were taken away. Empty lists the runs the source declares
-// without any file to download: each is blocking, so a run that holds one
-// is never complete (RELIABILITY.md M6).
+// longer hold and were taken away, Kept the ones get did not write. Empty
+// lists the runs the source declares without any file to download: each is
+// blocking, so a run that holds one is never complete (RELIABILITY.md M6).
 type Result struct {
 	Accession string
 	Files     []File
@@ -122,6 +122,7 @@ type Result struct {
 	Excluded  []Excluded
 	Written   []secret.Name
 	Removed   []secret.Name
+	Kept      []Kept
 }
 
 // NameError is a file name from the source that cannot be a file of this
@@ -161,12 +162,7 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 		return out, err
 	}
 	out.Entries, out.Excluded = entries(decl, out)
-	if out.Complete || opts.Permissive {
-		err = writeOutputs(opts, &out)
-	} else {
-		err = removeStale(opts, &out)
-	}
-	return out, err
+	return out, settleOutputs(opts, &out)
 }
 
 // Download is Get without the samplesheet and the lock: every file decl
@@ -283,7 +279,7 @@ func unsafeName(base string) string {
 		return fmt.Sprintf("is longer than %d bytes", maxNameBytes)
 	case !utf8.ValidString(base):
 		return "is not UTF-8"
-	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName:
+	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName || base == recordName:
 		return "is the name of a file get writes"
 	}
 	for _, own := range []string{".part", ".colligo.json", ".colligo.json.tmp", ".tmp"} {
@@ -321,29 +317,14 @@ func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {
 		if there {
 			continue
 		}
-		have, err := sizeOf(fsys, p.file.Name.WithSuffix(".part"))
+		part := p.file.Name.WithSuffix(".part")
+		have, err := fsaccess.SizeOf(fsys, part.Raw)
 		if err != nil {
-			return 0, err
+			return 0, &downloader.DiskError{Name: part, Op: "stat", Err: err}
 		}
 		need += max(p.file.Declared.Size-have, 0)
 	}
 	return need, nil
-}
-
-func sizeOf(fsys fsaccess.FS, name secret.Name) (int64, error) {
-	f, err := fsys.Open(name.Raw)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, &downloader.DiskError{Name: name, Op: "open", Err: err}
-	}
-	defer f.Close()
-	size, err := f.Size()
-	if err != nil {
-		return 0, &downloader.DiskError{Name: name, Op: "stat", Err: err}
-	}
-	return size, nil
 }
 
 func report(files []File, decl verifier.Declaration) verifier.Report {
@@ -500,7 +481,14 @@ func entryOf(run string, files []File) (*samplesheet.Entry, string) {
 	return entry, fmt.Sprintf("its pair is in the samplesheet, but %s is not: an nf-core/rnaseq line takes one file or one pair (the file is downloaded and in colligo.lock)", strings.Join(left, ", "))
 }
 
-func writeOutputs(opts Options, r *Result) error {
+func settleOutputs(opts Options, r *Result) error {
+	out, err := openOutputs(opts, r)
+	if err != nil {
+		return err
+	}
+	if !r.Complete && !opts.Permissive {
+		return errors.Join(out.remove(SamplesheetName), out.remove(manifest.LockFileName))
+	}
 	reports := fileReports(r.Report)
 	var locked []manifest.LockEntry
 	for _, f := range r.Files {
@@ -517,47 +505,21 @@ func writeOutputs(opts Options, r *Result) error {
 	if err := manifest.WriteLock(&lock, locked); err != nil {
 		return err
 	}
-	for _, out := range []struct {
-		base string
-		data []byte
-		keep bool
+	for _, output := range []struct {
+		base  string
+		data  []byte
+		holds bool
 	}{{SamplesheetName, sheet.Bytes(), len(r.Entries) > 0}, {manifest.LockFileName, lock.Bytes(), len(locked) > 0}} {
-		name := within(opts.Dir, out.base)
-		if !out.keep {
-			if err := removeIfThere(opts.FS, name, r); err != nil {
+		if !output.holds {
+			if err := out.remove(output.base); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := writeAtomically(opts.FS, name, out.data); err != nil {
-			return err
-		}
-		r.Written = append(r.Written, name)
-	}
-	return nil
-}
-
-func removeStale(opts Options, r *Result) error {
-	for _, base := range []string{SamplesheetName, manifest.LockFileName} {
-		if err := removeIfThere(opts.FS, within(opts.Dir, base), r); err != nil {
+		if err := out.write(output.base, output.data); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-func removeIfThere(fsys fsaccess.FS, name secret.Name, r *Result) error {
-	there, err := fsys.Exists(name.Raw)
-	if err != nil {
-		return &downloader.DiskError{Name: name, Op: "stat", Err: err}
-	}
-	if !there {
-		return nil
-	}
-	if err := fsys.Remove(name.Raw); err != nil {
-		return &downloader.DiskError{Name: name, Op: "remove", Err: err}
-	}
-	r.Removed = append(r.Removed, name)
 	return nil
 }
 
@@ -622,12 +584,13 @@ func (f File) Severity() model.Severity {
 }
 
 // ExitCode follows RELIABILITY.md §1 over the files and the comparison with
-// the source: 2 for anything fatal, 3 for anything blocking or for a
-// source that declares no file for a run, 0 otherwise.
-// permissive turns 3 into 0 and never touches 2.
+// the source: 2 for anything fatal, 3 for anything blocking, for a source
+// that declares no file for a run or for an output that was not written, 0
+// otherwise. permissive turns 3 into 0 and never touches 2.
 func (r Result) ExitCode(permissive bool) int {
 	code := r.Report.ExitCode(permissive)
-	if (len(r.Files) == 0 || len(r.Empty) > 0) && !permissive && code == verifier.ExitOK {
+	missing := slices.ContainsFunc(r.Kept, func(k Kept) bool { return !k.Edited })
+	if (len(r.Files) == 0 || len(r.Empty) > 0 || missing) && !permissive && code == verifier.ExitOK {
 		code = verifier.ExitIncomplete
 	}
 	for _, f := range r.Files {

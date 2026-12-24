@@ -183,3 +183,16 @@ func renameIfAbsent(from, to string) error {
 	}
 	return os.Rename(from, to)
 }
+
+// SizeOf is the size of the file at p, 0 when there is none.
+func SizeOf(fsys FS, p Path) (int64, error) {
+	f, err := fsys.Open(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return f.Size()
+}

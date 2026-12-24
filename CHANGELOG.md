@@ -11,6 +11,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `get` no longer replaces or removes a `samplesheet.csv` or `colligo.lock` it did not write, or that was edited since. It keeps the file and says so (`kept` in the JSON). An edit of the file it would write now changes nothing else; any other file there means the samplesheet of this accession was not written, which is exit 3. `.colligo-outputs.json` holds the hashes of what `get` wrote.
+- `get` and `fetch` no longer cut a `.part` that another program left under the name they need: the file is not downloaded, exit 3, and the message says to move it away.
 - `fetch` records each file (its facts, its root, its baseline) as soon as the file ends, and no longer after the last one of the accession, so an interrupted `fetch` leaves the files already done verified. The baseline is the `stat` of the read that verified the bytes.
 - A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.

@@ -113,6 +113,18 @@ func (e *FinalExistsError) Error() string {
 
 func (*FinalExistsError) Severity() model.Severity { return model.Blocking }
 
+// PartExistsError is a .part with content beside a journal that never began
+// to download: another program wrote it. It is never cut nor written.
+type PartExistsError struct {
+	Name secret.Name
+}
+
+func (e *PartExistsError) Error() string {
+	return fmt.Sprintf("%s: a partial file colligo did not write is already there; move it away to download the file", e.Name)
+}
+
+func (*PartExistsError) Severity() model.Severity { return model.Blocking }
+
 // IncompleteError is a body that ended before, or ran past, the size the
 // source declared.
 type IncompleteError struct {

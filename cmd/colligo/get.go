@@ -230,6 +230,9 @@ func getDocument(res acquire.Result, code int) jsonout.GetDocument {
 		}
 		doc.Downloads = append(doc.Downloads, d)
 	}
+	for _, k := range res.Kept {
+		doc.Kept = append(doc.Kept, jsonout.Kept{Name: k.Name, Edited: k.Edited})
+	}
 	for _, e := range res.Excluded {
 		doc.Excluded = append(doc.Excluded, jsonout.Excluded{Run: e.Run, Reason: e.Reason})
 	}
@@ -279,13 +282,14 @@ func resumable(f acquire.File) bool {
 		state       *downloader.StateError
 		recheck     *downloader.RecheckError
 		exists      *downloader.FinalExistsError
+		foreign     *downloader.PartExistsError
 		name        *acquire.NameError
 	)
 	switch {
 	case f.Status == model.StatusDone, f.Status == model.StatusInvalid, f.Status == model.StatusSuperseded:
 		return false
 	case errors.As(f.Err, &unsupported), errors.As(f.Err, &state), errors.As(f.Err, &recheck),
-		errors.As(f.Err, &exists), errors.As(f.Err, &name):
+		errors.As(f.Err, &exists), errors.As(f.Err, &foreign), errors.As(f.Err, &name):
 		return false
 	}
 	return true
@@ -336,6 +340,17 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 	}
 	for _, r := range res.Removed {
 		out = append(out, fmt.Sprintf("  removed %s: it described an earlier run that no longer holds", r))
+	}
+	for _, k := range res.Kept {
+		switch {
+		case k.Edited:
+			out = append(out, fmt.Sprintf("  kept %s as it is: it was edited after colligo wrote it", k.Name))
+		case res.Complete || o.Permissive:
+			out = append(out, fmt.Sprintf("  %s %s was not written: the file there now is not one colligo wrote, or was edited since", t.Apply(theme.Bad, t.Failed), k.Name))
+			out = append(out, "    "+t.Apply(theme.Dim, "→ move it away, or choose another --dir, and run colligo get again"))
+		default:
+			out = append(out, fmt.Sprintf("  kept %s: it is not one colligo wrote, or was edited since, and it may not describe these files", k.Name))
+		}
 	}
 	if !res.Complete {
 		note := "the study is incomplete, so no samplesheet.csv or colligo.lock was written; running colligo get again will not change that: see what to do above and in the report"

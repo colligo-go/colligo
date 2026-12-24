@@ -442,7 +442,7 @@ func TestInvalidFileNeverEntersTheLock(t *testing.T) {
 			{Name: diverged, Status: verifier.StatusVerified, BLAKE3: root},
 		}},
 	}
-	if err := writeOutputs(Options{Dir: secret.NewName("/study"), FS: mem}, &r); err != nil {
+	if err := settleOutputs(Options{Dir: secret.NewName("/study"), FS: mem, Permissive: true}, &r); err != nil {
 		t.Fatal(err)
 	}
 	lock, _ := mem.View(fsaccess.Path(secret.NewName("/study/colligo.lock").Raw))

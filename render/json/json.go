@@ -45,6 +45,13 @@ type Excluded struct {
 	Reason string `json:"reason"`
 }
 
+// Kept is a samplesheet or lock that get did not write and left as it was.
+// Edited is true when it is the one get would write now, changed since.
+type Kept struct {
+	Name   secret.Name `json:"name"`
+	Edited bool        `json:"edited"`
+}
+
 // GetDocument is the outcome of colligo get. Complete is true only when
 // every declared file is done and nothing blocking was found; Samplesheet
 // and Lock name what was written, Removed the outputs of an earlier run
@@ -56,6 +63,7 @@ type GetDocument struct {
 	Samplesheet *secret.Name
 	Lock        *secret.Name
 	Removed     []secret.Name
+	Kept        []Kept
 	Excluded    []Excluded
 	Report      verifier.Report
 	ExitCode    int
@@ -69,6 +77,7 @@ type getDocument struct {
 	Samplesheet   *secret.Name           `json:"samplesheet,omitempty"`
 	Lock          *secret.Name           `json:"lock,omitempty"`
 	Removed       []secret.Name          `json:"removed,omitempty"`
+	Kept          []Kept                 `json:"kept,omitempty"`
 	Excluded      []Excluded             `json:"excluded,omitempty"`
 	Files         []*verifier.FileReport `json:"files"`
 	Source        *verifier.SourceReport `json:"source,omitempty"`
@@ -85,7 +94,7 @@ func Get(w io.Writer, d GetDocument) error {
 	}
 	return encode(w, getDocument{
 		SchemaVersion: GetSchemaVersion, Accession: d.Accession, Complete: d.Complete, Downloads: downloads,
-		Samplesheet: d.Samplesheet, Lock: d.Lock, Removed: d.Removed, Excluded: d.Excluded,
+		Samplesheet: d.Samplesheet, Lock: d.Lock, Removed: d.Removed, Kept: d.Kept, Excluded: d.Excluded,
 		Files: files, Source: d.Report.Source, ExitCode: d.ExitCode})
 }
 

@@ -114,6 +114,77 @@ func TestASecondGetInTheSameDirectoryDownloadsNothingAndSaysWhy(t *testing.T) {
 	}
 }
 
+func TestGetNeverTouchesASamplesheetItDidNotWrite(t *testing.T) {
+	const mine = "sample,fastq_1,fastq_2,strandedness\nWT_REP1,/lab/wt_1.fastq.gz,/lab/wt_2.fastq.gz,reverse\n"
+	read := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	server, net := enaStudy(t)
+	dir := t.TempDir()
+	sheet := put(t, dir, "samplesheet.csv", []byte(mine))
+	code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete || read(sheet) != mine || !strings.Contains(out, sheet+" was not written: the file there now is not one colligo wrote") {
+		t.Errorf("a complete study over a samplesheet of the user: exit %d, kept %v\n%s", code, read(sheet) == mine, out)
+	}
+	if code, _, _ := get(t, net, "--dir", dir, "--permissive", "PRJEB0001"); code != verifier.ExitOK || read(sheet) != mine {
+		t.Errorf("--permissive: exit %d, kept %v", code, read(sheet) == mine)
+	}
+	code, out, _ = get(t, net, "--dir", dir, "--json", "PRJEB0001")
+	var doc struct {
+		Complete    bool    `json:"complete"`
+		Samplesheet *string `json:"samplesheet"`
+		Lock        *string `json:"lock"`
+		Kept        []struct {
+			Name   string `json:"name"`
+			Edited bool   `json:"edited"`
+		} `json:"kept"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if code != verifier.ExitIncomplete || !doc.Complete || doc.Samplesheet != nil || doc.Lock == nil || len(doc.Kept) != 1 || doc.Kept[0].Name != sheet || doc.Kept[0].Edited {
+		t.Errorf("--json: exit %d, %+v", code, doc)
+	}
+
+	if err := os.Remove(sheet); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := get(t, net, "--dir", dir, "PRJEB0001"); code != verifier.ExitOK || !strings.Contains(read(sheet), ",auto") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	edited := strings.ReplaceAll(read(sheet), ",auto", ",reverse")
+	put(t, dir, "samplesheet.csv", []byte(edited))
+	code, out, _ = get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitOK || read(sheet) != edited || !strings.Contains(out, "it was edited after colligo wrote it") {
+		t.Errorf("a samplesheet edited after get wrote it: exit %d, kept %v\n%s", code, read(sheet) == edited, out)
+	}
+
+	server.Fail("SRR0000002", "SRR0000002.fastq.gz", 404)
+	other := t.TempDir()
+	sheet = put(t, other, "samplesheet.csv", []byte(mine))
+	code, out, _ = get(t, net, "--dir", other, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete || read(sheet) != mine || !strings.Contains(out, "kept "+sheet) {
+		t.Errorf("an incomplete study over a samplesheet of the user: exit %d, kept %v\n%s", code, read(sheet) == mine, out)
+	}
+}
+
+func TestGetSaysHowToGoOnWhenAPartialFileIsNotItsOwn(t *testing.T) {
+	_, net := enaStudy(t)
+	dir := t.TempDir()
+	part := put(t, dir, "SRR0000002.fastq.gz.part", []byte("half of a wget"))
+	code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete || !strings.Contains(out, part+": a partial file colligo did not write is already there; move it away") || strings.Contains(out, "run colligo get again to resume") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if data, err := os.ReadFile(part); err != nil || string(data) != "half of a wget" {
+		t.Errorf("the partial file holds %q (%v)", data, err)
+	}
+}
+
 func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 	server, net := enaStudy(t)
 	server.Replace("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 13, 70, 'G')))
