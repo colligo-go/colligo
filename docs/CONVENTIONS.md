@@ -126,4 +126,11 @@ gh api -X POST repos/colligo-go/colligo/rulesets --input .github/rulesets/main.j
 
 Once active, the history of `main` is never rewritten again. Any history cleanup happens before. GitHub does not offer, on the free plan, a rule for branch name or commit message; those continue to be checked by CI.
 
+**A release tag never moves.** `.github/rulesets/tags.json` protects `v*`: nobody changes or deletes such a tag, not even the org owner. Releases are immutable too, which is a setting of the repository: the tag and the files of a published one stay as they are, and only its title and notes can be edited. bioconda and nf-core pin the commit and the checksum of a tag, so a mistake in a release is fixed by the next version, never by the same tag again:
+
+```
+gh api -X POST repos/colligo-go/colligo/rulesets --input .github/rulesets/tags.json
+gh api -X PUT repos/colligo-go/colligo/immutable-releases
+```
+
 **Public repository since Slice 0.**
