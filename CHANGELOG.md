@@ -59,6 +59,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A study that cannot be written says that colligo records each run in it, so the database and its folder must be writable.
 - The weekly comparison of the recorded source answers no longer reports a source that is down as one that changed.
 - Nothing in a name, in a file or in the answer of a server acts on the terminal. A character that does not print as itself is shown as an escape (`\x1b`, `\n`) in every report and message; the JSON and the files colligo writes stay exact. `get` and `fetch` refuse a source file name with a control character.
+- The certificate of `check --certificate` and the two files of `check --cross-check` are written whole or not at all, as `colligo.lock` is. A write that was cut short left an empty or a cut file in the place of the old one.
 
 ### Changed
 

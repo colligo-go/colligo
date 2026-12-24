@@ -45,3 +45,26 @@ func TestCrossCheckThatCannotBeWrittenFailsLoudWithExit2(t *testing.T) {
 		})
 	}
 }
+
+func TestCrossCheckFilesAreReplacedAndNeverWrittenInPlace(t *testing.T) {
+	p := put(t, t.TempDir(), "s.fastq", fastq("S", 30))
+	work := t.TempDir()
+	t.Chdir(work)
+	files := []string{"colligo.sha256", "colligo.b3"}
+	for _, f := range files {
+		if err := os.Link(put(t, work, f, []byte("old\n")), f+".old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, errText := invoke("check", p, "--cross-check"); code != 0 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errText)
+	}
+	for _, f := range files {
+		if raw, err := os.ReadFile(f); err != nil || !strings.HasSuffix(strings.TrimSpace(string(raw)), p) {
+			t.Errorf("%s: %v %q", f, err, raw)
+		}
+		if held, err := os.ReadFile(f + ".old"); err != nil || string(held) != "old\n" {
+			t.Errorf("%s was written over the bytes of the old one: %v %q", f, err, held)
+		}
+	}
+}

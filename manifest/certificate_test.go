@@ -239,6 +239,22 @@ func mustAbs(t *testing.T, p string) string {
 	return abs
 }
 
+func TestACertificateIsReplacedAndNeverWrittenInPlace(t *testing.T) {
+	dir := t.TempDir()
+	cert := certify(t, dir, "s.fastq", fastq("S", 10, 1))
+	before, err := os.ReadFile(cert)
+	must(t, err)
+	old := filepath.Join(dir, "old.json")
+	must(t, os.Link(cert, old))
+	certify(t, dir, "s.fastq", fastq("S", 20, 1))
+	if after, err := os.ReadFile(cert); err != nil || bytes.Equal(after, before) {
+		t.Fatalf("the certificate is still the one of the old content (%v)", err)
+	}
+	if held, err := os.ReadFile(old); err != nil || !bytes.Equal(held, before) {
+		t.Fatalf("the certificate was written over the bytes of the old one (%v):\n%s", err, held)
+	}
+}
+
 func TestCertificateNeverCarriesThePath(t *testing.T) {
 	dir := t.TempDir()
 	cert := certify(t, dir, "secret-sample-name.fastq", fastq("S", 10, 7))
