@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
+	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/suggest"
 	"github.com/colligo-go/colligo/verifier"
 )
@@ -102,7 +104,7 @@ const unknownFlagPrefix = "flag provided but not defined: -"
 func parseCommand(fs *flag.FlagSet, command string, args []string, stderr io.Writer) (rest []string, code int, finished bool) {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	rest, err := parseInterleaved(fs, args)
+	rest, err := doors.Parse(fs, args)
 	if err == nil {
 		return rest, verifier.ExitOK, false
 	}
@@ -115,9 +117,10 @@ func parseCommand(fs *flag.FlagSet, command string, args []string, stderr io.Wri
 }
 
 func flagProblem(fs *flag.FlagSet, command string, err error) string {
-	typed, unknown := strings.CutPrefix(err.Error(), unknownFlagPrefix)
+	problem := printable.Text(err.Error())
+	typed, unknown := strings.CutPrefix(problem, unknownFlagPrefix)
 	if !unknown {
-		return err.Error() + fmt.Sprintf("\nrun colligo %s -h for the flags", command)
+		return problem + fmt.Sprintf("\nrun colligo %s -h for the flags", command)
 	}
 	typed = strings.TrimLeft(typed, "-")
 	var known []string

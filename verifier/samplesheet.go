@@ -10,6 +10,7 @@ import (
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/samplesheet"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -44,11 +45,9 @@ func (s *sheetRun) attach(a model.Assertion, reports ...*FileReport) {
 	}
 }
 
-// CheckSamplesheet checks every file a samplesheet lists, each one read
-// once however many lines name it, and then the claims the samplesheet makes
-// about them: which files are mates and which lines are the same data. Mates
-// are the ones the samplesheet declares, not the ones the names suggest. A
-// remote location is blocking, because nothing about it is checked.
+// CheckSamplesheet checks every file a samplesheet lists, each read once, and
+// what it claims about them: which are mates and which lines are the same
+// data. A remote location is blocking, since nothing about it is checked.
 func CheckSamplesheet(ctx context.Context, sheet samplesheet.Sheet, opts Options) (report Report, err error) {
 	start := time.Now()
 	defer func() { report.Elapsed = time.Since(start) }()
@@ -60,10 +59,9 @@ func CheckSamplesheet(ctx context.Context, sheet samplesheet.Sheet, opts Options
 	return Report{Files: evaluateSheet(sheet, names, reports), FromSamplesheet: true}, nil
 }
 
-// CheckSamplesheetAgainstSource checks a samplesheet as CheckSamplesheet
-// does and compares the files it lists with what the source declares, as
-// CheckAgainstSource does: the samplesheet says which files are mates, the
-// source what each file and run should hold. Each file is read once for both.
+// CheckSamplesheetAgainstSource is CheckSamplesheet and CheckAgainstSource
+// over one read of each file: the samplesheet says which files are mates, the
+// source what they should hold.
 func CheckSamplesheetAgainstSource(ctx context.Context, sheet samplesheet.Sheet, decl Declaration, opts Options) (report Report, err error) {
 	start := time.Now()
 	defer func() { report.Elapsed = time.Since(start) }()
@@ -157,7 +155,7 @@ func (s *sheetRun) annotateUnreadable() {
 				continue
 			}
 			seen[r] = true
-			where := "samplesheet " + describeLines(s.linesOf(r))
+			where := "samplesheet " + request.DescribeLines(s.linesOf(r))
 			for i := range r.Assertions {
 				a := &r.Assertions[i]
 				if a.ID == diagnoses.ReadFailed && !a.Passed {
@@ -280,21 +278,6 @@ func (s *sheetRun) compare(root string, a, b position, repeated map[[2]int]bool)
 			Declared: fmt.Sprintf("%d and %d", ea.row.Line, eb.row.Line), Detail: ea.row.Sample}), reports...)
 	default:
 		s.attach(newAssertion(diagnoses.SheetSharedFile, false, diagnoses.Values{
-			Declared: short, Detail: describeLines([]int{ea.row.Line, eb.row.Line})}), reports...)
+			Declared: short, Detail: request.DescribeLines([]int{ea.row.Line, eb.row.Line})}), reports...)
 	}
-}
-
-func describeLines(lines []int) string {
-	slices.Sort(lines)
-	parts := make([]string, len(lines))
-	for i, l := range lines {
-		parts[i] = fmt.Sprint(l)
-	}
-	switch len(parts) {
-	case 1:
-		return "line " + parts[0]
-	case 2:
-		return "lines " + parts[0] + " and " + parts[1]
-	}
-	return "lines " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }

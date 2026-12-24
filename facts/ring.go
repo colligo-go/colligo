@@ -19,12 +19,13 @@ type consumer func(ctx context.Context, in <-chan *chunk, release func(*chunk)) 
 type ring struct {
 	free chan *chunk
 	outs []chan *chunk
+	size int
 }
 
 func newRing(buffers, size int) *ring {
-	r := &ring{free: make(chan *chunk, buffers)}
-	for i := 0; i < buffers; i++ {
-		r.free <- &chunk{buf: make([]byte, size)}
+	r := &ring{free: make(chan *chunk, buffers), size: size}
+	for range buffers {
+		r.free <- &chunk{}
 	}
 	return r
 }
@@ -35,12 +36,23 @@ func (r *ring) release(c *chunk) {
 	}
 }
 
+func (r *ring) start(ctx context.Context, src io.Reader) (*chunk, error) {
+	return r.read(ctx, src, sniffSize)
+}
+
 func (r *ring) fill(ctx context.Context, src io.Reader) (*chunk, error) {
+	return r.read(ctx, src, r.size)
+}
+
+func (r *ring) read(ctx context.Context, src io.Reader, size int) (*chunk, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	select {
 	case c := <-r.free:
+		if len(c.buf) != size {
+			c.buf = make([]byte, size)
+		}
 		n, err := io.ReadFull(src, c.buf)
 		c.data = c.buf[:n]
 		if err == io.EOF || err == io.ErrUnexpectedEOF {

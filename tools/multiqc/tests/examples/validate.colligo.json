@@ -27,6 +27,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",

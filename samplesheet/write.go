@@ -18,12 +18,9 @@ type Entry struct {
 	Fastq2 *secret.Name
 }
 
-// WriteRnaseq writes an nf-core/rnaseq samplesheet: sample, fastq_1,
-// fastq_2 and strandedness, the last always auto, since nothing a source
-// declares says how the library was stranded. Paths are written as the
-// names print them, so a restricted name would come out opaque, never raw;
-// a name that a CSV field cannot hold as one value (a line break) is refused.
-// A sample name must have no spaces, as Parse requires.
+// WriteRnaseq writes an nf-core/rnaseq samplesheet. strandedness is always
+// auto: nothing a source declares says how the library was stranded. Paths are
+// written as the names print them, so a restricted one never comes out raw.
 func WriteRnaseq(w io.Writer, entries []Entry) error {
 	out := csv.NewWriter(w)
 	if err := out.Write([]string{columnSample, columnFastq1, columnFastq2, columnStrandedness}); err != nil {

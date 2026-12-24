@@ -30,6 +30,7 @@ const (
 	defaultMaxBodyBytes   = 16 << 20
 	defaultFallbackRate   = 2
 	errorBodyDrainBytes   = 4 << 10
+	maxRedirects          = 10
 	jitterDivisor         = 4
 	maxRetryAfterSeconds  = 1 << 31
 )
@@ -53,10 +54,8 @@ var defaultContentTypes = []string{
 	"text/xml",
 }
 
-// Client is a Transport for metadata and data: GET only, rate limited per
-// domain, retrying what is transient before the body, bounded in time. A
-// metadata body is bounded in size and media type; a data body, asked for
-// with a ByteRange, is streamed. It is safe for concurrent use.
+// Client is the Transport over HTTP: GET only, rate limited per domain,
+// retrying what is transient before the body. It is safe for concurrent use.
 type Client struct {
 	http           *http.Client
 	userAgent      string
@@ -91,7 +90,7 @@ func New(opts ...Option) (*Client, error) {
 		fallbackRate:   defaultFallbackRate,
 		clock:          systemClock{},
 		jitter:         boundedJitter,
-		logger:         silentLogger{},
+		logger:         (*logf.Logger)(nil),
 		observe:        func(Signal) {},
 		spacing:        newSpacer(),
 	}
@@ -106,7 +105,22 @@ func New(opts ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
+	client := *c.http
+	client.CheckRedirect = keepTLS
+	c.http = &client
 	return c, nil
+}
+
+var errInsecureRedirect = errors.New("an https address redirected to plain http")
+
+func keepTLS(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errInsecureRedirect
+	}
+	return nil
 }
 
 // Domain names the per-domain bucket an endpoint falls in: the longest
@@ -205,6 +219,9 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 		cancel()
 		if ctx.Err() != nil {
 			return nil, &failure{err: ctx.Err()}
+		}
+		if errors.Is(err, errInsecureRedirect) {
+			return nil, &failure{err: &InsecureRedirectError{Endpoint: endpoint}}
 		}
 		err = guard.explain(withoutURL(err))
 		c.logger.Debug("http request failed",
@@ -534,8 +551,3 @@ func (systemClock) Sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
-
-type silentLogger struct{}
-
-func (silentLogger) Debug(string, ...logf.Field) {}
-func (silentLogger) Warn(string, ...logf.Field)  {}

@@ -25,31 +25,22 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
-// MaxBytes bounds the size of a configuration file.
 const MaxBytes = 1 << 20
 
 // DefaultDatabase is the database of a study whose configuration names
 // none: study.db next to the configuration, or in the working directory.
 const DefaultDatabase = "study.db"
 
-// Study is the [study] section.
 type Study struct {
 	ID   string
 	DB   secret.Name
 	Mode string
 }
 
-// Source is a [sources.<id>] section. CredentialEnv, CredentialCommand and
-// CredentialFile say where the credential comes from; the credential itself
-// never is in the configuration.
+// Source is a [sources.<id>] section. A RateLimit of 0 is not set.
 type Source struct {
-	Classification    string
-	RateLimit         int
-	CredentialEnv     string
-	CredentialCommand string
-	CredentialFile    secret.Name
-	CredentialInQuery bool
-	Email             string
+	Classification string
+	RateLimit      int
 }
 
 // Download is the [download] section. Resume false is refused by fetch
@@ -66,38 +57,20 @@ type Verify struct {
 	ScrubIOCap  string
 }
 
-type Upstream struct {
-	RecheckWindow string
-}
-
-type Cache struct {
-	ExperimentMetadataTTL string
-	SourceStatusTTL       string
-	ReferenceMetadataTTL  string
-	RawResponseTTL        string
-}
-
-// Reference is the [reference] section: the assembly and the release of
-// the reference the study uses, such as GRCh38 and "GENCODE 44", and the
-// assets fetch downloads for it (gtf, fasta, transcripts); none means the
-// annotation GTF and the primary assembly FASTA.
+// Reference is the [reference] section: the assets fetch downloads of a
+// release (gtf, fasta, transcripts), the first two when none is given.
 type Reference struct {
-	Assembly string
-	Release  string
-	Assets   []string
+	Assets []string
 }
 
-// Results is the optional [results] section that Scribo reads (CONTRACT.md
-// §7).
+// Results is the [results] section, which only Scribo reads (CONTRACT.md §7).
 type Results struct {
 	Table  string
 	Fields []string
 }
 
-// Experiment is an [experiments.<accession>] section.
 type Experiment struct {
-	Type   string
-	Source string
+	Type string
 }
 
 // Config is the effective configuration: the defaults, then the TOML, then
@@ -107,13 +80,10 @@ type Config struct {
 	Sources     map[string]Source
 	Download    Download
 	Verify      Verify
-	Upstream    Upstream
-	Cache       Cache
 	Reference   Reference
 	Results     Results
 	Experiments map[string]Experiment
 	LogLevel    slog.Level
-	SyncDirs    []secret.Name
 	JournalMode string
 }
 
@@ -125,8 +95,6 @@ func Default() Config {
 		Sources:     map[string]Source{},
 		Download:    Download{Workers: 8, RetryMax: 5, Resume: true},
 		Verify:      Verify{Workers: 2, ScrubWindow: "90d", ScrubIOCap: "20GB"},
-		Upstream:    Upstream{RecheckWindow: "30d"},
-		Cache:       Cache{ExperimentMetadataTTL: "30d", SourceStatusTTL: "1d", ReferenceMetadataTTL: "90d", RawResponseTTL: "90d"},
 		Experiments: map[string]Experiment{},
 		LogLevel:    slog.LevelInfo,
 	}
@@ -152,7 +120,7 @@ type CredentialError struct {
 }
 
 func (e *CredentialError) Error() string {
-	return fmt.Sprintf("configuration line %d: %s looks like a credential, and a credential never goes in the configuration: declare credential_env, credential_command or credential_file instead", e.Line, e.Entry)
+	return fmt.Sprintf("configuration line %d: %s looks like a credential, and a credential never goes in the configuration; no source of this version needs one", e.Line, e.Entry)
 }
 
 // ClassificationError is a source without its classification: there is no
@@ -172,12 +140,27 @@ func (e *ClassificationError) Error() string {
 
 var credentialKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|credential|bearer)`)
 
-var credentialOrigins = map[string]bool{"credential_env": true, "credential_command": true, "credential_file": true, "credential_in_query": true}
+var planned = map[string]bool{
+	"sources.credential_env":        true,
+	"sources.credential_command":    true,
+	"sources.credential_file":       true,
+	"sources.credential_in_query":   true,
+	"sources.email":                 true,
+	"upstream.recheck_window":       true,
+	"cache.experiment_metadata_ttl": true,
+	"cache.file_status_ttl":         true,
+	"cache.reference_metadata_ttl":  true,
+	"cache.raw_response_ttl":        true,
+	"reference.assembly":            true,
+	"reference.release":             true,
+	"experiments.source":            true,
+}
+
+const notInUse = "no command of this version uses it: remove it, so that nobody relies on it"
 
 var (
 	durationValue = regexp.MustCompile(`^[1-9][0-9]*[smhd]$`)
 	sizeValue     = regexp.MustCompile(`^[1-9][0-9]*(B|KB|MB|GB|TB)$`)
-	envName       = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 )
 
 type field struct {
@@ -245,13 +228,6 @@ func assetKinds(v value) string {
 	return ""
 }
 
-func environmentName(v value) string {
-	if !envName.MatchString(v.text) {
-		return fmt.Sprintf("%q is not the name of an environment variable", v.text)
-	}
-	return ""
-}
-
 var schema = map[string]map[string]field{
 	"study": {
 		"name": {kindString, nonEmpty},
@@ -259,13 +235,8 @@ var schema = map[string]map[string]field{
 		"mode": {kindString, oneOf("strict", "permissive")},
 	},
 	"sources": {
-		"classification":      {kindString, nil},
-		"rate_limit":          {kindInt, positive},
-		"credential_env":      {kindString, environmentName},
-		"credential_command":  {kindString, nonEmpty},
-		"credential_file":     {kindString, nonEmpty},
-		"credential_in_query": {kindBool, nil},
-		"email":               {kindString, nonEmpty},
+		"classification": {kindString, nil},
+		"rate_limit":     {kindInt, positive},
 	},
 	"download": {
 		"workers":   {kindInt, positive},
@@ -277,27 +248,17 @@ var schema = map[string]map[string]field{
 		"scrub_window": {kindString, duration},
 		"scrub_io_cap": {kindString, size},
 	},
-	"upstream": {
-		"recheck_window": {kindString, duration},
-	},
-	"cache": {
-		"experiment_metadata_ttl": {kindString, duration},
-		"file_status_ttl":         {kindString, duration},
-		"reference_metadata_ttl":  {kindString, duration},
-		"raw_response_ttl":        {kindString, duration},
-	},
+	"upstream": {},
+	"cache":    {},
 	"reference": {
-		"assembly": {kindString, nonEmpty},
-		"release":  {kindString, nonEmpty},
-		"assets":   {kindStrings, assetKinds},
+		"assets": {kindStrings, assetKinds},
 	},
 	"results": {
 		"table":  {kindString, nonEmpty},
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type":   {kindString, nonEmpty},
-		"source": {kindString, nonEmpty},
+		"type": {kindString, nonEmpty},
 	},
 }
 
@@ -317,9 +278,8 @@ func sectionOf(header string) (section, id string, err error) {
 	return section, id, nil
 }
 
-// Parse reads a configuration. base is the configuration file: a relative
-// db or credential_file is relative to its directory. The result is the
-// defaults with the configuration over them.
+// Parse reads a configuration over the defaults. base is the configuration
+// file: a relative db is relative to its directory.
 func Parse(src []byte, base secret.Name) (Config, error) {
 	doc, err := parseDocument(src)
 	if err != nil {
@@ -333,7 +293,7 @@ func Parse(src []byte, base secret.Name) (Config, error) {
 		if err != nil {
 			return Config{}, &SyntaxError{Line: t.line, Reason: err.Error()}
 		}
-		if err := checkKeys(t, schema[section]); err != nil {
+		if err := checkKeys(t, section); err != nil {
 			return Config{}, err
 		}
 		if err := apply(&cfg, section, id, t, base); err != nil {
@@ -352,13 +312,16 @@ func sortedKeys(t *table) []string {
 	return keys
 }
 
-func checkKeys(t *table, fields map[string]field) error {
+func checkKeys(t *table, section string) error {
 	for _, k := range sortedKeys(t) {
 		v := t.keys[k]
-		if credentialKey.MatchString(k) && !credentialOrigins[k] {
+		if planned[section+"."+k] {
+			return &KeyError{Line: v.line, Entry: k, Reason: notInUse}
+		}
+		if credentialKey.MatchString(k) {
 			return &CredentialError{Line: v.line, Entry: k}
 		}
-		f, ok := fields[k]
+		f, ok := schema[section][k]
 		if !ok {
 			return &KeyError{Line: v.line, Entry: k, Reason: fmt.Sprintf("unknown key in [%s]", t.header)}
 		}
@@ -386,15 +349,12 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 			*into = int(v.num)
 		}
 	}
-	path := func(entry string, into *secret.Name) {
-		if v, ok := k[entry]; ok {
-			*into = resolve(v.text, base)
-		}
-	}
 	switch section {
 	case "study":
 		text("name", &cfg.Study.ID)
-		path("db", &cfg.Study.DB)
+		if v, ok := k["db"]; ok {
+			cfg.Study.DB = resolve(v.text, base)
+		}
 		text("mode", &cfg.Study.Mode)
 	case "sources":
 		var s Source
@@ -407,13 +367,6 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		}
 		s.Classification = c.text
 		num("rate_limit", &s.RateLimit)
-		text("credential_env", &s.CredentialEnv)
-		text("credential_command", &s.CredentialCommand)
-		path("credential_file", &s.CredentialFile)
-		if v, ok := k["credential_in_query"]; ok {
-			s.CredentialInQuery = v.flag
-		}
-		text("email", &s.Email)
 		cfg.Sources[id] = s
 	case "download":
 		num("workers", &cfg.Download.Workers)
@@ -425,16 +378,7 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		num("workers", &cfg.Verify.Workers)
 		text("scrub_window", &cfg.Verify.ScrubWindow)
 		text("scrub_io_cap", &cfg.Verify.ScrubIOCap)
-	case "upstream":
-		text("recheck_window", &cfg.Upstream.RecheckWindow)
-	case "cache":
-		text("experiment_metadata_ttl", &cfg.Cache.ExperimentMetadataTTL)
-		text("file_status_ttl", &cfg.Cache.SourceStatusTTL)
-		text("reference_metadata_ttl", &cfg.Cache.ReferenceMetadataTTL)
-		text("raw_response_ttl", &cfg.Cache.RawResponseTTL)
 	case "reference":
-		text("assembly", &cfg.Reference.Assembly)
-		text("release", &cfg.Reference.Release)
 		if v, ok := k["assets"]; ok {
 			cfg.Reference.Assets = v.list
 		}
@@ -446,7 +390,6 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 	case "experiments":
 		var e Experiment
 		text("type", &e.Type)
-		text("source", &e.Source)
 		cfg.Experiments[id] = e
 	}
 	return nil
@@ -459,7 +402,6 @@ func resolve(text string, base secret.Name) secret.Name {
 	return secret.NewName(fsaccess.Resolve(base.Raw, text))
 }
 
-// Load reads the configuration file name.
 func Load(name secret.Name) (Config, error) {
 	f, err := fsaccess.Open(name.Raw)
 	if err != nil {
@@ -491,10 +433,9 @@ func (e *EnvError) Error() string { return e.Variable + ": " + e.Reason }
 
 var logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// ApplyEnv lays the environment over the configuration: COLLIGO_DB_PATH (a
-// relative path is relative to the working directory), COLLIGO_LOG_LEVEL
-// and COLLIGO_SYNC_DIRS (directories separated as in PATH). An empty
-// variable is unset.
+// ApplyEnv lays the environment over the configuration. A relative
+// COLLIGO_DB_PATH is relative to the working directory, and an empty variable
+// is unset.
 func (c *Config) ApplyEnv(getenv func(string) string) error {
 	if v := getenv("COLLIGO_DB_PATH"); v != "" {
 		abs, err := fsaccess.Absolute(secret.NewName(v).Raw)
@@ -510,13 +451,8 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 		}
 		c.LogLevel = level
 	}
-	if v := getenv("COLLIGO_SYNC_DIRS"); v != "" {
-		c.SyncDirs = nil
-		for _, dir := range filepath.SplitList(v) {
-			if dir != "" {
-				c.SyncDirs = append(c.SyncDirs, secret.NewName(dir))
-			}
-		}
+	if getenv("COLLIGO_SYNC_DIRS") != "" {
+		return &EnvError{Variable: "COLLIGO_SYNC_DIRS", Reason: notInUse}
 	}
 	return nil
 }
@@ -525,13 +461,13 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 // A zero field is a flag not given.
 type Flags struct {
 	DB          secret.Name
+	Mode        string
 	JournalMode string
 	Jobs        int
 	Quiet       bool
 	Debug       bool
 }
 
-// ApplyFlags lays the flags over the configuration, last of all.
 func (c *Config) ApplyFlags(f Flags) error {
 	if f.DB != (secret.Name{}) {
 		abs, err := fsaccess.Absolute(f.DB.Raw)
@@ -547,6 +483,9 @@ func (c *Config) ApplyFlags(f Flags) error {
 		}
 	default:
 		return fmt.Errorf("--journal-mode %q is neither wal nor delete", f.JournalMode)
+	}
+	if f.Mode != "" {
+		c.Study.Mode = f.Mode
 	}
 	if f.Jobs < 0 {
 		return errors.New("--jobs must be at least 1")
@@ -564,11 +503,8 @@ func (c *Config) ApplyFlags(f Flags) error {
 }
 
 type canonicalSource struct {
-	Classification    string `json:"classification"`
-	RateLimit         int    `json:"rate_limit"`
-	CredentialOrigin  string `json:"credential_origin"`
-	CredentialInQuery bool   `json:"credential_in_query"`
-	Contact           bool   `json:"email_set"`
+	Classification string `json:"classification"`
+	RateLimit      int    `json:"rate_limit"`
 }
 
 type canonical struct {
@@ -576,37 +512,19 @@ type canonical struct {
 	Sources     map[string]canonicalSource `json:"sources"`
 	Download    Download                   `json:"download"`
 	Verify      Verify                     `json:"verify"`
-	Upstream    Upstream                   `json:"upstream"`
-	Cache       Cache                      `json:"cache"`
 	Reference   Reference                  `json:"reference"`
 	Results     Results                    `json:"results"`
 	Experiments map[string]Experiment      `json:"experiments"`
 	JournalMode string                     `json:"journal_mode"`
 }
 
-func origin(s Source) string {
-	switch {
-	case s.CredentialEnv != "":
-		return "env"
-	case s.CredentialCommand != "":
-		return "command"
-	case s.CredentialFile != (secret.Name{}):
-		return "file"
-	}
-	return ""
-}
-
-// Hash is the canonical hash of the configuration that tool_runs records
-// as config_hash (RELIABILITY.md M8): the BLAKE3 of its canonical JSON, map
-// keys sorted. It holds what changes how data is acquired and verified,
-// and leaves out what only says where things are on this machine or who
-// asks: the database path, the log level, the cloud-sync directories, the
-// name of the credential variable or command, and the e-mail, of which
-// only the presence counts.
+// Hash is the config_hash of tool_runs (RELIABILITY.md M8): the BLAKE3 of
+// the canonical JSON of what changes how data is acquired and verified. The
+// database path and the log level are left out.
 func (c Config) Hash() (string, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {
-		sources[id] = canonicalSource{Classification: s.Classification, RateLimit: s.RateLimit, CredentialOrigin: origin(s), CredentialInQuery: s.CredentialInQuery, Contact: s.Email != ""}
+		sources[id] = canonicalSource(s)
 	}
 	fields := c.Results.Fields
 	if fields == nil {
@@ -617,8 +535,6 @@ func (c Config) Hash() (string, error) {
 		Sources:     sources,
 		Download:    c.Download,
 		Verify:      c.Verify,
-		Upstream:    c.Upstream,
-		Cache:       c.Cache,
 		Reference:   c.Reference,
 		Results:     Results{Table: c.Results.Table, Fields: fields},
 		Experiments: c.Experiments,
@@ -635,12 +551,10 @@ func (c Config) Hash() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Getenv is the environment of the process, for ApplyEnv.
 func Getenv(variable string) string { return os.Getenv(variable) }
 
 // Window is a duration of the configuration ("90d", "12h", "30m", "45s")
-// as a time.Duration: the scrub window of [verify], the recheck window of
-// [upstream].
+// as a time.Duration.
 func Window(text string) (time.Duration, error) {
 	if !durationValue.MatchString(text) {
 		return 0, fmt.Errorf("%q is not a duration such as \"30d\", \"12h\", \"90m\" or \"45s\"", text)

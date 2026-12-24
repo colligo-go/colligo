@@ -28,12 +28,9 @@ rate_limit     = 2
 [sources.geo]
 classification = "public"
 rate_limit     = 3
-credential_env = "COLLIGO_NCBI_API_KEY"
-email          = "someone@example.org"
 
 [sources.dbgap]
-classification     = "restricted"
-credential_command = "pass show dbgap/token"
+classification = "restricted"
 
 [download]
 workers   = 4
@@ -44,26 +41,15 @@ workers      = 1
 scrub_window = "60d"
 scrub_io_cap = "10GB"
 
-[upstream]
-recheck_window = "7d"
-
-[cache]
-experiment_metadata_ttl = "30d"
-file_status_ttl         = "1d"
-reference_metadata_ttl  = "90d"
-raw_response_ttl        = "90d"
-
 [reference]
-assembly = "GRCh38"
-release  = "GENCODE 44"
+assets = ["gtf"]
 
 [results]
 table  = "rnaseq_qc"
 fields = ["Mapped_Reads", "Alignment_Rate", "Assigned_Reads"]
 
 [experiments.PRJEB1]
-type   = "rnaseq"
-source = "ena"
+type = "rnaseq"
 `
 
 func parse(t *testing.T, src string) Config {
@@ -80,21 +66,21 @@ func TestTheExampleOfTheSpecIsRead(t *testing.T) {
 	if cfg.Study.ID != "liver" || fsaccess.Reveal(cfg.Study.DB.Raw) != "/studies/liver/data/liver.db" || cfg.Study.Mode != "strict" {
 		t.Fatalf("study %+v", cfg.Study)
 	}
-	if len(cfg.Sources) != 3 || cfg.Sources["geo"].CredentialEnv != "COLLIGO_NCBI_API_KEY" || cfg.Sources["gencode"].RateLimit != 2 || cfg.Sources["dbgap"].Classification != "restricted" {
+	if len(cfg.Sources) != 3 || cfg.Sources["gencode"].RateLimit != 2 || cfg.Sources["dbgap"].Classification != "restricted" {
 		t.Fatalf("sources %+v", cfg.Sources)
 	}
-	if cfg.Download != (Download{Workers: 4, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" || cfg.Upstream.RecheckWindow != "7d" {
+	if cfg.Download != (Download{Workers: 4, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" {
 		t.Fatalf("download %+v verify %+v", cfg.Download, cfg.Verify)
 	}
-	if cfg.Reference.Assembly != "GRCh38" || cfg.Reference.Release != "GENCODE 44" || cfg.Reference.Assets != nil {
+	if !reflect.DeepEqual(cfg.Reference.Assets, []string{"gtf"}) {
 		t.Fatalf("reference %+v", cfg.Reference)
 	}
-	if !reflect.DeepEqual(cfg.Results.Fields, []string{"Mapped_Reads", "Alignment_Rate", "Assigned_Reads"}) || cfg.Experiments["PRJEB1"] != (Experiment{Type: "rnaseq", Source: "ena"}) {
+	if !reflect.DeepEqual(cfg.Results.Fields, []string{"Mapped_Reads", "Alignment_Rate", "Assigned_Reads"}) || cfg.Experiments["PRJEB1"] != (Experiment{Type: "rnaseq"}) {
 		t.Fatalf("results %+v experiments %+v", cfg.Results, cfg.Experiments)
 	}
 }
 
-func TestTheSpecBlockIsAcceptedOnceTheCredentialKeysAreTheOnesItAllows(t *testing.T) {
+func TestTheConfigurationOfTheSpecIsAccepted(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "docs", "SPEC.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -213,10 +199,25 @@ func TestACredentialInTheConfigurationNamesTheKeyAndTheLineNeverTheValue(t *test
 	if !errors.As(err, &cred) {
 		t.Fatalf("a credential outside [sources.*] gave %v", err)
 	}
-	for _, allowed := range []string{"credential_env = \"X_TOKEN\"", "credential_command = \"pass x\"", "credential_file = \"token.txt\"", "credential_in_query = true"} {
-		if _, err := Parse([]byte("[sources.x]\nclassification = \"public\"\n"+allowed+"\n"), base); err != nil {
-			t.Errorf("%s refused: %v", allowed, err)
+}
+
+func TestAKeyNoCommandUsesIsRefusedAndSaysSo(t *testing.T) {
+	for entry := range planned {
+		section, key, _ := strings.Cut(entry, ".")
+		header := section
+		if named[section] {
+			header += ".x"
 		}
+		_, err := Parse([]byte("["+header+"]\n"+key+" = \"1d\"\n"), base)
+		var unused *KeyError
+		if !errors.As(err, &unused) || unused.Line != 2 || unused.Entry != key || !strings.Contains(err.Error(), "no command of this version uses it") {
+			t.Errorf("%s gave %v", entry, err)
+		}
+	}
+	cfg := Default()
+	var env *EnvError
+	if err := cfg.ApplyEnv(func(k string) string { return map[string]string{"COLLIGO_SYNC_DIRS": "/Dropbox"}[k] }); !errors.As(err, &env) || env.Variable != "COLLIGO_SYNC_DIRS" {
+		t.Errorf("COLLIGO_SYNC_DIRS gave %v", err)
 	}
 }
 
@@ -241,17 +242,17 @@ func TestPrecedenceIsDefaultsThenTOMLThenEnvironmentThenFlags(t *testing.T) {
 	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/studies/liver/from-toml.db" || cfg.Download.Workers != 4 || cfg.Download.RetryMax != 5 {
 		t.Fatalf("toml over defaults %+v", cfg)
 	}
-	env := map[string]string{"COLLIGO_DB_PATH": "/env/study.db", "COLLIGO_LOG_LEVEL": "warn", "COLLIGO_SYNC_DIRS": "/a:/b"}
+	env := map[string]string{"COLLIGO_DB_PATH": "/env/study.db", "COLLIGO_LOG_LEVEL": "warn"}
 	if err := cfg.ApplyEnv(func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/env/study.db" || cfg.LogLevel != slog.LevelWarn || len(cfg.SyncDirs) != 2 {
+	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/env/study.db" || cfg.LogLevel != slog.LevelWarn {
 		t.Fatalf("env over toml %+v", cfg)
 	}
-	if err := cfg.ApplyFlags(Flags{DB: secret.NewName("/flag/study.db"), JournalMode: "delete", Jobs: 2, Debug: true}); err != nil {
+	if err := cfg.ApplyFlags(Flags{DB: secret.NewName("/flag/study.db"), Mode: "permissive", JournalMode: "delete", Jobs: 2, Debug: true}); err != nil {
 		t.Fatal(err)
 	}
-	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
+	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.Study.Mode != "permissive" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("flags over env %+v", cfg)
 	}
 	if err := cfg.ApplyFlags(Flags{}); err != nil || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
@@ -307,9 +308,6 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	same := []func(*Config){
 		func(c *Config) { c.Study.DB = secret.NewName("/elsewhere/liver.db") },
 		func(c *Config) { c.LogLevel = slog.LevelDebug },
-		func(c *Config) { c.SyncDirs = []secret.Name{secret.NewName("/Dropbox")} },
-		func(c *Config) { s := c.Sources["geo"]; s.CredentialEnv = "OTHER_KEY"; c.Sources["geo"] = s },
-		func(c *Config) { s := c.Sources["geo"]; s.Email = "other@example.org"; c.Sources["geo"] = s },
 	}
 	for i, change := range same {
 		b := parse(t, full)
@@ -322,13 +320,10 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 		func(c *Config) { c.Download.Workers++ },
 		func(c *Config) { c.Download.RetryMax++ },
 		func(c *Config) { c.JournalMode = "delete" },
-		func(c *Config) { c.Reference.Release = "GENCODE 45" },
 		func(c *Config) { s := c.Sources["gencode"]; s.RateLimit = 9; c.Sources["gencode"] = s },
-		func(c *Config) { s := c.Sources["geo"]; s.CredentialEnv = ""; c.Sources["geo"] = s },
 		func(c *Config) { c.Study.Mode = "permissive" },
 		func(c *Config) { c.Results.Fields = append(c.Results.Fields, "x") },
-		func(c *Config) { c.Experiments["PRJEB2"] = Experiment{Type: "rnaseq", Source: "ena"} },
-		func(c *Config) { c.Cache.RawResponseTTL = "1d" },
+		func(c *Config) { c.Experiments["PRJEB2"] = Experiment{Type: "rnaseq"} },
 		func(c *Config) { c.Download.Resume = false },
 		func(c *Config) { c.Reference.Assets = []string{"transcripts"} },
 	}

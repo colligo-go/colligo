@@ -8,11 +8,9 @@ import (
 	"github.com/colligo-go/colligo/source"
 )
 
-// DiffValues lists, one line each, how the values Colligo uses changed between
-// what the adapter made of the recorded response and of today's: the runs,
-// their layout, status and declared counts, and the name, size and MD5 of each
-// file. These are public metadata of the recorded runs, the same values the
-// fixtures already hold, so they are reported as they are.
+// DiffValues lists how the values Colligo uses changed between the recorded
+// response and the one of today. They are public metadata the fixtures already
+// hold, so they are reported as they are.
 func DiffValues(baseline, live source.Fetched) []string {
 	var lines []string
 	liveRuns := map[string]model.Sample{}

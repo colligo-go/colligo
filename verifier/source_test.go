@@ -85,7 +85,7 @@ func sourceFailures(rep Report) []string {
 func TestSourceBaseCountOverEveryFileDecides(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "SRR1_1.fastq", reads("SRR1", 10, 50))
-	r2 := write(t, dir, "SRR1_2.fastq", reads("SRR1", 10, 50))
+	r2 := write(t, dir, "SRR1_2.fastq", asSecondMate(reads("SRR1", 10, 50)))
 	decl := Declaration{Samples: []model.Sample{sample("SRR1", "PAIRED", "public", count(10), count(1000), "SRR1_1.fastq.gz", "SRR1_2.fastq.gz")}}
 
 	rep := against(t, decl, r1, r2)
@@ -133,7 +133,11 @@ func TestSourceReadCountReadings(t *testing.T) {
 			var declared []string
 			var bases int64
 			for name, n := range tc.files {
-				names = append(names, write(t, dir, name, reads("R", n, 4)))
+				data := reads("R", n, 4)
+				if strings.Contains(name, "_2") {
+					data = asSecondMate(data)
+				}
+				names = append(names, write(t, dir, name, data))
 				declared = append(declared, name+".gz")
 				bases += int64(n * 4)
 			}
@@ -149,7 +153,7 @@ func TestSourceReadCountReadings(t *testing.T) {
 func TestSourceReadCountNoReadingMatchesIsAdvisory(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "R_1.fastq", reads("R", 7, 4))
-	r2 := write(t, dir, "R_2.fastq", reads("R", 7, 4))
+	r2 := write(t, dir, "R_2.fastq", asSecondMate(reads("R", 7, 4)))
 	rep := against(t, Declaration{Samples: []model.Sample{sample("R", "PAIRED", "public", count(9), count(56), "R_1.fastq.gz", "R_2.fastq.gz")}}, r1, r2)
 	a := runAssertion(t, rep, 0, diagnoses.ReadCountUnexplained)
 	if a.Passed || a.Severity != model.Advisory || !strings.Contains(a.Observed, "per file 7, 7, sum 14") {
@@ -163,7 +167,7 @@ func TestSourceReadCountNoReadingMatchesIsAdvisory(t *testing.T) {
 func TestSourceUndeclaredCountsAreSkippedNotFailed(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "R_1.fastq", reads("R", 5, 4))
-	r2 := write(t, dir, "R_2.fastq", reads("R", 5, 4))
+	r2 := write(t, dir, "R_2.fastq", asSecondMate(reads("R", 5, 4)))
 	rep := against(t, Declaration{Samples: []model.Sample{sample("R", "PAIRED", "public", nil, count(40), "R_1.fastq.gz", "R_2.fastq.gz")}}, r1, r2)
 	rc := runAssertion(t, rep, 0, diagnoses.ReadCountUnexplained)
 	if !rc.Skipped || rc.SkippedBy != NotDeclared || rc.Declared != "not declared" {
@@ -196,7 +200,7 @@ func TestSourceUndeclaredCountsAreSkippedNotFailed(t *testing.T) {
 func TestSourceLayoutMismatch(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "R_1.fastq", reads("R", 5, 4))
-	r2 := write(t, dir, "R_2.fastq", reads("R", 5, 4))
+	r2 := write(t, dir, "R_2.fastq", asSecondMate(reads("R", 5, 4)))
 	rep := against(t, Declaration{Samples: []model.Sample{sample("R", "SINGLE", "public", count(10), count(40), "R_1.fastq.gz", "R_2.fastq.gz")}}, r1, r2)
 	a := runAssertion(t, rep, 0, diagnoses.LayoutMismatch)
 	if a.Passed || a.Severity != model.Advisory || a.Observed != "R_1.fastq.gz and R_2.fastq.gz" || rep.ExitCode(false) != ExitOK {

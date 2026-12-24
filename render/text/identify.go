@@ -25,14 +25,11 @@ func Identify(w io.Writer, r verifier.IdentifyReport, o Options) error {
 	if !o.Quiet {
 		blocks = append(blocks, identifyAnswers, identifyChecked, identifyFooter)
 	}
-	var parts []string
+	var parts [][]string
 	for _, b := range blocks {
-		if lines := b(v); len(lines) > 0 {
-			parts = append(parts, strings.Join(lines, "\n"))
-		}
+		parts = append(parts, b(v))
 	}
-	_, err := io.WriteString(w, strings.Join(parts, "\n\n")+"\n")
-	return err
+	return Write(w, v.theme, parts...)
 }
 
 func (v *identifyView) counts() map[string]int {

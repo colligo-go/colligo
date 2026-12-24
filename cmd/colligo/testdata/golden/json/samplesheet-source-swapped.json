@@ -30,6 +30,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -85,9 +93,9 @@
       "size": 566257,
       "reads": 1762,
       "bases": 264300,
-      "blake3_root": "84c0f5b852480eaa2b9d0a7f188ec3a4373163d57dcc09bf96b963020e9d44b7",
-      "md5": "319c5d74f2b4d9a03148c9fa098d5f13",
-      "sha256": "3cb48599f13586b313005d1990ed6f2a59f0fea577e9c4eec19587a2a6152ac7",
+      "blake3_root": "a3065faa1d38172c657e94727a47ee86e3ba4efc58eb2cb5dc467a8b4c652291",
+      "md5": "9f0a76c56ecc704492033e192e607319",
+      "sha256": "3d2ba03bdc8abf82a71643d8f5ac0c8782d041c9c1f5d77608a36506a7ab59aa",
       "assertions": [
         {
           "id": "html_body",
@@ -104,6 +112,14 @@
           "passed": true,
           "declared": "valid",
           "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
         },
         {
           "id": "trailing_blank_lines",
@@ -182,6 +198,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -237,9 +261,9 @@
       "size": 3719751,
       "reads": 13767,
       "bases": 1720875,
-      "blake3_root": "aed8d4da606c1757fd71ff238021bf4d910b640936cb9da9b93c25ce57cda8a2",
-      "md5": "760933ff9d6a6d02115ebdde3d5ac5c7",
-      "sha256": "03707fb1806351b6a2e4c8a0b320f3a9fd5833bfa1514a9637a6ac8c67d2b4da",
+      "blake3_root": "91d51b97685d2969c08f476ea3caeb43d17d3015fe977be65bf111befcd7d2f8",
+      "md5": "dd7a99638ca52082b3fb7c6be3abc061",
+      "sha256": "b274250f0fa0a35194d4fb27e90203c4437223a087792d1f505f085d4265961d",
       "assertions": [
         {
           "id": "html_body",
@@ -256,6 +280,14 @@
           "passed": true,
           "declared": "valid",
           "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
         },
         {
           "id": "trailing_blank_lines",

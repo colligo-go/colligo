@@ -32,7 +32,6 @@ func New(w io.Writer, t theme.Theme) *Bar {
 	return NewWithVerb(w, t, "reading")
 }
 
-// NewWithVerb draws a bar whose line starts with verb instead of reading.
 func NewWithVerb(w io.Writer, t theme.Theme, verb string) *Bar {
 	return &Bar{w: w, verb: verb, theme: t, now: time.Now, last: time.Now()}
 }

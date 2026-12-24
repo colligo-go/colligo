@@ -17,10 +17,9 @@ const (
 	LockFileName      = "colligo.lock"
 )
 
-// LockEntry is one line of colligo.lock (SPEC §13): what an analysis pins of
-// one file. Name is relative to the lock. Reads and Bases are nil when the
-// file has no FASTQ records counted; Release, Seqcol and Coord are empty
-// when no identity was confirmed.
+// LockEntry is one line of colligo.lock (SPEC §13). Name is relative to the
+// lock. Reads and Bases are nil when the file has no FASTQ records; Release,
+// Seqcol and Coord are empty without a confirmed identity.
 type LockEntry struct {
 	Name    secret.Name
 	BLAKE3  string
@@ -50,11 +49,8 @@ func formatOf(container, content string) string {
 }
 
 // WriteLock writes colligo.lock: a version line, then one line per entry
-// sorted by name, each a name followed by key=value fields in a fixed order.
-// It holds no timestamp, so two locks of the same files are the same bytes
-// and a diff shows only what changed. A name that holds a space, a quote, a
-// backslash, an equals sign or a control character is written quoted, as
-// strconv.Quote does.
+// sorted by name. It holds no timestamp, so two locks of the same files are
+// the same bytes. A name a field could not hold is written quoted.
 func WriteLock(w io.Writer, entries []LockEntry) error {
 	sorted := append([]LockEntry(nil), entries...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name.String() < sorted[j].Name.String() })

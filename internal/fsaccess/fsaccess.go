@@ -1,7 +1,6 @@
-// Package fsaccess issues the capability that authorizes secret.Name.Raw
-// to return a real path, and performs the filesystem operations that need
-// one. No other package can construct an FSAccess: the only constructor is
-// private to this package. Errors never carry the path.
+// Package fsaccess performs the filesystem operations that need a real path,
+// and issues the capability secret.Name.Raw asks for. Errors never carry the
+// path.
 package fsaccess
 
 import (
@@ -22,11 +21,13 @@ func newFSAccess() FSAccess { return FSAccess{} }
 func Reveal(fn func(FSAccess) string) string { return fn(newFSAccess()) }
 
 // Entry is one directory entry. A symbolic link to a directory has DirLink
-// set and Dir clear, so a walk never follows it.
+// set and Dir clear, so a walk never follows it. Special is a pipe, a socket
+// or a device, where opening or reading can wait forever.
 type Entry struct {
 	Path    string
 	Dir     bool
 	DirLink bool
+	Special bool
 }
 
 // Resolve returns the relative path rel placed in the directory that holds
@@ -117,7 +118,6 @@ func Stat(name func(FSAccess) string) (os.FileInfo, error) {
 	return info, sanitize(err)
 }
 
-// MkdirAll creates the directory name and its parents, as mkdir -p does.
 func MkdirAll(name func(FSAccess) string) error {
 	return sanitize(os.MkdirAll(Reveal(name), 0o755))
 }
@@ -151,11 +151,15 @@ func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
 		path := filepath.Join(root, it.Name())
+		mode := it.Type()
 		entry := Entry{Path: path, Dir: it.IsDir()}
-		if it.Type()&os.ModeSymlink != 0 {
-			target, err := os.Stat(path)
-			entry.DirLink = err == nil && target.IsDir()
+		if mode&os.ModeSymlink != 0 {
+			if target, err := os.Stat(path); err == nil {
+				mode = target.Mode()
+				entry.DirLink = target.IsDir()
+			}
 		}
+		entry.Special = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
 		out = append(out, entry)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })

@@ -1,15 +1,13 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/identity"
 	jsonout "github.com/colligo-go/colligo/render/json"
 	"github.com/colligo-go/colligo/render/text"
@@ -44,7 +42,7 @@ func runIdentifyWith(args []string, stdout, stderr io.Writer, table identity.Tab
 		return verifier.ExitFatal
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := doors.Interruptible()
 	defer stop()
 
 	arguments, err := request.NamesFromArguments(paths)

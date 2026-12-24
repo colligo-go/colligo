@@ -46,6 +46,27 @@ func TestACRAMFileInAFolderIsNamedLikeABAM(t *testing.T) {
 	}
 }
 
+func TestAnOrdinaryProjectFolderPasses(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "sample.fastq", fastq("S", 10))
+	put(t, dir, "README.md", []byte("# My project\n\nReads of the pilot.\n"))
+	put(t, dir, "calls.vcf", []byte("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"))
+	put(t, dir, "counts.tsv.gz", gz([]byte("gene\ta\n")))
+	code, out, _ := invoke("check", dir)
+	if code != verifier.ExitOK || !strings.Contains(out, "✓ VERIFIED") || !strings.Contains(out, "3 other files skipped") {
+		t.Fatalf("exit %d, want 0\n%s", code, out)
+	}
+}
+
+func TestASAMFileInAFolderIsAnAlignmentAndNotABrokenFASTQ(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "aligned.sam", []byte("@HD\tVN:1.6\n@SQ\tSN:chr1\tLN:10\n"))
+	code, out, _ := invoke("check", dir)
+	if code != verifier.ExitIncomplete || !strings.Contains(out, "input_alignment") || strings.Contains(out, "structure_invalid") {
+		t.Fatalf("exit %d, want 3 with input_alignment\n%s", code, out)
+	}
+}
+
 func TestAFastQCZipNextToTheReadsDoesNotFailTheFolder(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "sample.fastq", fastq("S", 10))

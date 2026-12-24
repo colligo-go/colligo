@@ -161,10 +161,9 @@ func GroupCount(size int64) int {
 	return int((size + GroupSize - 1) / GroupSize)
 }
 
-// GroupHasher computes the chaining value of one group from its bytes
-// alone, so a downloader can commit a group as soon as it is on disk. Lone
-// marks the only group of a file, whose value is the root itself, as in
-// Result.Groups. Writing more than GroupSize bytes is an error.
+// GroupHasher computes the chaining value of one group from its bytes alone.
+// Lone marks the only group of a file, whose value is the root itself. More
+// than GroupSize bytes is an error.
 type GroupHasher struct {
 	tree    treeBuilder
 	lone    bool

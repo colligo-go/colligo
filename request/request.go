@@ -1,9 +1,6 @@
-// Package request turns whatever a person typed into one Request: the files
-// to read, each with where it came from, and the source to compare with, if
-// any. Every form of input is a small Resolver, so a new form is added
-// without touching the other forms or the checks, which receive only the
-// Request. Resolving reads names, never data: the one exception is the first
-// bytes of a folder entry, read to tell data from clutter.
+// Package request turns what a person typed into one Request; each form of
+// input is a Resolver. Resolving reads names, never data, but for the first
+// bytes of a folder entry, which tell data from clutter.
 package request
 
 import (
@@ -223,8 +220,10 @@ func Merge(ctx context.Context, resolvers ...Resolver) (Request, error) {
 	return req, nil
 }
 
-func describeLines(lines []int) string {
-	slices.Sort(lines)
+// DescribeLines names lines the way a report does: "line 3", "lines 3 and 7",
+// "lines 1, 2 and 5".
+func DescribeLines(lines []int) string {
+	lines = slices.Sorted(slices.Values(lines))
 	parts := make([]string, len(lines))
 	for i, l := range lines {
 		parts[i] = fmt.Sprint(l)
@@ -240,12 +239,6 @@ func describeLines(lines []int) string {
 	return "lines " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
-// DescribeLines names lines the way a report does: "line 3", "lines 3 and 7",
-// "lines 1, 2 and 5".
-func DescribeLines(lines []int) string { return describeLines(slices.Clone(lines)) }
-
-// NamesFromArguments turns the paths of the command line into names. A
-// file:// address is read as the path it names.
 func NamesFromArguments(args []string) ([]secret.Name, error) {
 	names := make([]secret.Name, len(args))
 	for i, a := range args {

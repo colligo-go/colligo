@@ -48,6 +48,7 @@ const (
 	ContentGTF     = "gtf"
 	ContentHTML    = "html"
 	ContentSRA     = "sra"
+	ContentSAM     = "sam"
 	ContentBAM     = "bam"
 	ContentCRAM    = "cram"
 	ContentZIP     = "zip"
@@ -65,6 +66,15 @@ func Lookup(label string) (FormatValidator, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Uncompressed returns label when it names a content format, and nothing
+// when it names a container, whose content only the bytes tell.
+func Uncompressed(label string) string {
+	if v, ok := Lookup(label); ok && !v.Compressed() {
+		return label
+	}
+	return ""
 }
 
 func Known(label string) bool {

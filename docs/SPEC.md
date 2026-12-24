@@ -330,11 +330,11 @@ Fact kinds of v1:
 | `kind`        | Content                                                      |
 | ------------- | ------------------------------------------------------------ |
 | `digests`     | MD5, SHA-256, size                                           |
-| `structure`   | detected format, valid or not, reason, offset of the problem |
+| `structure`   | detected format, valid or not, reason, offset of the problem; `no_final_newline` when the last line has no line break |
 | `records`     | count of records and bases, length histogram                 |
-| `read_ends`   | first and last read ID, without pair suffix                  |
+| `read_ends`   | first and last read ID, without pair suffix; `mate`, 1 or 2 when every read says it is that mate, else 0; `reads`, BLAKE3 of the first 1,000 sequences, empty when they hold no called base |
 | `read_order`  | BLAKE3 of every read ID in file order, without pair suffix, each followed by `\n` |
-| `seq_names`   | sampled sequence names; inferred chromosome convention       |
+| `seq_names`   | sampled sequence names; inferred chromosome convention; `repeated`, the first name a FASTA gives to two sequences |
 | `seqcol`      | Sequence Collection digest, the digest of `names`, `lengths` and `sequences`, and the count of sequences (`sorted_name_length_pairs` arrives with `compat`, Slice 6) |
 | `gtf_header`  | pragmas of the GTF/GFF3 header                               |
 | `read_header` | instrument, run, flowcell and lanes observed in the read IDs |
@@ -437,7 +437,7 @@ A failed `fsync` of the `.part` ends the session: a group written since the last
 - **A server that does not resume ends `abandoned`.** A `200` to a request from a safe point above 0 is `RangeUnsupportedError` (step 5): the attempt is recorded as `failed` with the whole budget spent, and the download goes `failed → abandoned` in the same call, without asking again. The `.part` keeps its verified groups and is never truncated to 0 on the tool's own initiative: starting over is the user's decision, by removing the `.part` and the state file, and `get` says so. A new run revives the file as any abandoned file and meets the same answer.
 - **Free space is checked before and during the download** (`RELIABILITY.md` M10). `downloader.SpaceGuard` holds what the run has still to write: `get` adds the declared size of each file without a final name, less the bytes its `.part` already holds. Before any request, free space below that need plus a 5% margin is `LowSpaceError`, and nothing is requested. During the download the guard checks again each time the bytes written cross a multiple of 1 GiB, against what is still to write: too little room ends the download the same way, through the `ENOSPC` path, so the safe offset is committed first. A filesystem more than 95% full gets one warning per run. Where the system cannot report free space (`errors.ErrUnsupported`, any system but Linux today), the check is skipped with one warning, and `ENOSPC` itself remains the defence.
 - **`done` in the journal is read again.** A journal already `done` at the start of a call never stands for the file: the file under the final name is read once more, and its size, its groups against the chaining values of the journal, the declared MD5 and SHA-256, and the assertions of step 10 must still hold. A file that no longer matches is `RecheckError`, `fatal`, and the journal is left as it is, so a file put back in place passes the next run. A file that is gone is downloaded again under a new journal (`NewState`), whose first commit replaces the old state file.
-- **`stale` in the journal is never repaired.** A journal `stale` (`verify` found the bytes under the final name no longer match what was verified, §7) is not read, requested or written while the file is under its final name: the call returns `StaleError`, `fatal`, and the message says that the file stays where it is, that nothing was written or deleted, and that removing it is what lets the next `fetch` download it again. Repair is Slice 4. A `stale` file that was removed is downloaded again under a new journal, as for `done`.
+- **`stale` in the journal is never repaired.** A journal `stale` (`verify` found the bytes under the final name no longer match what was verified, §7) is not read, requested or written while the file is under its final name: the call returns `StaleError`, `fatal`, and the message says that the file stays where it is, that nothing was written or deleted, and that removing it is what lets the next `fetch` download it again. Downloading only the groups that changed is in `BACKLOG.md` ("Granular repair"). A `stale` file that was removed is downloaded again under a new journal, as for `done`.
 - **`invalid` in the journal is read again and stays `invalid`.** A journal already `invalid` at the start of a call is never left on its own word either: the bytes it kept, in the `.part` or else under the final name, are read once more, and the call returns their facts and the assertions that failed, without a request and without a new event. Bytes that pass every check now are `StateError`, `fatal`. A journal whose bytes are gone is downloaded again under a new journal, as for `done`.
 
 The progress lives in a journal, `downloader.Journal`: `Load` and an atomic `Commit` of a `downloader.State` (the events, the size, the validator, the chaining value of each verified group, the attempts, and the text of the last failure, which an abandoned download names even when the failure happened in an earlier run), with a `Durability` that is `Durable` where M20 asks for it. `get` uses `downloader.StateFile`, a JSON file named `<file>.colligo.json` next to the file: a commit writes `<file>.colligo.json.tmp`, syncs it, renames it over the state file and syncs the directory, so every commit is durable. A state file that does not parse, has unknown fields or trailing data, or whose groups do not match its size is a `JournalError`, `fatal`. Every journal refuses to load or commit a state that fails `State.Validate` (its events chain from `pending` through the table of §4, its groups match its size, a status that claims every group has them all verified), and refuses a commit that does not `Succeed` the last state: events are only appended, except for the new journal of a file that was `done` or `invalid` and lost its bytes, whose events start again from `pending`. `internal/journaltest` holds the tests every journal passes.
@@ -522,7 +522,7 @@ Verification concurrency: default 2 (`[verify] workers`, `--jobs`), configurable
 
 One read of the file feeds all the consumers: BLAKE3 tree, MD5, SHA-256, and the extractor of the declared format, which receives the already decompressed stream when the format is compressed. No consumer reads the file on its own.
 
-Distribution in parallel, not in series. `io.MultiWriter` calls each consumer in sequence on the same goroutine, and the cost becomes the sum of all of them; it is forbidden on this path. The reader fills buffers of a reused ring and hands the same slice, read-only, to one goroutine per consumer. The buffer goes back to the ring when all have acknowledged. Total cost of the read: that of the slowest consumer, not the sum. See §12, "Performance".
+Distribution in parallel, not in series. `io.MultiWriter` calls each consumer in sequence on the same goroutine, and the cost becomes the sum of all of them; it is forbidden on this path. The reader fills buffers of a reused ring and hands the same slice, read-only, to one goroutine per consumer. The buffer goes back to the ring when all have acknowledged. It is made when it is first needed, so a small file does not cost 8 MiB. The content of a compressed file goes through a second ring, so that it is parsed beside the inflate, and what was inflated before a failure is still extracted. Total cost of the read: that of the slowest consumer, not the sum. See §12, "Performance".
 
 Before any verification: known hash vectors and the study canary. See `RELIABILITY.md` §M9.
 
@@ -530,9 +530,9 @@ Before any verification: known hash vectors and the study canary. See `RELIABILI
 
 ### Discovery and diagnosis
 
-`check .` and `get` classify each file by the magic bytes and the first line, never by the extension alone; a divergence between extension and content is `advisory`. Pairs are formed by suffix (`_R1`/`_R2`, `.R1`/`.R2`, `_1`/`_2`, `.1`/`.2`, with the chunk number `_001` when there is one, which must be equal in both) and confirmed by the `records`, `read_ends` and `read_order` facts; a pair whose suffix matches but whose IDs do not is `blocking`.
+`check .` and `get` classify each file by the magic bytes and the first line, never by the extension alone; a divergence between extension and content is `advisory`. Pairs are formed by suffix (`_R1`/`_R2`, `.R1`/`.R2`, `_1`/`_2`, `.1`/`.2`, with the chunk number `_001` when there is one, which must be equal in both) and confirmed by the `records`, `read_ends` and `read_order` facts; a pair whose suffix matches but whose IDs do not is `blocking`. BGZF under a `.gz` name is not a divergence: every BGZF is a gzip.
 
-The FASTQ extractor (`fastq-5`) computes `read_order` in the same read: it strips the mate suffix of each ID exactly as `read_ends` does (`/1`, `/2`, a Casava comment, an archive rewrite), appends `\n` and feeds an 8 KiB buffer that goes to BLAKE3 when full, so there is no allocation per record. The fact exists only for a structurally valid FASTQ read whole, never with `--quick`. The hash was chosen by benchmark among BLAKE3, CRC32C, CRC64, FNV-1a, MD5 and SHA-256: buffered BLAKE3 was the fastest (≈1.4 GB/s of IDs on the reference machine) and a collision-resistant digest costs nothing more. The three pair assertions run in order and each only when the previous one passed, so one cause gives one diagnosis: `pair_count`, then `pair_ids` (first and last read), then `pair_order` (`blocking`, M5), which catches mates with the same count and the same ends whose reads in between are in a different order. `declared` and `observed` show the first 12 hex digits of each digest. Facts that carry no `read_order` (taken by an extractor older than `fastq-5`, as a store of facts may hold) never pass the order in silence: `pair_count` and `pair_ids` still run, `pair_order` is recorded with `skipped: true` and `skipped_by: "no_read_order"`, the pair is not confirmed for the readings of `read_count` or the layout, and the text report lists the mates under "Not checked" and does not claim the read order among what was checked.
+The FASTQ extractor looks at every byte of the sequence and quality lines (`RELIABILITY.md` M4). Since `fastq-5` it computes `read_order` in the same read: it strips the mate suffix of each ID exactly as `read_ends` does (`/1`, `/2`, a Casava comment, an archive rewrite), appends `\n` and feeds an 8 KiB buffer that goes to BLAKE3 when full, so there is no allocation per record. The fact exists only for a structurally valid FASTQ read whole, never with `--quick`. The hash was chosen by benchmark among BLAKE3, CRC32C, CRC64, FNV-1a, MD5 and SHA-256: buffered BLAKE3 was the fastest (≈1.4 GB/s of IDs on the reference machine) and a collision-resistant digest costs nothing more. The four pair assertions run in order and each only when the previous one passed, so one cause gives one diagnosis: `pair_count`, then `pair_ids` (first and last read), then `pair_order` (`blocking`, M5), which catches mates with the same count and the same ends whose reads in between are in a different order, then `pair_same_reads` (`blocking`, M5; `fastq-6`), which catches two mates that hold the same sequences. `declared` and `observed` show the first 12 hex digits of each digest. Facts that carry no `read_order` (taken by an extractor older than `fastq-5`, as a store of facts may hold) never pass the order in silence: `pair_count` and `pair_ids` still run, `pair_order` is recorded with `skipped: true` and `skipped_by: "no_read_order"`, the pair is not confirmed for the readings of `read_count` or the layout, and the text report lists the mates under "Not checked" and does not claim the read order among what was checked.
 
 Every assertion that fails references an entry of the `diagnoses/` catalogue, versioned with the code. Each entry has: identifier, failure mode of `RELIABILITY.md`, observation sentence with the values, probable cause, suggested action. The readable output prints the sentence; `--json` includes the identifier. An assertion without an entry in the catalogue is a bug and fails the suite.
 
@@ -714,35 +714,22 @@ Iteration over large studies via `iter.Seq2`.
 
 ## 10. Typed errors
 
-```go
-type ChecksumError struct{ ... }
-type GroupMismatchError struct{ ... }
-type FormatError struct{ ... }
-type PairMismatchError struct{ ... }
-type IdentityMismatchError struct{ ... }
-type SupersededError struct{ ... }
-type SourceError struct{ ... }
-type TypeMismatchError struct{ ... }
-type NotFoundError struct{ ... }
-type AuthError struct{ ... }
-type RangeUnsupportedError struct{ ... }
-type DiskSpaceError struct{ ... }
-type IncompleteError struct{ ... }
-type CountMismatchError struct{ ... }
-type UpstreamChangedError struct{ ... }
-type IncompatibleError struct{ ... }
-type ClassificationError struct{ ... }
-type SelfTestError struct{ ... }
-type ClockError struct{ ... }
-type StatusError struct{ ... }
-type ContentTypeError struct{ ... }
-type ResponseTooLargeError struct{ ... }
-type RetryAfterError struct{ ... }
-type RetryExhaustedError struct{ ... }
-type UnsupportedEndpointError struct{ ... }
-```
+Every failure a caller may want to tell apart is a type, read with `errors.As`. The ones that weigh on a file or a run carry `Severity()`; an error of usage (`config`, `request`) does not. On the light door the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it.
 
-Inspectable via `errors.As`. On the light door, the failure of a file is not one of these errors: it is an assertion of the `diagnoses/` catalogue with a severity, and `check` does not abort because of it. Today these exist: the self-tests `checksum.SelfTestError` and `identity.SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted); `model.SourceError` and `model.NotFoundError` (a source response that cannot be trusted, an accession with no run); the errors of `transport` (`NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `UnsupportedEndpointError`); `verifier.FetchError` (the source could not be queried, wrapping one of those); and the usage errors `request.UsageError` and `samplesheet.FormatError`. The others arrive with the `store` and the slices that use them. Every path, URL or credential field uses the types of `secret/`, including `RangeUnsupportedError` and the planned `ChecksumError`. Every error carries `Severity()`.
+| Package | Errors |
+| --- | --- |
+| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `UnsupportedEndpointError` |
+| `model` | `SourceError` (a source response that cannot be trusted), `NotFoundError` (an accession with no run) |
+| `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
+| `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
+| `fetch` | `SourceFailedError`, `SourceSetError`, `SwappedError`, `ReplacedError`, `UnconfirmedError` |
+| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `SchemaError`, `WriteError` |
+| `config` | `SyntaxError`, `KeyError`, `CredentialError`, `ClassificationError`, `EnvError` |
+| `checksum`, `identity` | `SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted) |
+| `verifier` | `FetchError` (the source could not be queried, wrapping one of `transport`) |
+| `request`, `samplesheet` | `UsageError`; `FormatError` |
+
+`GroupMismatchError`, `UpstreamChangedError`, `IncompatibleError` and `ClockError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
 
 ---
 
@@ -757,11 +744,12 @@ Inspectable via `errors.As`. On the light door, the failure of a file is not one
 | 412 or diverging ETag      | `SupersededError`, blocking             |
 | 404                        | Permanent                               |
 | 401 / 403                  | Permanent, warns the user               |
+| https redirected to http   | `InsecureRedirectError`, not followed   |
 | ENOSPC                     | `fatal`, after writing the safe offset  |
 
 Backoff: `min(2^N, 300s) + jitter`. Rate limiter shared per API key.
 
-The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
+The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. A redirect is followed, up to 10 in a row, but never from https to plain http, where the answer could be changed on the way: that is an `InsecureRedirectError`, not retried either. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
 
 ---
 
@@ -813,7 +801,7 @@ Order of cost, from largest to smallest: network, decompression, parser, hash, d
 
 `downloader.AIMD` implements these rules for the download pool. One `AIMD` is shared by every download of a run (`downloader.WithAIMD`). Each data request takes a `Lease` of its domain (`transport.Client.Domain`) before it is sent and returns it when the body ends. A request that ends in a reset, a timeout or a cut body halves the domain when the lease is returned. The bytes of the body count toward the window. The client's 429, 503, timeout and reset signals reach `AIMD.Observe` through `transport.WithObserver` and halve the domain too. A `Retry-After` holds back every new connection to the domain until it passes, and a shorter `Retry-After` never shortens a longer one. Above the 300 s cap of §11 nothing waits for it: `Acquire` returns the same `RetryAfterError` the request that received it got, so every file of the domain ends with the message, resumable, instead of standing still for hours. Each `Retry-After` is a warning, shown without `--debug` (§16). After a decrease the throughput baseline starts over, so the smaller window that follows does not count as another drop. A window with no connection and no bytes decides nothing. The ceilings default to the per-domain limits above, and to 2 for any other domain (`WithCeiling`, `WithDefaultCeiling`). The summary in `tool_runs` comes with the store (session 3.6).
 
-**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (for BGZF the last 64 KiB: the EOF block, or else whether the last block is whole, which separates the advisory `bgzf_eof_missing` from a cut; in plain text, whether the last byte is a newline) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
+**Honest quick mode.** `check --quick` reads only magic bytes, the end of the file (for BGZF the last 64 KiB: the EOF block, or else whether the last block is whole, which separates the advisory `bgzf_eof_missing` from a cut; in plain text, whether the last byte is a line break and, in a FASTQ without one, whether the last quality line is as long as its sequence) and a sample of the start. For plain gzip there is nothing to check at the end without decompressing everything: CRC and ISIZE only match against the content. It takes seconds. The result is `quick`, never `verified`, and the exit code is 5 when nothing is found (`RELIABILITY.md` §1): the report says the content was not read in full, and no custody state is updated from it.
 
 ---
 
@@ -838,6 +826,8 @@ Attestation works with a redacted manifest, because hashes are not sensitive.
 `colligo check --certificate` writes `<file>.colligo-cert.json` with: schema version, tool version, size, `blake3_root`, `group_size`, MD5, SHA-256, facts by `kind` with `extractor_version`, and each assertion evaluated with declared, observed and result.
 
 The repository keeps a reference verifier in `tools/verify_cert.py`: Python with the standard library plus the `blake3` package, importing nothing from Colligo. It recomputes size, hashes and the `records` facts for FASTQ, checks them against the certificate and also checks the assertions: `checksum_mismatch`, `size_mismatch`, `count_mismatch` and `structure_invalid` must agree with what it recomputes, including `passed`. The BLAKE3 root of a file with more than one group is checked in full; the outboard is not checked because the certificate does not carry it. A divergence between verifier and certificate is a bug in one of the two implementations and fails the suite. Exit codes of the verifier: 0 agrees, 1 disagrees, 2 cannot judge (usage, unreadable input, unknown `schema_version`, missing required field or unknown field) — "I don't know" never becomes "I disagree" nor "I agree". On agreeing, the verifier then prints a line `UNCHECKED fact <kind> (<extractor version>)` or `UNCHECKED assertion <id>` for each fact and assertion it did not recompute, so that `AGREE` is not read as more than it is. Adding a field to the certificate requires bumping `schema_version`: the verifier exits 2 on an unknown field, so a new field without a new version would make every existing verifier refuse the certificate.
+
+It also recomputes `read_ends`, `read_order`, the bytes allowed in a sequence and a quality line, and `final_newline_missing`.
 
 The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` §5.7: opaque name, no URL.
 
@@ -871,19 +861,12 @@ name = "my_study"
 db   = "study.db"
 mode = "strict"
 
+[sources.ena]
+classification = "public"
+rate_limit     = 4
+
 [sources.gencode]
 classification = "public"
-rate_limit     = 2
-
-[sources.geo]
-classification  = "public"
-rate_limit      = 3
-credential_env  = "COLLIGO_NCBI_API_KEY"
-email           = "researcher@institution.org"
-
-[sources.dbgap]
-classification     = "restricted"
-credential_command = "pass show dbgap/token"
 
 [download]
 workers   = 8
@@ -895,27 +878,22 @@ workers      = 2
 scrub_window = "90d"
 scrub_io_cap = "20GB"
 
-[upstream]
-recheck_window = "30d"
-
-[cache]
-experiment_metadata_ttl = "30d"
-file_status_ttl         = "1d"
-reference_metadata_ttl  = "90d"
-raw_response_ttl        = "90d"
-
 [reference]
-assembly = "GRCh38"
-release  = "GENCODE 44"
+assets = ["gtf", "fasta"]
 
 [results]
 table  = "rnaseq_qc"
 fields = ["Mapped_Reads", "Alignment_Rate", "Assigned_Reads"]
 
-[experiments.GSE116256]
-type   = "rnaseq"
-source = "geo"
+[experiments.PRJEB12345]
+type = "rnaseq"
 ```
+
+- `[study] mode = "permissive"` is `--permissive` of `fetch` and `verify`; the flag prevails over it.
+- `[download] retry_max` is how many times in a row a download is tried again without verifying a new group before it is `abandoned` (§5).
+- `[sources.ena] rate_limit` is the ceiling of metadata requests per second (§12). For another source it is refused, since only the ENA is asked for metadata.
+
+**A key that no command uses is refused**, naming the line: accepted, it would promise what does not happen. These arrive with what reads them: `credential_env`, `credential_command`, `credential_file`, `credential_in_query` and `email` of a source with the first one that needs them; `[upstream] recheck_window` and `[cache]` with `recheck` (Slice 5); `[reference] assembly` and `release` with the check of the declared reference (Slice 6); `[experiments.<id>] source` with a second source of experiments; and `COLLIGO_SYNC_DIRS` with restricted mode (Slice 6). `[results]` is accepted because Scribo reads it.
 
 `[results]` is optional: it declares Scribo's table and the fields expected per sample, which extend completeness up to "processed" (`CONTRACT.md` §7).
 
@@ -923,13 +901,13 @@ source = "geo"
 
 A credential in TOML → error naming the key and the line. See `CONFIDENTIALITY.md` §5.4.
 
-Env: `COLLIGO_DB_PATH`, `COLLIGO_LOG_LEVEL`, `COLLIGO_SYNC_DIRS`, and the credential variables declared per source.
+Env: `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL`.
 
 As a lib, secrets via options; the lib has no opinion on the origin of the secret.
 
-What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above, plus `credential_file` and `credential_in_query` under `[sources.*]` (`CONFIDENTIALITY.md` §5.4); an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the four `credential_*` keys, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. `db` and `credential_file` are relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
+What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above; an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the planned `credential_*` keys, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. `db` is relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
 
-Then the environment (`Config.ApplyEnv`: `COLLIGO_DB_PATH`, relative to the working directory; `COLLIGO_LOG_LEVEL`, one of `debug`, `info`, `warn`, `error`; `COLLIGO_SYNC_DIRS`, directories separated as in `PATH`), then the flags (`Config.ApplyFlags`: `--db`, `--journal-mode`, `--jobs`, which sets `[download] workers`, `--quiet` and `--debug`, which set the log level). `Config.Hash` is the `config_hash` of `tool_runs` (RELIABILITY M8): the BLAKE3 of the canonical JSON of the effective configuration, with map keys sorted, so the order of sections and keys does not change it. It holds what changes how data is acquired and verified, the journal mode included, and leaves out what only says where things are on this machine or who asks: the database path, the log level, the cloud-sync directories, the name of the credential variable or command (only which origin is declared counts) and the e-mail (only whether there is one). `FuzzParse` runs in the fuzz job of CI and of the weekly workflow.
+Then the environment (`Config.ApplyEnv`: `COLLIGO_DB_PATH`, relative to the working directory; `COLLIGO_LOG_LEVEL`, one of `debug`, `info`, `warn`, `error`), then the flags (`Config.ApplyFlags`: `--db`, `--permissive`, `--journal-mode`, `--jobs`, which sets `[download] workers`, `--quiet` and `--debug`, which set the log level). `Config.Hash` is the `config_hash` of `tool_runs` (RELIABILITY M8): the BLAKE3 of the canonical JSON of the effective configuration, with map keys sorted, so the order of sections and keys does not change it. It holds what changes how data is acquired and verified, the journal mode included, and leaves out what only says where things are on this machine: the database path and the log level. `FuzzParse` runs in the fuzz job of CI and of the weekly workflow.
 
 ---
 
@@ -1100,7 +1078,7 @@ Implemented in Slice 2. The same rule as the output: Colligo may help to read wh
 
 **Forms.**
 
-1. **Paths and folders**, as before: a folder is read whole, `--recursive` descends into subfolders. A path named more than once, by two arguments, by a folder and an argument or by a list, is one file, checked once, with every place that named it (`request.Merge`): read twice, it would compete with itself for its mate (`RELIABILITY.md` M5). Two paths are the same when their absolute forms are, whatever `.` and `..` they hold; two links to one file are two paths.
+1. **Paths and folders**, as before: a folder is read whole, `--recursive` descends into subfolders. A path named more than once, by two arguments, by a folder and an argument or by a list, is one file, checked once, with every place that named it (`request.Merge`): read twice, it would compete with itself for its mate (`RELIABILITY.md` M5). Two paths are the same when their absolute forms are, whatever `.` and `..` they hold; two links to one file are two paths. In a folder, a file is checked when its content is one of the formats Colligo names, or when its name says it should be one: `.fastq`, `.fa`, `.gtf` and the like, with or without `.gz`, a compressed name over content that is not compressed, and any of these followed by `.part`. Every other file is skipped, counted in the footer and listed by `--verbose`: a README, a VCF, a table, a compressed file whose content is none of the formats. A pipe, a socket or a device is skipped without being opened. The files colligo writes are not counted. An argument that does not exist is `read_failed` (exit 2) and the others are still checked; when none of them exists, nothing is read and the exit code is 1.
 2. **`--files-from <file>`**: one path per line; blank lines and lines starting with `#` are skipped, a UTF-8 byte order mark and Windows line endings are accepted, and surrounding spaces are removed (a file whose name starts with `#` is written `./#name`). A relative path is relative to the folder of the list; `-` reads the list from standard input (`find … | colligo check --files-from -`), with paths relative to the working directory. A path listed twice is read once and keeps every line. A line whose file does not exist is `read_failed` (exit 2) with `list line N` in the report, and the other files are still checked, as with a samplesheet. Lines are counted as an editor shows them.
    - Usage errors (exit 1), nothing read: a list that does not exist; a line that names a folder (whether to descend is the guess Colligo does not make: list the files or give the folder as an argument); a line with binary content or longer than 1 MiB (a data file given as a list); a list that names no file.
    - `identify --files-from` follows the same rules: the files are the arguments followed by the list, a path listed twice is identified once, and a line whose file does not exist is `unreadable` (exit 2) with `list line N` in the reason. The list is resolved by the same `request/` resolver.
@@ -1110,7 +1088,7 @@ Implemented in Slice 2. The same rule as the output: Colligo may help to read wh
    - `ena:<accession>` accepts any case for `ena` and for the accession and surrounding spaces; the accession is upper-cased. When the case changed, the report says `upper-cased from what was typed` (`accession_from: "normalized"`).
    - An ENA address copied from the browser or the portal (`https://www.ebi.ac.uk/ena/browser/view/DRR021374`, with or without the scheme, `www.` or a trailing `&display=…`) is accepted: the host must be `ebi.ac.uk` and the path must start with `/ena/`, and the one accession found in the path is used (`accession_from: "link"`). Another host, an EBI page that is not the ENA's, an address with no accession and one with several are usage errors.
    - `--source ena` with no accession deduces it from the file names, only when every file starts with the accession of one run (`ERR`, `SRR` or `DRR` plus digits, followed by `_`, `.`, `-` or the end of the base name): `accession_from: "deduced"`. Several runs are a usage error that lists them and says to give one run or the study. A file with no run accession in its name (a study accession, a lowercase name, an unrelated name) is a usage error naming it. A study is never deduced.
-5. **Inputs that are a common mistake**, recognised by their first bytes and not by the extension, keep the severity they had (`blocking`, exit 3 for an explicit file; never `verified`) but have their own diagnosis, with a long text for `colligo explain`, instead of the generic `format_unknown`: `input_sra` (`NCBI.sra` at the start: convert it with `fasterq-dump`, then check the result with `--source`), `input_alignment` (a BGZF whose content starts with `BAM\1`, or `CRAM`: not checked yet) and `input_archive` (`PK` ZIP signatures: extract it first). They are separate ids, and not details of `format_unknown`, because the likely cause and the action are different for each, `explain` needs a text per cause, and a machine reader (a pipeline, Galaxy) can branch on the id. `format_unknown` stays for content that is none of these. In a folder, an SRA archive and a CRAM file are held to the check like a BAM already was, whatever their name: an SRA where reads are expected is data left unconverted, and it must not pass as a folder with nothing to check. A ZIP file in a folder is still skipped (counted in the footer, listed by `--verbose`), because FastQC writes a `*_fastqc.zip` beside every FASTQ and treating it as a mistake would fail ordinary folders; a ZIP given by name, by a list or through a samplesheet keeps `input_archive`.
+5. **Inputs that are a common mistake**, recognised by their first bytes and not by the extension, keep the severity they had (`blocking`, exit 3 for an explicit file; never `verified`) but have their own diagnosis, with a long text for `colligo explain`, instead of the generic `format_unknown`: `input_sra` (`NCBI.sra` at the start: convert it with `fasterq-dump`, then check the result with `--source`), `input_alignment` (a BGZF whose content starts with `BAM\1`, `CRAM`, or a SAM header: not checked yet) and `input_archive` (`PK` ZIP signatures: extract it first). A name that ends in `.part` is `input_partial` whatever the content: the download did not finish, and the advice is to run the same `get` or `fetch` again. They are separate ids, and not details of `format_unknown`, because the likely cause and the action are different for each, `explain` needs a text per cause, and a machine reader (a pipeline, Galaxy) can branch on the id. `format_unknown` stays for content that is none of these. In a folder, an SRA archive and a CRAM file are held to the check like a BAM already was, whatever their name: an SRA where reads are expected is data left unconverted, and it must not pass as a folder with nothing to check. A ZIP file in a folder is still skipped (counted in the footer, listed by `--verbose`), because FastQC writes a `*_fastqc.zip` beside every FASTQ and treating it as a mistake would fail ordinary folders; a ZIP given by name, by a list or through a samplesheet keeps `input_archive`.
 
 **Flags.** An unknown flag is a usage error that names the closest known flag (`unknown flag --sorce; did you mean --source?`) instead of printing every flag; when nothing is close it says to run `-h`. `-h` prints what the command does, a few examples, the exit codes and the flags.
 
@@ -1140,6 +1118,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 - Green for ✓ verified, red for ✗ blocking with the verdict in bold, yellow for ! advisory, dim for secondary information such as sizes, times and the diagnosis id.
 - Colour only when the output is a terminal; `NO_COLOR` turns it off; `--color=auto|always|never` overrides.
 - Numbers right-aligned with thousands separators, sizes in human units (decimal: kB, MB, GB), prose wrapped to the terminal width. When the output is not a terminal its width is unknown and nothing is wrapped; tables never wrap.
+- Text that came with a name, a file or an answer of a server never acts on the terminal: a character that does not print as itself is shown as an escape (`\x1b`, `\n`). `text.Write`, which writes every line of a report, does it for the report, and formatting a `secret.Name` does it for messages. `Name.String`, the JSON and the files Colligo writes stay exact.
 - The progress of a long read goes to stderr, only when stderr is a terminal and not with `--quiet`, and never into the report. A read shorter than 100 ms draws nothing.
 - Friendlier never means softer: a failure is stated as a failure, with its exit code, in the first line.
 

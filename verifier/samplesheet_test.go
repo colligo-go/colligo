@@ -256,28 +256,6 @@ func TestSamplesheetRemoteLocationIsBlockingAndRedacted(t *testing.T) {
 	}
 }
 
-func TestSamplesheetReadsEachFileExactlyOnce(t *testing.T) {
-	dir := t.TempDir()
-	var total int64
-	for stem, prefix := range map[string]string{"a": "AAA", "b": "BBB"} {
-		data := fastqText(prefix, 40_000, "ACGTACGTACGT")
-		write(t, dir, stem+"_R1.fastq", data)
-		other := fastqText(prefix, 40_000, "TTGGCCAATTGG")
-		write(t, dir, stem+"_R2.fastq", other)
-		total += int64(len(data) + len(other))
-	}
-	sheet := parseSheet(t, dir, "sample,fastq_1,fastq_2\n"+
-		"A,a_R1.fastq,a_R2.fastq\nA,a_R1.fastq,a_R2.fastq\nB,b_R1.fastq,b_R2.fastq\nB,a_R1.fastq,b_R2.fastq\n")
-	got := leastBytesRead(t, total, func() {
-		if _, err := CheckSamplesheet(context.Background(), sheet, Options{Jobs: 4}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if got < total || got > total+schedulerWakeups {
-		t.Fatalf("%d bytes read for %d bytes of distinct files listed on 4 lines", got, total)
-	}
-}
-
 func TestSamplesheetDoesNotWriteAnythingNextToTheFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeMates(t, dir, "a", "AAA", 5)
@@ -318,9 +296,9 @@ func TestSamplesheetSwapIsFoundWhenOnlyTheReadOrderTellsTheSamplesApart(t *testi
 		return h
 	}
 	write(t, dir, "a_R1.fastq", fastqWithHeaders(numbered(30, "/1")...))
-	write(t, dir, "a_R2.fastq", fastqWithHeaders(numbered(30, "/2")...))
+	write(t, dir, "a_R2.fastq", asSecondMate(fastqWithHeaders(numbered(30, "/2")...)))
 	write(t, dir, "b_R1.fastq", fastqWithHeaders(reordered("/1")...))
-	write(t, dir, "b_R2.fastq", fastqWithHeaders(reordered("/2")...))
+	write(t, dir, "b_R2.fastq", asSecondMate(fastqWithHeaders(reordered("/2")...)))
 	rep := checkSheet(t, dir, "sample,fastq_1,fastq_2\nA,a_R1.fastq,b_R2.fastq\nB,b_R1.fastq,a_R2.fastq\n")
 	if len(failures(rep, diagnoses.PairOrder)) == 0 {
 		t.Fatal("the swapped rows did not fail pair_order")

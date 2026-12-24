@@ -28,13 +28,18 @@ func readOrderOf(r *FileReport) (string, bool) {
 	return o.BLAKE3, json.Unmarshal(f.Value, &o) == nil && o.BLAKE3 != ""
 }
 
-func readEndsOf(r *FileReport) (readEnds, bool) {
+type readSample struct {
+	Mate  int     `json:"mate"`
+	Reads *string `json:"reads"`
+}
+
+func readEndsOf(r *FileReport) (ends readEnds, sample readSample, ok bool) {
 	f, ok := r.Result.Fact("read_ends")
 	if !ok {
-		return readEnds{}, false
+		return readEnds{}, readSample{}, false
 	}
-	var e readEnds
-	return e, json.Unmarshal(f.Value, &e) == nil
+	ok = json.Unmarshal(f.Value, &ends) == nil && json.Unmarshal(f.Value, &sample) == nil
+	return ends, sample, ok
 }
 
 type mate struct {
@@ -43,6 +48,7 @@ type mate struct {
 	bases   int64
 	ends    readEnds
 	order   string
+	sample  readSample
 }
 
 func pairable(r *FileReport) (mate, bool) {
@@ -53,21 +59,31 @@ func pairable(r *FileReport) (mate, bool) {
 	if !ok {
 		return mate{}, false
 	}
-	ends, ok := readEndsOf(r)
+	ends, sample, ok := readEndsOf(r)
 	if !ok {
 		return mate{}, false
 	}
 	order, _ := readOrderOf(r)
-	return mate{report: r, records: rec.Records, bases: rec.Bases, ends: ends, order: order}, true
+	return mate{report: r, records: rec.Records, bases: rec.Bases, ends: ends, order: order, sample: sample}, true
 }
 
 func matesAgree(a, b mate) bool {
-	return a.records == b.records && a.ends == b.ends && a.order != "" && a.order == b.order
+	return a.records == b.records && a.ends == b.ends && a.order != "" && a.order == b.order && sampled(a, b) && !sameReads(a, b)
+}
+
+func sampled(a, b mate) bool { return a.sample.Reads != nil && b.sample.Reads != nil }
+
+func sameReads(a, b mate) bool {
+	return sampled(a, b) && *a.sample.Reads != "" && *a.sample.Reads == *b.sample.Reads
+}
+
+func numberedSamples(a, b mate) bool {
+	return a.sample.Mate != 0 && a.sample.Mate == b.sample.Mate && !format.SaysMate(a.report.pairName()) && !sameReads(a, b)
 }
 
 const orderDigits = 12
 
-var pairIDs = []string{diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder}
+var pairIDs = []string{diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads}
 
 const (
 	collapsedMateBases = 4
@@ -104,31 +120,41 @@ func flagCollapsedMate(m1, m2 mate) {
 func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 	out := []model.Assertion{newAssertion(diagnoses.PairCount, m1.records == m2.records, diagnoses.Values{
 		Declared: fmt.Sprint(m1.records) + where1, Observed: fmt.Sprint(m2.records) + where2})}
-	if m1.records == m2.records {
-		out = append(out, newAssertion(diagnoses.PairIDs, m1.ends == m2.ends, diagnoses.Values{
-			Declared: fmt.Sprintf("first=%s last=%s%s", m1.ends.First, m1.ends.Last, where1),
-			Observed: fmt.Sprintf("first=%s last=%s%s", m2.ends.First, m2.ends.Last, where2)}))
+	if m1.records != m2.records {
+		return out
 	}
-	if m1.records == m2.records && m1.ends == m2.ends && (m1.order == "" || m2.order == "") {
-		out = append(out, skipped([]string{diagnoses.PairOrder}, NoReadOrder)...)
-	} else if m1.records == m2.records && m1.ends == m2.ends {
-		out = append(out, newAssertion(diagnoses.PairOrder, m1.order == m2.order, diagnoses.Values{
-			Declared: m1.order[:min(len(m1.order), orderDigits)] + where1,
-			Observed: m2.order[:min(len(m2.order), orderDigits)] + where2}))
+	out = append(out, newAssertion(diagnoses.PairIDs, m1.ends == m2.ends, diagnoses.Values{
+		Declared: fmt.Sprintf("first=%s last=%s%s", m1.ends.First, m1.ends.Last, where1),
+		Observed: fmt.Sprintf("first=%s last=%s%s", m2.ends.First, m2.ends.Last, where2)}))
+	if m1.ends != m2.ends {
+		return out
 	}
-	return out
+	if m1.order == "" || m2.order == "" {
+		return append(out, skipped([]string{diagnoses.PairOrder, diagnoses.PairSameReads}, NoReadOrder)...)
+	}
+	out = append(out, newAssertion(diagnoses.PairOrder, m1.order == m2.order, diagnoses.Values{
+		Declared: m1.order[:min(len(m1.order), orderDigits)] + where1,
+		Observed: m2.order[:min(len(m2.order), orderDigits)] + where2}))
+	if m1.order != m2.order {
+		return out
+	}
+	if !sampled(m1, m2) {
+		return append(out, skipped([]string{diagnoses.PairSameReads}, NoReadOrder)...)
+	}
+	same, observed := sameReads(m1, m2), "different"
+	switch {
+	case same:
+		observed = "identical"
+	case *m1.sample.Reads == "" || *m2.sample.Reads == "":
+		observed = "no base called"
+	}
+	return append(out, newAssertion(diagnoses.PairSameReads, !same, diagnoses.Values{
+		Declared: "different", Observed: observed, Detail: fmt.Sprint(min(m1.records, format.ComparedReads))}))
 }
 
-// EvaluatePairs forms pairs by file-name suffix and confirms them by the
-// records, read_ends and read_order facts. The order of the reads is compared
-// only when the counts and the ends agree, so that one cause gives one
-// diagnosis. Facts taken by an extractor older than fastq-5 carry no
-// read_order: the order is then skipped with NoReadOrder, never passed, and
-// the pair is not confirmed. When a mate is there in two copies no pair is
-// certain, and every check of it is skipped with MateRepeated. A pair whose
-// reads do not match is blocking on both files. A mate whose other half is
-// not among reports gets the advisory pair_missing, but only when reports
-// holds more than one file.
+// EvaluatePairs forms pairs by file-name suffix and confirms them by their
+// facts (RELIABILITY M5). A mate there in two copies makes every check of the
+// pair skipped, and one whose other half is absent gets pair_missing.
 func EvaluatePairs(reports []*FileReport) {
 	type group struct {
 		mates    [3]*FileReport
@@ -171,6 +197,11 @@ func EvaluatePairs(reports []*FileReport) {
 		if !ok1 || !ok2 {
 			continue
 		}
+		if numberedSamples(m1, m2) {
+			flagSameMate(m1)
+			flagSameMate(m2)
+			continue
+		}
 		as := comparePair(m1, m2, "", "")
 		for _, r := range []*FileReport{first, second} {
 			r.Assertions = append(r.Assertions, as...)
@@ -180,6 +211,12 @@ func EvaluatePairs(reports []*FileReport) {
 			flagCollapsedMate(m1, m2)
 		}
 	}
+}
+
+func flagSameMate(m mate) {
+	m.report.Assertions = append(m.report.Assertions, newAssertion(diagnoses.PairSameMate, false, diagnoses.Values{
+		Declared: "one of each mate", Observed: fmt.Sprint(m.sample.Mate)}))
+	m.report.finalize()
 }
 
 func flagMissingMate(reports []*FileReport, first, second *FileReport) {

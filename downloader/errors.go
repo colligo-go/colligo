@@ -46,10 +46,8 @@ func (e *TransitionError) Error() string {
 
 func (*TransitionError) Severity() model.Severity { return model.Fatal }
 
-// DiskError is an operation on the .part or the final name that failed.
-// Op says which: open, read, write, fsync, truncate, rename, stat or sync
-// the directory of. A failed fsync ends the session (RELIABILITY.md M20,
-// rule 3).
+// DiskError is an operation on the .part or the final name that failed; Op
+// says which. A failed fsync ends the session (RELIABILITY.md M20, rule 3).
 type DiskError struct {
 	Name secret.Name
 	Op   string
@@ -163,9 +161,8 @@ func (e *SizeChangedError) Error() string {
 
 func (*SizeChangedError) Severity() model.Severity { return model.Blocking }
 
-// DeclaredSizeError is a file served with a size other than the one its
-// source declares: what the source serves is not the file it describes
-// (RELIABILITY.md M2). It is found in the headers, before any byte is
+// DeclaredSizeError is a file served with a size other than the one its source
+// declares (RELIABILITY.md M2). It is found in the headers, before any byte is
 // written.
 type DeclaredSizeError struct {
 	Endpoint secret.Endpoint
@@ -207,11 +204,9 @@ func (e *RootMismatchError) Error() string {
 
 func (*RootMismatchError) Severity() model.Severity { return model.Blocking }
 
-// AbandonedError is a file whose attempts in a row ran out without moving
-// the safe offset, or whose server answered a resume with the whole file
-// (transport.RangeUnsupportedError), which spends them at once. The
-// verified groups are kept, and the next Get resumes from them with a
-// fresh budget.
+// AbandonedError is a file whose attempts in a row ran out without a new
+// group, or whose server answers a resume with the whole file. The verified
+// groups are kept for the next Get.
 type AbandonedError struct {
 	Name     secret.Name
 	Attempts int
@@ -247,10 +242,9 @@ func (e *StateError) Error() string {
 
 func (*StateError) Severity() model.Severity { return model.Fatal }
 
-// StaleError is a file that verify found no longer matching what was
-// verified when it was downloaded (status stale) and that is still under
-// its final name. Repairing it is not built: nothing is written or deleted,
-// and removing the file is what lets the next fetch download it again.
+// StaleError is a file verify found changed and that is still under its final
+// name. Nothing is written or deleted: removing it lets the next fetch
+// download it again.
 type StaleError struct {
 	Name secret.Name
 }
@@ -261,10 +255,9 @@ func (e *StaleError) Error() string {
 
 func (*StaleError) Severity() model.Severity { return model.Fatal }
 
-// RecheckError is a file whose journal says done but whose bytes, read
-// again, are not the ones that were verified: a journal is a claim, and a
-// claim never stands in for reading the file. The journal is left as it is,
-// so a file put back in place passes the next run.
+// RecheckError is a file whose journal says done but whose bytes, read again,
+// are not the ones verified. The journal stays as it is, so a file put back in
+// place passes the next run.
 type RecheckError struct {
 	Name    secret.Name
 	Reasons []string

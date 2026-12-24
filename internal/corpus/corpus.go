@@ -1,9 +1,6 @@
-// Package corpus generates the versioned synthetic corpus in
-// testdata/synthetic. Each fixture carries what the generator knows it wrote,
-// so the expected counts and failures never come from a parser. Compression
-// uses klauspost/compress, pinned in go.sum, because the bytes of the standard
-// library compressor change between Go releases. Generation must stay
-// deterministic: a change in the generator has to show up as a diff.
+// Package corpus generates the synthetic corpus of testdata/synthetic and says
+// what it wrote. It compresses with klauspost/compress, pinned in go.sum,
+// because the output of the standard library changes between Go releases.
 package corpus
 
 import (

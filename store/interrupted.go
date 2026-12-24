@@ -8,15 +8,9 @@ import (
 	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
-// Interruption is the last fetch or verify of the study when it never wrote
-// its end (the process was killed) or ended interrupted (exit 4), with files
-// still outside done, or, for a verify, done files it did not verify:
-// RELIABILITY.md M7. NotDone counts the files a fetch would still move,
-// neither stale nor superseded; Stale the files verify found no longer
-// matching, which no command resumes; a superseded file counts nowhere.
-// Experiments are the ones with files not done, for the command that
-// resumes them. Running means that the run did not end because another
-// process is still at it.
+// Interruption is the last fetch or verify when it left files undone
+// (RELIABILITY.md M7). NotDone counts what a fetch would still move, Stale what
+// no command resumes. Running means another process is still at it.
 type Interruption struct {
 	RunID       int64
 	Step        string

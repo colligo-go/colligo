@@ -306,7 +306,7 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	body := lease.count(io.LimitReader(resp.Body, s.state.Size-start))
 	var res facts.Result
 	if start == 0 {
-		res, err = facts.Compute(ctx, body, facts.Options{Format: contentFormat(s.req.Format), Hashes: true, Sinks: []io.Writer{w}})
+		res, err = facts.Compute(ctx, body, facts.Options{Format: format.Uncompressed(s.req.Format), Hashes: true, Sinks: []io.Writer{w}})
 	} else {
 		_, err = io.CopyBuffer(w, body, make([]byte, copyBufferSize))
 	}
@@ -403,13 +403,15 @@ func permanent(err error) bool {
 		endpoint    *transport.UnsupportedEndpointError
 		unknown     *SizeUnknownError
 		declared    *DeclaredSizeError
+		insecure    *transport.InsecureRedirectError
 		exhausted   *transport.RetryExhaustedError
 	)
 	if errors.As(err, &exhausted) {
 		return false
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
-		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared)
+		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared) ||
+		errors.As(err, &insecure)
 }
 
 var errChanged = errors.New("it changed while it was read")
@@ -427,7 +429,7 @@ func (s *session) readOf(ctx context.Context, name secret.Name) (reading, error)
 	if err != nil {
 		return reading{}, &DiskError{Name: name, Op: "stat", Err: err}
 	}
-	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: contentFormat(s.req.Format), Hashes: true})
+	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: format.Uncompressed(s.req.Format), Hashes: true})
 	if err != nil {
 		if ctx.Err() != nil {
 			return reading{}, ctx.Err()
@@ -560,13 +562,6 @@ func blocking(as []model.Assertion) bool {
 		}
 	}
 	return false
-}
-
-func contentFormat(declared string) string {
-	if v, ok := format.Lookup(declared); ok && !v.Compressed() {
-		return declared
-	}
-	return ""
 }
 
 type partWriter struct {

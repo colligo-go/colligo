@@ -94,7 +94,6 @@ type Discrepancy struct {
 	Severity   model.Severity
 }
 
-// SaveDiscrepancy records a discrepancy found by this run.
 func (r *Run) SaveDiscrepancy(ctx context.Context, d Discrepancy) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		var file sql.NullString
@@ -107,11 +106,9 @@ func (r *Run) SaveDiscrepancy(ctx context.Context, d Discrepancy) error {
 	})
 }
 
-// SaveRunsWithoutFiles keeps one open blocking run_without_files
-// discrepancy, with the run in declared, for each run of experiment the
-// source now declares without any file to download, and resolves the open
-// one of each run it now lists a file for (RELIABILITY.md M6). A run the
-// source no longer declares keeps its row open.
+// SaveRunsWithoutFiles keeps one open blocking discrepancy for each run
+// declared without a file, and resolves the one of each run that now lists one
+// (RELIABILITY.md M6). A run no longer declared keeps its row open.
 func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty, listed []string) error {
 	if len(empty) == 0 && len(listed) == 0 {
 		return nil

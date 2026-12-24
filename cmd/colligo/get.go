@@ -7,15 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/colligo-go/colligo/acquire"
 	"github.com/colligo-go/colligo/checksum"
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/fsaccess"
-	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
 	rformat "github.com/colligo-go/colligo/render/format"
@@ -62,7 +60,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		fmt.Fprintln(stderr, "colligo get: --jobs takes a number of files above 0")
 		return verifier.ExitUsage
 	}
-	ref, err := accessionOf(rest[0])
+	ref, err := doors.Accession(rest[0])
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo get: %v\n", err)
 		return verifier.ExitUsage
@@ -71,14 +69,14 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was downloaded\n", err)
 		return verifier.ExitFatal
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := doors.Interruptible()
 	defer stop()
 	screen, bar := stderr, s.startDownloadBar(stderr)
 	if bar != nil {
 		screen = bar
 	}
 	log := s.presentation.logger(screen)
-	net, limiter, err := dataTransport(net, log)
+	net, limiter, err := doors.Network(net, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -107,25 +105,6 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 	return emitGet(res, s, stdout, stderr)
 }
 
-func accessionOf(arg string) (request.SourceRef, error) {
-	value := strings.TrimSpace(arg)
-	if value == "" || strings.EqualFold(value, "ena") || strings.EqualFold(value, "ena:") {
-		return request.SourceRef{}, fmt.Errorf("give the accession to download, such as PRJEB12345 or ena:SRR1234567")
-	}
-	if !strings.Contains(value, ":") {
-		value = "ena:" + value
-	}
-	ref, err := request.ParseSource(value, nil)
-	if err != nil {
-		var usage *request.UsageError
-		if errors.As(err, &usage) {
-			return request.SourceRef{}, errors.New(strings.ReplaceAll(usage.Error(), "--source ", ""))
-		}
-		return request.SourceRef{}, err
-	}
-	return ref, nil
-}
-
 func directory(raw string) (secret.Name, error) {
 	abs, err := fsaccess.Absolute(secret.NewName(raw).Raw)
 	if err != nil {
@@ -136,21 +115,6 @@ func directory(raw string) (secret.Name, error) {
 		return secret.Name{}, fmt.Errorf("cannot create the directory %s: %w", dir, err)
 	}
 	return dir, nil
-}
-
-func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
-	if err != nil {
-		return nil, nil, err
-	}
-	if net != nil {
-		return net, limiter, nil
-	}
-	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
-	if err != nil {
-		return nil, nil, err
-	}
-	return client, limiter, nil
 }
 
 func (s *getSettings) startDownloadBar(stderr io.Writer) *progress.Bar {
@@ -357,6 +321,9 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 		}
 		out = append(out, "  "+t.Apply(theme.Strong, note))
 	}
-	_, err := io.WriteString(w, strings.Join(out, "\n")+"\n\n")
+	if err := text.Write(w, t, out); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
 	return err
 }

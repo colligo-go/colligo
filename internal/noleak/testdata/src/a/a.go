@@ -1,5 +1,7 @@
 package a
 
+import "fsaccess"
+
 type Name struct{ raw string }
 
 func (n Name) Raw() string { return n.raw }
@@ -21,6 +23,25 @@ func Fetch(token string) { // want `field/parameter "token" is a raw string wher
 func useRaw(n Name) string {
 	return n.Raw() // want `call to n\.Raw outside internal/fsaccess or transport/`
 }
+
+func handRaw(n Name) {
+	fsaccess.Open(n.Raw)
+}
+
+func keepRaw(n Name) string {
+	raw := n.Raw // want `n\.Raw is kept as a value: hand it only to a function of internal/fsaccess or transport/`
+	return raw()
+}
+
+func passRaw(n Name) {
+	other(n.Raw) // want `n\.Raw is kept as a value: hand it only to a function of internal/fsaccess or transport/`
+}
+
+func other(read func() string) {}
+
+type Fetched struct{ Raw []byte }
+
+func fieldNamedRaw(f Fetched) int { return len(f.Raw) }
 
 func useReveal() string {
 	return Reveal() // want `call to Reveal outside internal/fsaccess or transport/`

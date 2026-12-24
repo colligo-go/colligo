@@ -67,7 +67,7 @@ func TestUsageErrorsExit1(t *testing.T) {
 func TestCheckCleanPairWithFlagsAfterPaths(t *testing.T) {
 	dir := t.TempDir()
 	r1 := put(t, dir, "SRR2133898_1.fastq.gz", gz(fastq("SRR", 100)))
-	r2 := put(t, dir, "SRR2133898_2.fastq.gz", gz(fastq("SRR", 100)))
+	r2 := put(t, dir, "SRR2133898_2.fastq.gz", gz(mate2("SRR", 100)))
 	code, out, errText := invoke("check", r1, r2, "--json")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errText)
@@ -89,7 +89,7 @@ func TestCheckCleanPairWithFlagsAfterPaths(t *testing.T) {
 func TestCheckDirectoryWithPairAndTruncatedFileNeedsNoConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "a_R1.fastq.gz", gz(fastq("A", 200)))
-	put(t, dir, "a_R2.fastq.gz", gz(fastq("A", 200)))
+	put(t, dir, "a_R2.fastq.gz", gz(mate2("A", 200)))
 	cut := gz(fastq("B", 2000))
 	put(t, dir, "b.fastq.gz", cut[:len(cut)/3])
 	put(t, dir, "README.txt", []byte("notes"))
@@ -140,7 +140,7 @@ func TestExpectedChecksum(t *testing.T) {
 func TestValidateOnlyChecksStructure(t *testing.T) {
 	dir := t.TempDir()
 	good := put(t, dir, "g.fastq", fastq("S", 20))
-	bad := put(t, dir, "b.fastq", fastq("S", 20)[:30])
+	bad := put(t, dir, "b.fastq", fastq("S", 20)[:25])
 	code, out, _ := invoke("validate", good, bad)
 	if code != verifier.ExitIncomplete || !strings.Contains(out, "valid") {
 		t.Fatalf("exit %d\n%s", code, out)

@@ -66,7 +66,7 @@ func TestAnExperimentAnotherStudyIsDownloadingIsRefused(t *testing.T) {
 	c := newCLI(t, publicENA)
 	release := c.fetchPaused("SRR0000001", "SRR0000001_2.fastq.gz")
 	code, out, _ := c.fetch("--config", c.conf, "--db", filepath.Join(c.dir, "other.db"), "ena:PRJEB0001")
-	if code != verifier.ExitUsage || !strings.Contains(out, "another colligo process is writing in") || !strings.Contains(out, verdict(verifier.ExitUsage, false)) {
+	if code != verifier.ExitUsage || !strings.Contains(out, "another colligo process is writing in") || !strings.Contains(out, verdict(verifier.ExitUsage, "")) {
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	if code, out := release(); code != verifier.ExitOK {

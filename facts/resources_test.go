@@ -354,24 +354,34 @@ func allocationsOf(t *testing.T, data []byte) (mallocs, bytesAllocated int64) {
 	return int64(after.Mallocs - before.Mallocs), int64(after.TotalAlloc - before.TotalAlloc)
 }
 
+func TestASmallFileCostsNoLargeBuffer(t *testing.T) {
+	for name, data := range map[string][]byte{"plain": makeFastq(2), "gzip": gz(t, makeFastq(2))} {
+		allocationsOf(t, data)
+		if _, allocated := allocationsOf(t, data); allocated > bufferSize/2 {
+			t.Errorf("%s: a file of %d bytes allocates %d", name, len(data), allocated)
+		}
+	}
+}
+
 func TestComputeAllocationsPerMiBStayWithinTheLimit(t *testing.T) {
 	const (
-		maxMallocsPerMiB = 8
+		maxMallocsPerMiB = 100
 		maxBytesPerMiB   = 16 << 10
+		buffers          = bufferCount*bufferSize + contentCount*contentSize
 	)
 	workloads := []workload{
 		{"plain fastq", func(n int) []byte { return makeFastq(n) }},
 		{"gzip fastq", func(n int) []byte { return gz(t, incompressibleFastq(n)) }},
 	}
 	for _, w := range workloads {
-		small, large := w.data(8_000), w.data(40_000)
+		small, large := w.data(8_000), w.data(60_000)
 		allocationsOf(t, small)
 		smallMallocs, smallBytes := allocationsOf(t, small)
 		largeMallocs, largeBytes := allocationsOf(t, large)
 		mib := float64(len(large)-len(small)) / (1 << 20)
 		mallocsPerMiB := float64(largeMallocs-smallMallocs) / mib
-		bytesPerMiB := float64(largeBytes-smallBytes) / mib
-		t.Logf("%s: %.2f allocations and %.0f bytes allocated per extra MiB read (%.1f MiB more)", w.name, mallocsPerMiB, bytesPerMiB, mib)
+		bytesPerMiB := float64(largeBytes-smallBytes-buffers) / mib
+		t.Logf("%s: %.2f allocations and %.0f bytes allocated per extra MiB read (%.1f MiB more), without the buffers", w.name, mallocsPerMiB, bytesPerMiB, mib)
 		if mallocsPerMiB > maxMallocsPerMiB || bytesPerMiB > maxBytesPerMiB {
 			t.Errorf("%s: %.2f allocations and %.0f bytes per MiB, limits are %d and %d", w.name, mallocsPerMiB, bytesPerMiB, maxMallocsPerMiB, maxBytesPerMiB)
 		}

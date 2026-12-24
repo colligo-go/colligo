@@ -281,13 +281,26 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
+func TestTheGroupsAreAskedForOnlyWhenAFileIsRead(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE file_groups SET idx = idx + 7 WHERE file_id = (SELECT id FROM files WHERE path = ?)`, big)
+	if c := s.verify(Options{Workers: 2}).Counts(); c[Unchanged] != 3 {
+		t.Fatalf("counts %v: the stat gate let no file through", c)
+	}
+	st, run := s.open("verify")
+	defer run.End(0)
+	if _, err := Verify(context.Background(), st, run, Options{Mode: Deep, Workers: 2}); err == nil || !strings.Contains(err.Error(), "does not follow the groups before it") {
+		t.Fatalf("a read against groups that are not contiguous: %v", err)
+	}
+}
+
 func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T) {
 	s := fetched(t)
 	var root string
 	if err := s.query(`SELECT blake3_root FROM files WHERE path = ?`, big).Scan(&root); err != nil {
 		t.Fatal(err)
 	}
-	s.exec(`UPDATE facts SET extractor_version = 'fastq-0' WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-5'`, root)
+	s.exec(`UPDATE facts SET extractor_version = 'fastq-0' WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-6'`, root)
 	var factsBefore int
 	if err := s.query(`SELECT count(*) FROM facts`).Scan(&factsBefore); err != nil {
 		t.Fatal(err)
@@ -317,7 +330,7 @@ func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T
 		}
 	}
 	var factsAfter, current int
-	if err := s.query(`SELECT count(*), (SELECT count(*) FROM facts WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-5') FROM facts`, root).Scan(&factsAfter, &current); err != nil {
+	if err := s.query(`SELECT count(*), (SELECT count(*) FROM facts WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-6') FROM facts`, root).Scan(&factsAfter, &current); err != nil {
 		t.Fatal(err)
 	}
 	if current != 1 || factsAfter != factsBefore+1 {

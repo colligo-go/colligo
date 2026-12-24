@@ -13,16 +13,9 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
-// Journal is the downloader.Journal of fetch: the progress of one file in
-// the study database. The events are rows of file_events, only appended;
-// the chaining value of each group is a row of file_groups; the status, the
-// attempts and the validator are columns of files. A new journal over a
-// file that was done or invalid and lost its bytes appends an event from
-// nothing to pending and starts again; Load reads only the events after the
-// last such event. A commit the journal refuses is refused before it
-// reaches the writer, so it never stops the run; the same checks run again
-// inside the transaction, where a failure means another writer changed the
-// file and stops the run.
+// Journal is the downloader.Journal of fetch, in the study database (SPEC §5).
+// A commit it refuses never reaches the writer; refused inside the transaction,
+// it ends the run, since another writer changed the file.
 type Journal struct {
 	r      *Run
 	id     FileID

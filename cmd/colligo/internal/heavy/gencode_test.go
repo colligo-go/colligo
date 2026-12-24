@@ -91,8 +91,11 @@ func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
 		t.Fatalf("exit %d: nothing confirms these synthetic files as release 44, so the run is blocking\n%s\n%s", code, stdout, stderr)
 	}
 	for _, want := range []string{
+		"2 of 2 files done",
+		"release not confirmed: nothing in the file confirms that it is GENCODE 44",
 		"gencode.v44.annotation.gtf.gz: gtf, GRCh38, release GENCODE 44, inferred",
 		"GRCh38.primary_assembly.genome.fa.gz: fasta, GRCh38, release GENCODE 44, inferred",
+		"nothing in a file above confirms its release, and running colligo fetch again will not change that",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("no %q in:\n%s", want, stdout)

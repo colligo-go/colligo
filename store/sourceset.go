@@ -20,9 +20,8 @@ type SetMember struct {
 }
 
 // SetHash is the hash of the sorted set of file identities (RELIABILITY.md
-// M6): BLAKE3 of the identities in order, each ended by a newline, in hex.
-// An identity is a sample and a URL, so a file that superseded another
-// under the same URL is the same member of the set.
+// M6). A file that superseded another under the same URL is the same member of
+// the set.
 func SetHash(ids []FileID) string {
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
@@ -34,10 +33,9 @@ func SetHash(ids []FileID) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// SetChange is how the set of files a source declares now differs from the
-// one recorded at the last fetch: the labels of the files added and of the
-// files the study holds that the source no longer declares. Changed is
-// false on the first fetch, when no set was recorded.
+// SetChange is how the files a source declares differ from the ones recorded
+// at the last fetch. Changed is false on the first fetch, when none was
+// recorded.
 type SetChange struct {
 	Changed  bool
 	Previous string
@@ -46,16 +44,9 @@ type SetChange struct {
 	Removed  []secret.Name
 }
 
-// SaveSourceSet records the hash of the set of files the source declares
-// now for the experiment and compares it with the one recorded at the last
-// fetch. The files the study holds are its rows that are not superseded,
-// each by its identity. When they differ, each file added is a blocking row of
-// discrepancies, source_set_added, and each file the study holds that the
-// source no longer declares a blocking source_set_removed with its file;
-// when the files held explain no difference (a file declared again after
-// it was dropped), one blocking source_set_changed carries both hashes. It
-// must run before the files of this fetch are saved, so that the files
-// held are those of the fetches before.
+// SaveSourceSet compares the files the source declares now with the ones the
+// study holds, and records each difference as a blocking discrepancy
+// (RELIABILITY.md M6). It must run before the files of this fetch are saved.
 func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []SetMember) (SetChange, error) {
 	ids := make([]FileID, len(members))
 	for i, m := range members {

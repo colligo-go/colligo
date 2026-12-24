@@ -45,6 +45,45 @@ func TestDiscover(t *testing.T) {
 	}
 }
 
+func TestAnOrdinaryFolderGivesOnlyItsData(t *testing.T) {
+	dir := t.TempDir()
+	const vcf = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tT\t50\tPASS\t.\n"
+	for base, data := range map[string][]byte{
+		"README.md":         []byte("# My project\n\nReads of the pilot.\n"),
+		"calls.vcf":         []byte(vcf),
+		"calls.vcf.gz":      compressed(t, vcf),
+		"counts.txt":        []byte("# Program:featureCounts v2.0.1\nGeneid\tChr\tStart\tEnd\tStrand\tLength\ta.bam\n"),
+		"counts.tsv.gz":     compressed(t, "gene\ta\tb\n"),
+		"peaks.broadPeak":   []byte("chr1\t100\t200\tpeak1\t7\t.\t3.1\t9.2\t6.0\n"),
+		"report.html":       []byte("<html></html>"),
+		"backup.tar.gz":     compressed(t, "backup/\x00\x00ustar"),
+		"reads.fastq":       fastqRead,
+		"reads2.gz":         compressed(t, string(fastqRead)),
+		"assembled":         []byte("# stringtie -o x\nchr1\tStringTie\ttranscript\t1\t9\t1000\t-\t.\tgene_id \"S\";\n"),
+		"cut.fastq.gz":      gz(nil),
+		"begun.gtf.gz.part": nil,
+		"page.gz":           []byte("<html></html>"),
+		"aligned.sam":       []byte("@SQ\tSN:chr1\tLN:10\n"),
+		"aligned.sorted.gz": compressed(t, "BAM\x01\x00"),
+	} {
+		put(t, dir, base, data)
+	}
+	found, skipped, _, err := request.Discover(context.Background(), secret.NewName(dir), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range found {
+		got = append(got, filepath.Base(n.String()))
+	}
+	if want := "aligned.sam aligned.sorted.gz assembled begun.gtf.gz.part cut.fastq.gz page.gz reads.fastq reads2.gz"; strings.Join(got, " ") != want {
+		t.Errorf("data %v\nwant %s", got, want)
+	}
+	if len(skipped) != 8 {
+		t.Errorf("skipped %v, want the other 8 named", skipped)
+	}
+}
+
 func TestPathsRecordWhetherAFileOrAFolderGaveTheFile(t *testing.T) {
 	dir := t.TempDir()
 	alone := put(t, dir, "alone.fastq", fastqRead)
@@ -66,6 +105,23 @@ func TestAMissingPathIsAnErrorThatNamesIt(t *testing.T) {
 	_, err := request.Resolve(context.Background(), request.Inputs{Paths: names(missing)})
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAMissingPathDoesNotStopTheOthers(t *testing.T) {
+	dir := t.TempDir()
+	alone := put(t, dir, "alone.fastq", fastqRead)
+	missing := filepath.Join(dir, "nowhere.fastq")
+	req, err := request.Resolve(context.Background(), request.Inputs{Paths: names(missing, alone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(bases(req.Files), ","); got != "nowhere.fastq,alone.fastq" {
+		t.Fatalf("files %s: both stay in the request, and the report says one cannot be read", got)
+	}
+	other := filepath.Join(dir, "neither.fastq")
+	if _, err := request.Resolve(context.Background(), request.Inputs{Paths: names(missing, other)}); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), other) {
+		t.Fatalf("with nothing to check, the error names every path: %v", err)
 	}
 }
 

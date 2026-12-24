@@ -324,6 +324,7 @@ func TestMatesWithoutReadOrderAreAGapAndNotAClaim(t *testing.T) {
 			{ID: diagnoses.PairCount, Passed: true, Severity: model.Blocking},
 			{ID: diagnoses.PairIDs, Passed: true, Severity: model.Blocking},
 			{ID: diagnoses.PairOrder, Skipped: true, SkippedBy: verifier.NoReadOrder, Severity: model.Blocking},
+			{ID: diagnoses.PairSameReads, Skipped: true, SkippedBy: verifier.NoReadOrder, Severity: model.Blocking},
 		}}
 	}
 	report.Files = []*verifier.FileReport{mate("s_1.fastq"), mate("s_2.fastq")}

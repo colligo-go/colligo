@@ -14,10 +14,9 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
-// Subject is one journal under test, for a file with no progress yet.
-// Reopen returns the same journal as a new process would find it after this
-// one ended. PowerLoss returns it as it would be found after a power loss
-// right now: only what was made durable.
+// Subject is one journal under test. Reopen returns it as a new process would
+// find it, and PowerLoss as it would be after a power loss: only what was made
+// durable.
 type Subject struct {
 	Journal   downloader.Journal
 	Reopen    func(t *testing.T) downloader.Journal

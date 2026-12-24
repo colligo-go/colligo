@@ -47,7 +47,6 @@ func embeddedMigrations() ([]migration, error) {
 	return out, nil
 }
 
-// LatestSchemaVersion is the version of the last embedded migration.
 func LatestSchemaVersion() int {
 	ms, err := embeddedMigrations()
 	if err != nil || len(ms) == 0 {

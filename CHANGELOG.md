@@ -10,8 +10,24 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `status` during a `fetch` or a `verify` says it is still running, instead of reporting it as killed; its JSON has `interrupted.running`.
 - The crash harness of TESTING §6.1 for `fetch`: it halts a fetch at the operations on its files and goes on from every commit of the study database made until then, as a killed process and as a power loss, checks the invariants of `spec/resume.tla` for every file, and requires the next `fetch` to complete the study.
 
+- `pair_same_reads` (`blocking`, M5): the two mates of a pair must hold different reads. The first 1,000 sequences of each are compared.
+- `pair_same_mate` (`advisory`, M5): two files numbered `_1` and `_2` whose reads all say they are the same mate, as replicates are, are no longer held to be a pair that does not match.
+- `sequence_name_repeated` (`blocking`, M4): a FASTA that gives one name to two sequences.
+- `input_partial` (`blocking`, M7): a file whose name ends in `.part` is a download that did not finish, and the advice is to run the same `get` or `fetch` again. A folder with one no longer passes.
+- `final_newline_missing` (`advisory`, M4): see below, "A last line without a line break".
+- The FASTQ extractor refuses a byte that is no base in a sequence line and one that is no quality in a quality line, and says which byte and where.
+
+- `[study] mode`, `[download] retry_max` and `[sources.ena] rate_limit` of the configuration take effect in `fetch`, and `mode` in `verify` too. The default of `retry_max` is 5, where `fetch` tried 3 times again.
+- CI runs `staticcheck` and `govulncheck`, and compiles the code and the tests for macOS and Windows.
+
 ### Fixed
 
+- `check .` passes an ordinary folder. A README, a VCF, a table of counts or a compressed file of another format is skipped and counted, and no longer taken for a broken FASTQ or GTF. A pipe, a socket or a device in the folder is skipped without being opened, where the command waited for ever.
+- A SAM file is `input_alignment`, as BAM and CRAM are, and no longer a broken FASTQ.
+- `verify` and `status` of a large study: 10 thousand unchanged files of 800 MB took 7.9 s and take 0.6 s. The hashes of the 8 MiB groups were loaded for every file, and are now asked for only when a file is read.
+- A last line without a line break. A FASTQ whose last record is whole, and a FASTA or a GTF that its gzip, its checksum or its size shows to be whole, are valid with the note `final_newline_missing`. They were `structure_invalid`. A plain FASTA or GTF with nothing that shows it is whole stays `structure_invalid`, and the reason says why.
+- A GFF3 with its sequences after `##FASTA` is valid.
+- BGZF content under a `.gz` name is not an `extension_mismatch`.
 - `get` no longer replaces or removes a `samplesheet.csv` or `colligo.lock` it did not write, or that was edited since. It keeps the file and says so (`kept` in the JSON). An edit of the file it would write now changes nothing else; any other file there means the samplesheet of this accession was not written, which is exit 3. `.colligo-outputs.json` holds the hashes of what `get` wrote.
 - `get` and `fetch` no longer cut a `.part` that another program left under the name they need: the file is not downloaded, exit 3, and the message says to move it away.
 - A file the source replaces while `fetch` downloads it no longer stops every later `fetch` of its accession, and of the others in the same command. The next `fetch` records the new file in its place and downloads it into a directory of its own. A study already in that state recovers on its next `fetch`.
@@ -24,9 +40,22 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
 - `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
+- A redirect from https to plain http is refused (`InsecureRedirectError`) instead of followed.
+- An argument of `check`, `validate` or `identify` that does not exist no longer stops the others: it is `read_failed` in the report. When none exists, nothing is read and the exit code is 1.
+- `fetch` reads an accession as `get` does (`ena:srr1234567`, an address of the ENA browser) and takes a flag written after it, which was read as another accession.
+- A GENCODE release that does not exist is reported as not found, and no longer as a source that is down.
+- `fetch` of a GENCODE release whose files are not in the table of official checksums says that they are downloaded and intact and that nothing confirms the release. It counted them as not done and told to run `fetch` again, which changes nothing.
+- A second Ctrl-C ends the command when the first one is not enough.
+- A study that cannot be written says that colligo records each run in it, so the database and its folder must be writable.
+- The weekly comparison of the recorded source answers no longer reports a source that is down as one that changed.
+- Nothing in a name, in a file or in the answer of a server acts on the terminal. A character that does not print as itself is shown as an escape (`\x1b`, `\n`) in every report and message; the JSON and the files colligo writes stay exact. `get` and `fetch` refuse a source file name with a control character.
 
 ### Changed
 
+- A `check` of a `.fastq.gz` takes 8% less time: the content is parsed beside the decompression instead of after it. A small file no longer allocates 8 MiB of buffers.
+- A configuration key that no command uses is refused with its line, as `resume = false` already was: the `credential_*` keys and `email` of a source, `[upstream]`, `[cache]`, `[reference] assembly` and `release`, `[experiments.<id>] source`, and the variable `COLLIGO_SYNC_DIRS`. `[results]` is still accepted, for Scribo.
+- The start-up test of the hashes also covers inputs of several blocks.
+- The extractor versions are `fastq-6`, `fasta-4` and `gtf-3`; the facts of the older ones are taken again by the next read.
 - CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.
 - `store.Filesystem` has `Type` and `Local`; `Network` and `Known` are gone.
 - Built with Go 1.26.12. With 1.26.3, `govulncheck` finds 23 known vulnerabilities of the standard library that the code reaches, 14 of them in `net/http`; with 1.26.12, none.

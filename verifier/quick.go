@@ -8,11 +8,6 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
-func quickStructureFact(version, label string, valid bool, reason string, offset int64) model.Fact {
-	raw, _ := json.Marshal(structureFact{Format: label, Valid: valid, Reason: reason, Offset: offset})
-	return model.Fact{Kind: "structure", ExtractorVersion: version, Value: raw}
-}
-
 func bgzfTailFact(tail []byte) model.Fact {
 	v, _ := format.Lookup(format.ContainerBgzf)
 	eof := bytes.HasSuffix(tail, format.BGZFEOFBlock())
@@ -24,7 +19,7 @@ func bgzfTailFact(tail []byte) model.Fact {
 	return model.Fact{Kind: "structure", ExtractorVersion: v.Version(), Value: raw}
 }
 
-func textTailFact(content string, last byte) model.Fact {
+func textTailFact(content string, tail []byte) model.Fact {
 	label := content
 	if label == "" {
 		label = format.ContentUnknown
@@ -33,8 +28,10 @@ func textTailFact(content string, last byte) model.Fact {
 	if v, ok := format.Lookup(label); ok {
 		version = v.Version()
 	}
-	if last == '\n' {
-		return quickStructureFact(version, label, true, "", 0)
+	s := structureFact{Format: label, Valid: true, NoFinalNewline: !bytes.HasSuffix(tail, []byte{'\n'})}
+	if s.NoFinalNewline && label == format.ContentFastq && !format.EndsOnFastqRecord(tail) {
+		s.Valid, s.Reason, s.NoFinalNewline = false, "last line is incomplete", false
 	}
-	return quickStructureFact(version, label, false, "last line is incomplete", 0)
+	raw, _ := json.Marshal(s)
+	return model.Fact{Kind: "structure", ExtractorVersion: version, Value: raw}
 }

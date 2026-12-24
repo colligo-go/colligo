@@ -30,6 +30,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -76,6 +84,14 @@
           "passed": true,
           "declared": "cfc6c54a57e4",
           "observed": "cfc6c54a57e4"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     },
@@ -87,9 +103,9 @@
       "size": 3719751,
       "reads": 13767,
       "bases": 1720875,
-      "blake3_root": "aed8d4da606c1757fd71ff238021bf4d910b640936cb9da9b93c25ce57cda8a2",
-      "md5": "760933ff9d6a6d02115ebdde3d5ac5c7",
-      "sha256": "03707fb1806351b6a2e4c8a0b320f3a9fd5833bfa1514a9637a6ac8c67d2b4da",
+      "blake3_root": "91d51b97685d2969c08f476ea3caeb43d17d3015fe977be65bf111befcd7d2f8",
+      "md5": "dd7a99638ca52082b3fb7c6be3abc061",
+      "sha256": "b274250f0fa0a35194d4fb27e90203c4437223a087792d1f505f085d4265961d",
       "assertions": [
         {
           "id": "html_body",
@@ -108,6 +124,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -154,6 +178,14 @@
           "passed": true,
           "declared": "cfc6c54a57e4",
           "observed": "cfc6c54a57e4"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     }

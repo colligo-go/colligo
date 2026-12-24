@@ -282,7 +282,7 @@ NOT_DECLARED = "the source does not declare it"
 SKIP_REASONS = {
     "not_declared": NOT_DECLARED,
     "no_files_listed": "the source lists no file for the run",
-    "no_read_order": "the facts come from an extractor older than fastq-5",
+    "no_read_order": "the facts come from an older extractor",
     "mate_repeated": "a mate is there in more than one copy",
     "no_pair": "the files of the run form no confirmed pair",
 }

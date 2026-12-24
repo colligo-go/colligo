@@ -18,12 +18,9 @@ const maxListLine = 1 << 20
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
-// FileList resolves a text file with one path per line. Blank lines and lines
-// that start with # are skipped, and a relative path is relative to the
-// folder that holds the list. A line whose file does not exist is not an
-// error here: the check reports it as unreadable, naming the line, and the
-// other files are still checked. A line that names a folder is a usage error,
-// because whether to descend into it is exactly the guess Colligo does not make.
+// FileList resolves a text file with one path per line, relative to the folder
+// of the list. Blank lines and lines that start with # are skipped. A line
+// that names a folder is a usage error: to descend into it would be a guess.
 type FileList struct {
 	Name   secret.Name
 	reader io.Reader

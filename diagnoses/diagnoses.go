@@ -11,31 +11,36 @@ import (
 )
 
 const (
-	ReadFailed         = "read_failed"
-	ChangedDuringRead  = "changed_during_read"
-	HTMLBody           = "html_body"
-	MagicMismatch      = "magic_mismatch"
-	ChecksumMismatch   = "checksum_mismatch"
-	SizeMismatch       = "size_mismatch"
-	StructureInvalid   = "structure_invalid"
-	BGZFEOFMissing     = "bgzf_eof_missing"
-	FormatUnknown      = "format_unknown"
-	FormatDeclared     = "format_declared"
-	InputSRA           = "input_sra"
-	InputAlignment     = "input_alignment"
-	InputArchive       = "input_archive"
-	CountMismatch      = "count_mismatch"
-	PairCount          = "pair_count"
-	PairIDs            = "pair_ids"
-	PairOrder          = "pair_order"
-	PairMissing        = "pair_missing"
-	MateCollapsed      = "mate_collapsed"
-	ExtensionMismatch  = "extension_mismatch"
-	TrailingBlankLines = "trailing_blank_lines"
-	SheetRemotePath    = "sheet_remote_path"
-	SheetSharedFile    = "sheet_shared_file"
-	SheetDuplicateRow  = "sheet_duplicate_row"
-	SheetMatesSwapped  = "sheet_mates_swapped"
+	ReadFailed           = "read_failed"
+	ChangedDuringRead    = "changed_during_read"
+	HTMLBody             = "html_body"
+	MagicMismatch        = "magic_mismatch"
+	ChecksumMismatch     = "checksum_mismatch"
+	SizeMismatch         = "size_mismatch"
+	StructureInvalid     = "structure_invalid"
+	SequenceNameRepeated = "sequence_name_repeated"
+	BGZFEOFMissing       = "bgzf_eof_missing"
+	FinalNewlineMissing  = "final_newline_missing"
+	FormatUnknown        = "format_unknown"
+	FormatDeclared       = "format_declared"
+	InputPartial         = "input_partial"
+	InputSRA             = "input_sra"
+	InputAlignment       = "input_alignment"
+	InputArchive         = "input_archive"
+	CountMismatch        = "count_mismatch"
+	PairCount            = "pair_count"
+	PairIDs              = "pair_ids"
+	PairOrder            = "pair_order"
+	PairSameReads        = "pair_same_reads"
+	PairSameMate         = "pair_same_mate"
+	PairMissing          = "pair_missing"
+	MateCollapsed        = "mate_collapsed"
+	ExtensionMismatch    = "extension_mismatch"
+	TrailingBlankLines   = "trailing_blank_lines"
+	SheetRemotePath      = "sheet_remote_path"
+	SheetSharedFile      = "sheet_shared_file"
+	SheetDuplicateRow    = "sheet_duplicate_row"
+	SheetMatesSwapped    = "sheet_mates_swapped"
 
 	SourceStatus         = "source_status"
 	SourceFileMissing    = "source_file_missing"
@@ -119,16 +124,34 @@ var catalogue = []Entry{
 		Action:      "Download the file again; tools downstream may accept it silently and produce plausible but wrong numbers.",
 	},
 	{
+		ID: SequenceNameRepeated, Mode: "M4", Severity: model.Blocking,
+		Observation: "More than one sequence of the file is named {observed}.",
+		Cause:       "The file was joined with itself or with another one that holds the same sequences, or two different sequences were given one name.",
+		Action:      "Do not use it as a reference: a tool that looks a sequence up by name keeps one of them or stops. Use the file its source publishes, or remove or rename the repeated sequence.",
+	},
+	{
 		ID: BGZFEOFMissing, Mode: "M4", Severity: model.Advisory,
 		Observation: "The BGZF file has no end-of-file block. Its blocks are whole up to the last byte, so nothing in the file shows a cut, and nothing in it shows that it is complete either.",
 		Cause:       "The program that wrote the file did not add the end-of-file block, which the BGZF specification recommends but does not require; some sequencer and demultiplexer outputs leave it out. A copy cut exactly at a block boundary looks the same.",
 		Action:      "Compare the file with the checksum or the size its source publishes (--source, or --expected md5=… or size=…): a match shows it is complete.",
 	},
 	{
+		ID: FinalNewlineMissing, Mode: "M4", Severity: model.Advisory,
+		Observation: "The last line of the file has no line break. The last record is whole, so no data is missing.",
+		Cause:       "The program that wrote the file did not end its last line.",
+		Action:      "No action is needed to use this file alone. Add the line break before joining files with cat, or the last line becomes one with the first line of the next file.",
+	},
+	{
 		ID: FormatUnknown, Mode: "M4", Severity: model.Blocking,
 		Observation: "The content is not a format Colligo recognises.",
 		Cause:       "The file is not FASTQ, FASTA or GTF, or it is empty or damaged at the start.",
 		Action:      "Declare the format with --format if you know it, or check where the file came from.",
+	},
+	{
+		ID: InputPartial, Mode: "M7", Severity: model.Blocking,
+		Observation: "The file is a download that did not finish: its name ends in .part.",
+		Cause:       "The download was interrupted or is still running. What arrived is kept so that the download can continue from it.",
+		Action:      "Run the same colligo get or colligo fetch again to finish it, then check the file it leaves under the final name.",
 	},
 	{
 		ID: InputSRA, Mode: "M3", Severity: model.Blocking,
@@ -139,7 +162,7 @@ var catalogue = []Entry{
 	{
 		ID: InputAlignment, Mode: "M3", Severity: model.Blocking,
 		Observation: "The file is a {observed} alignment, which Colligo does not check yet, so it is not called verified.",
-		Cause:       "BAM and CRAM files hold reads already aligned to a reference; their structure is not verified in this version.",
+		Cause:       "SAM, BAM and CRAM files hold reads already aligned to a reference; their structure is not verified in this version.",
 		Action:      "Check the FASTQ files the alignment came from, and compare this file with the checksum its source published (md5sum or sha256sum).",
 	},
 	{
@@ -177,6 +200,18 @@ var catalogue = []Entry{
 		Observation: "The mates have the same number of reads and the same first and last read, but the read names in between come in a different order (digest of the read names {declared} against {observed}).",
 		Cause:       "One mate was reordered on its own, by a sort or a tool that rewrote each file separately, or reads were swapped in the middle of one file, so many reads sit next to the wrong mate.",
 		Action:      "Do not align these files together. Download both again, or restore the pairing by read name before aligning.",
+	},
+	{
+		ID: PairSameReads, Mode: "M5", Severity: model.Blocking,
+		Observation: "The two mates hold the same reads: the first {detail} sequences are identical in both files.",
+		Cause:       "One mate was copied or downloaded in the place of the other, so one end of every fragment is there twice and the other end is missing.",
+		Action:      "Do not align these files together. Download both again and compare each one with the checksum its source published.",
+	},
+	{
+		ID: PairSameMate, Mode: "M5", Severity: model.Advisory,
+		Observation: "The names suggest a pair, but the reads of both files say they are mate {observed}, so the files were not compared as a pair.",
+		Cause:       "They are two single-end samples, such as replicates numbered _1 and _2, or the wrong file was saved as one of the mates.",
+		Action:      "If they are separate samples, no action is needed. If they should be a pair, find the file with the other mate.",
 	},
 	{
 		ID: PairMissing, Mode: "M5", Severity: model.Advisory,

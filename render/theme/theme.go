@@ -2,6 +2,8 @@
 // value, so another look is another Theme and not another layout.
 package theme
 
+import "github.com/colligo-go/colligo/internal/printable"
+
 type Role int
 
 const (
@@ -47,6 +49,17 @@ func (t Theme) Apply(role Role, s string) string {
 		return s
 	}
 	return code + s + reset
+}
+
+// Printable is a line of a report with nothing in it that a terminal would
+// act on but the colours of t. A line break inside it is not one of the
+// report: it came with a name or a value.
+func (t Theme) Printable(line string) string {
+	keep := []string{reset}
+	for _, code := range t.codes {
+		keep = append(keep, code)
+	}
+	return printable.Text(line, keep...)
 }
 
 func (t Theme) Style(role Role) func(string) string {

@@ -11,10 +11,8 @@ import (
 )
 
 // Durability says whether a commit must have reached the disk when Commit
-// returns. RELIABILITY.md M20 asks for it only where a lost commit would
-// leave a claim the disk does not hold: a group sent back to pending before
-// the truncation it allows (rule 6), and verifying → validating before the
-// rename (rule 8). Any other commit may be lost on a power loss.
+// returns: only where losing it would leave a claim the disk does not hold
+// (RELIABILITY.md M20, rules 6 and 8).
 type Durability int
 
 const (
@@ -22,11 +20,9 @@ const (
 	Durable
 )
 
-// Journal holds the progress of one file between runs: the diary of
-// spec/resume.tla. A commit is all or nothing: after any crash Load returns
-// the state before the call or the one it was given, never a mix. A commit
-// refuses a state that fails Validate or does not Succeed the last one. The
-// state file of get implements it, and so does the store of fetch.
+// Journal holds the progress of one file between runs. A commit is all or
+// nothing across a crash, and refuses a state that fails Validate or does not
+// Succeed the last one.
 type Journal interface {
 	Load(ctx context.Context) (State, error)
 	Commit(ctx context.Context, s State, d Durability) error
@@ -39,14 +35,9 @@ type Event struct {
 	At   string       `json:"at"`
 }
 
-// State is what a journal holds for one file. Size is -1 until an answer of
-// the source declares it, and then Groups has one entry per 8 MiB group: the
-// hex chaining value of a verified group, empty for a pending one. Validator
-// is the one the verified bytes were read under. Attempts counts the
-// attempts in a row that moved the safe offset forward by no group; an
-// attempt that did starts the count again. LastError is the text of the last
-// failure, so that a run that gives up names it even when the failure
-// happened in an earlier run.
+// State is what a journal holds for one file. Size is -1 until the source
+// announces it; then Groups has the hex chaining value of each verified group,
+// empty for a pending one. Attempts counts those in a row without a new group.
 type State struct {
 	Events    []Event  `json:"events"`
 	Size      int64    `json:"size"`
@@ -126,10 +117,9 @@ func claimsEveryGroup(status model.Status) bool {
 	return status == model.StatusVerifying || status == model.StatusValidating || status == model.StatusDone
 }
 
-// Validate checks that a state can be the one of a file: its events chain
-// from pending through the table of SPEC §4, its groups match its size, and
-// a status that claims every group has them all verified. A journal refuses
-// to commit, and to load, a state that fails it.
+// Validate checks that a state can be the one of a file: its events chain from
+// pending through the table of SPEC §4, and its groups match its size and its
+// status.
 func (s State) Validate() error {
 	from := model.StatusPending
 	for i, e := range s.Events {
@@ -158,11 +148,9 @@ func (s State) Validate() error {
 	return nil
 }
 
-// Succeeds reports whether s may follow prev in a journal. Events are only
-// appended: s must hold every event of prev, in order, and may add more. The
-// one exception is a new journal for a file that was done, invalid or stale
-// and whose bytes are gone (Downloader.Get starts it with NewState): its events
-// start again from pending, and the journal keeps the earlier ones.
+// Succeeds reports whether s may follow prev in a journal: it holds every
+// event of prev, in order, or starts a new journal for a file whose bytes are
+// gone.
 func (s State) Succeeds(prev State) error {
 	if len(s.Events) >= len(prev.Events) && sameEvents(s.Events[:len(prev.Events)], prev.Events) {
 		return nil

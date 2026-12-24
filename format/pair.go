@@ -8,7 +8,10 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
-var pairSuffix = regexp.MustCompile(`^(.*?)(_R|\.R|_|\.)([12])(_\d{3})?$`)
+var (
+	pairSuffix   = regexp.MustCompile(`^(.*?)(_R|\.R|_|\.)([12])(_\d{3})?$`)
+	runAccession = regexp.MustCompile(`^[EDS]RR[0-9]+$`)
+)
 
 func splitMate(base string) (match []string, extensions string) {
 	lower := strings.ToLower(base)
@@ -39,6 +42,13 @@ func PairKey(name secret.Name) (stem string, mate int, ok bool) {
 	}
 	mate = int(m[3][0] - '0')
 	return filepath.Join(filepath.Dir(full), m[1]+m[2]+"#"+m[4]), mate, true
+}
+
+// SaysMate reports whether name states which mate it holds, as _R1 and the
+// names of the archives do. A bare _1 or .1 also numbers replicates.
+func SaysMate(name secret.Name) bool {
+	m, _ := splitMate(filepath.Base(name.String()))
+	return m != nil && (strings.HasSuffix(m[2], "R") || runAccession.MatchString(m[1]))
 }
 
 // MateName returns the base name, without the directory, that the other mate

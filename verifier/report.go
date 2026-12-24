@@ -144,8 +144,6 @@ func (r Report) ExitCode(permissive bool) int {
 	return ExitOK
 }
 
-// NothingChecked reports whether the report holds no file and no run of a
-// source.
 func (r Report) NothingChecked() bool {
 	return len(r.Files) == 0 && (r.Source == nil || len(r.Source.Runs) == 0)
 }

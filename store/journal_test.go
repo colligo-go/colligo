@@ -263,7 +263,7 @@ func TestAFactAlreadyRecordedIsNeverReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Kind != "digests" || string(got[1].Value) != `{"reads":10}` {
+	if len(got) != 1 || string(got[0].Value) != `{"reads":10}` {
 		t.Fatalf("facts %+v", got)
 	}
 	var runID sql.NullInt64

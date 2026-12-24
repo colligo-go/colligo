@@ -66,10 +66,9 @@ type Secret struct{ v string }
 func (Secret) String() string          { return "[REDACTED]" }
 func (Secret) GoString() string        { return "[REDACTED]" }
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
-func (s Secret) reveal() string        { return s.v }
 ```
 
-`reveal` is unexported. Only the transport package reaches the value, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
+Nothing reads the value back yet, because no source needs a credential. The first one that does brings the accessor, reachable only from the transport package, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
 
 ### `Name`
 
@@ -110,7 +109,7 @@ Passing a raw `string` to one of those fields does not compile. This is what mak
 
 The guarantee above only holds if there is no side door. `logf` has no field typed for a path, URL or credential other than the `secret` types, but its generic `Str` field accepts any `string`, and nothing prevents `fmt.Sprintf("%s", raw)` followed by `logf.Str`, nor a `string` with a path crossing code that does not use `logf`. The closure is a custom `go/analysis` analyzer, running in CI:
 
-- It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess` and `transport/`.
+- It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess` and `transport/`: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
 - It forbids `string` fields and parameters whose name matches `(?i)(path|url|uri|file|name|token|secret|key)` in core packages, except where annotated by type.
 - It fails the build, it does not emit a warning.
 
@@ -169,7 +168,7 @@ This is not paranoia: it is the most common vector of accidental leakage of rese
 
 **A credential in TOML is a load error.** The parser rejects any key that matches `(?i)(password|passwd|secret|token|api_?key|credential|bearer)` under `[sources.*]`, naming the key and the line.
 
-Allowed origins, in this order:
+No source needs a credential yet, so the keys below are refused too, as keys no command uses (`SPEC.md` §14). Allowed origins, once one does, in this order:
 
 1. Environment variable, with the name declared: `credential_env = "COLLIGO_DBGAP_TOKEN"`.
 2. External command: `credential_command = "pass show dbgap/token"`. Stdout captured as a `Secret`, stderr discarded, 10s timeout.

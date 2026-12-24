@@ -37,7 +37,7 @@ func (f *files) Get(_ context.Context, endpoint secret.Endpoint, rng *transport.
 	}
 	body, ok := f.bodies[endpoint.String()]
 	if !ok {
-		return nil, &transport.StatusError{Endpoint: endpoint, Status: 404}
+		return nil, &transport.NotFoundError{Endpoint: endpoint, Status: 404}
 	}
 	status := 200
 	if f.status != 0 {

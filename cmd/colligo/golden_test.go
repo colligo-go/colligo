@@ -72,12 +72,12 @@ func goldenCases() []goldenCase {
 	return []goldenCase{
 		{"verified", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "sample_R1.fastq", fastq("S", 20))
-			put(t, dir, "sample_R2.fastq", fastq("S", 20))
+			put(t, dir, "sample_R2.fastq", mate2("S", 20))
 			return checkRun([]string{dir}, nil)
 		}},
 		{"mates-reordered", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "sample_R1.fastq", fastq("S", 20))
-			second := bytes.SplitAfter(fastq("S", 20), []byte("\n"))
+			second := bytes.SplitAfter(mate2("S", 20), []byte("\n"))
 			for k := 0; k < 4; k++ {
 				second[4*7+k], second[4*12+k] = second[4*12+k], second[4*7+k]
 			}
@@ -94,7 +94,7 @@ func goldenCases() []goldenCase {
 		{"source-deduced", sourceFlagCase("DRR021374", "ena", nil, nil)},
 		{"list-missing-line", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "sample_R1.fastq", fastq("S", 20))
-			put(t, dir, "sample_R2.fastq", fastq("S", 20))
+			put(t, dir, "sample_R2.fastq", mate2("S", 20))
 			list := put(t, dir, "files.txt", []byte("# my run\nsample_R1.fastq\nsample_R3.fastq\nsample_R2.fastq\n"))
 			return checkRun([]string{"--files-from", list}, nil)
 		}},

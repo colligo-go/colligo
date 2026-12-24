@@ -23,15 +23,9 @@ const (
 	IdentifySchemaVersion = 1
 )
 
-// Identification is the answer of identify for one file. A file that
-// matches no known reference is not an error: it is not_identified, and the
-// digest, when there is one, is still reported.
-//
-// identified means the content was matched against something official: a
-// sequence collection or the checksum its source published. declared means
-// only that the file says what it is, in a GENCODE header, which anyone can
-// edit. conflict means the file says it is GENCODE and its content says
-// otherwise.
+// Identification is the answer of identify for one file: identified when its
+// content matches something official, declared when only its GENCODE header
+// says so, which anyone can edit, and conflict when the two disagree.
 type Identification struct {
 	Name      secret.Name           `json:"path"`
 	Status    string                `json:"status"`
@@ -93,11 +87,12 @@ func identifySource(ctx context.Context, answer *Identification, f readSource, t
 
 func resolveIdentity(answer *Identification, res facts.Result, table identity.Table) *Identification {
 	answer.Status = IdentityNotIdentified
-	if reason := invalidStructure(res); reason != "" {
+	sum, published := identity.RecognizeChecksum(res.MD5Hex(), table.Checksums)
+	if reason := invalidStructure(res, published); reason != "" {
 		answer.Status, answer.Reason = StatusInvalid, reason
 		return answer
 	}
-	if sum, ok := identity.RecognizeChecksum(res.MD5Hex(), table.Checksums); ok {
+	if published {
 		answer.Checksum = &sum
 	}
 	switch res.Content {
@@ -122,11 +117,14 @@ func resolveIdentity(answer *Identification, res facts.Result, table identity.Ta
 	return answer
 }
 
-func invalidStructure(res facts.Result) string {
+func invalidStructure(res facts.Result, published bool) string {
 	container, content := structureFacts(res)
 	for _, s := range []*structureFact{container, content} {
-		if s != nil && !s.Valid {
-			return fmt.Sprintf("the %s is not valid: %s (at byte %d)", s.Format, s.Reason, s.Offset)
+		if s == nil {
+			continue
+		}
+		if valid, observed := s.verdict(published || container.endsWhole()); !valid {
+			return fmt.Sprintf("the %s is not valid: %s", s.Format, observed)
 		}
 	}
 	return ""
@@ -229,7 +227,6 @@ type identifyConfig struct{ progress *Progress }
 
 type IdentifyOption func(*identifyConfig)
 
-// WithProgress makes IdentifyAll count the bytes it reads.
 func WithProgress(p *Progress) IdentifyOption {
 	return func(c *identifyConfig) { c.progress = p }
 }

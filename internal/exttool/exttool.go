@@ -1,7 +1,6 @@
-// Package exttool finds the external programs some tests compare against.
-// A missing program may skip a test only when nobody asked for it: if the
-// variable naming it is set, or the matching COLLIGO_REQUIRE_* switch is on,
-// the test fails instead, so a green suite never hides a check that did not run.
+// Package exttool finds the external programs some tests compare against. A
+// missing one skips the test unless its variable or a COLLIGO_REQUIRE_* switch
+// asks for it: a green suite never hides a check that did not run.
 package exttool
 
 import (

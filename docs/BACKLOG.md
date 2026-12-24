@@ -193,6 +193,16 @@ Unlocks when: there is a real case of a swapped organism that the post-pipeline 
 
 ---
 
+## Status of a study that cannot be written
+
+`status` and `verify` on a study the person may only read: a finished study on a read-only share, a colleague's folder. Today every command records its run in `tool_runs` and SQLite creates its `-shm` beside the database, so both need the database and its folder to be writable, and the error says so.
+
+It takes an opening with `mode=ro` and `immutable=1`, a `status` that runs without a row in `tool_runs`, and a rule for a `-wal` left beside a database nobody may recover.
+
+Unlocks when: someone keeps a study where they cannot write.
+
+---
+
 ## Rust accelerator for the extractor
 
 A Rust implementation of the fact extractor, as a separate process, through the contract of SPEC §9 "Substitution boundary". Libdeflate or zlib-ng for decompression, a FASTQ parser over the buffer, the same facts byte for byte as the Go extractor.

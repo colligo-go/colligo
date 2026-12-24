@@ -8,10 +8,12 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
+var fastaDirective = []byte("##FASTA")
+
 type gtfValidator struct{}
 
 func (gtfValidator) Format() string      { return ContentGTF }
-func (gtfValidator) Version() string     { return "gtf-2" }
+func (gtfValidator) Version() string     { return "gtf-3" }
 func (gtfValidator) MagicPrefix() []byte { return nil }
 func (gtfValidator) Compressed() bool    { return false }
 func (v gtfValidator) NewExtractor() Extractor {
@@ -35,7 +37,7 @@ func (g *identifyingGTF) Finish() ([]model.Fact, error) {
 	if err != nil || g.inner.bad != nil {
 		return found, err
 	}
-	header, err := jsonFact(identity.GTFHeaderKind, identity.GTFHeaderVersion, g.inner.observer.header)
+	header, err := model.NewFact(identity.GTFHeaderKind, identity.GTFHeaderVersion, g.inner.observer.header)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +49,7 @@ type gtfExtractor struct {
 	lines    lineReader
 	names    nameSampler
 	records  int64
+	sequence bool
 	bad      *problem
 }
 
@@ -64,7 +67,11 @@ func (g *gtfExtractor) Write(p []byte) (int, error) {
 }
 
 func (g *gtfExtractor) line(line []byte, length int, offset int64) {
-	if g.bad != nil {
+	if g.bad != nil || g.sequence {
+		return
+	}
+	if length > 0 && (line[0] == '>' || bytes.Equal(line, fastaDirective)) {
+		g.sequence = true
 		return
 	}
 	if length == 0 || line[0] == '#' {
@@ -89,26 +96,28 @@ func (g *gtfExtractor) line(line []byte, length int, offset int64) {
 }
 
 func (g *gtfExtractor) Finish() ([]model.Fact, error) {
-	if g.bad == nil {
-		switch {
-		case g.lines.partial() > 0:
-			g.bad = &problem{reason: "last line is incomplete", offset: g.lines.pos}
-		case g.records == 0:
-			g.bad = &problem{reason: "no feature lines", offset: 0}
+	noFinalNewline := g.bad == nil && g.lines.unfinished()
+	if noFinalNewline {
+		at := g.lines.pos
+		if g.lines.finish(); g.bad != nil {
+			g.bad = &problem{reason: "last line is incomplete", offset: at}
 		}
 	}
+	if g.bad == nil && g.records == 0 {
+		g.bad = &problem{reason: "no feature lines", offset: 0}
+	}
 	version := gtfValidator{}.Version()
-	structure, err := structureFact(version, ContentGTF, g.bad)
+	structure, err := structureFact(version, ContentGTF, g.bad, noFinalNewline)
 	if err != nil || g.bad != nil {
 		return []model.Fact{structure}, err
 	}
-	records, err := jsonFact("records", version, struct {
+	records, err := model.NewFact("records", version, struct {
 		Records int64 `json:"records"`
 	}{g.records})
 	if err != nil {
 		return nil, err
 	}
-	names, err := g.names.fact(version)
+	names, err := g.names.fact(version, "")
 	if err != nil {
 		return nil, err
 	}

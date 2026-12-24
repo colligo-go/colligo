@@ -30,6 +30,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -76,6 +84,14 @@
           "passed": true,
           "declared": "ee5867a6e8c6",
           "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     },
@@ -87,9 +103,9 @@
       "size": 631,
       "reads": 20,
       "bases": 200,
-      "blake3_root": "aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01",
-      "md5": "cfdc92bfde6b1939697630f8fcb6c7e4",
-      "sha256": "928a05cba80f9b59a8f9235fd13cda3b2134627219f7fa854180ffd2edda0ebd",
+      "blake3_root": "667bd37c162b11f8d7337f3a42a491455799563b1011b08c1280d6689d7c0a5a",
+      "md5": "74559fac1c7b01ce83db6bb8b276b8dc",
+      "sha256": "d0f9799a78d6e8638441e4564d52df8cb6c1c1fa2ccec1e4b21cbc6644a70beb",
       "assertions": [
         {
           "id": "html_body",
@@ -108,6 +124,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -154,6 +178,14 @@
           "passed": true,
           "declared": "ee5867a6e8c6",
           "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     }

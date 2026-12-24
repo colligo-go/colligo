@@ -1,11 +1,6 @@
-// Package acquire is colligo get: from what a source declares for an
-// accession to verified files, an nf-core samplesheet and colligo.lock, with
-// no database (SPEC §16). Each file is fetched by the downloader to a .part
-// next to its final name, with its progress in a state file beside it, so a
-// new run resumes where the last one stopped. The report is built from the
-// facts of the single read of each download (verifier.CheckComputedAgainstSource),
-// never from a second read. It never imports store or source/*: the caller
-// hands it the declaration.
+// Package acquire is colligo get, with no database (SPEC §16): from what a
+// source declares to verified files, an nf-core samplesheet and colligo.lock.
+// It never imports store or source/*: the caller hands it the declaration.
 package acquire
 
 import (
@@ -16,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
@@ -39,16 +35,9 @@ const (
 	maxNameBytes    = 255
 )
 
-// Options of one run. Dir is the directory the files, their state files,
-// the samplesheet and the lock go to; it must be absolute, since the
-// samplesheet names the files by absolute path. Downloader options (an
-// AIMD, a clock) are added to the ones acquire sets itself. Progress, when
-// set, is called from the goroutines that write with the bytes written so
-// far and the bytes the run had still to download when it began. Journal,
-// when set, gives the progress journal of each file; without it each file
-// has its state file beside it, as get keeps it. Finished, when set, is
-// called with each file that has facts as soon as it ends, from the
-// goroutine that downloaded it; its error ends the run.
+// Options of one run. Dir must be absolute, as the paths of the samplesheet are.
+// Without Journal each file has its state file beside it. Progress and Finished
+// run on the goroutines that download; an error of Finished ends the run.
 type Options struct {
 	Dir        secret.Name
 	Jobs       int
@@ -79,13 +68,9 @@ func within(dir secret.Name, base string) secret.Name {
 	return secret.NewName(fsaccess.Within(dir.Raw, base))
 }
 
-// File is where one declared file stands after the run. Err is what ended
-// it in this run, nil when it is done and read again without a problem or
-// invalid with its assertions in Assertions. Facts are those of the single
-// read of a done file, or of the bytes an invalid file kept, so that the
-// report says why it failed, and Stamp the stat taken with that read. PairAs is the name it pairs under with its
-// mates, Dir/<the name the source gives it>: Name, unless Place put the
-// file elsewhere.
+// File is where one declared file stands after the run. Err is what ended it;
+// an invalid file has the reasons in Assertions. PairAs is the name it pairs
+// under when Place put it elsewhere.
 type File struct {
 	Run        string
 	Declared   model.Artifact
@@ -105,13 +90,9 @@ type Excluded struct {
 	Reason string
 }
 
-// Result of a run. Complete means every declared file is done and the
-// comparison with the source found nothing blocking: only then are the
-// samplesheet and the lock written, unless the run was permissive. Written
-// names what was written, Removed the outputs of an earlier run that no
-// longer hold and were taken away, Kept the ones get did not write. Empty
-// lists the runs the source declares without any file to download: each is
-// blocking, so a run that holds one is never complete (RELIABILITY.md M6).
+// Result of a run. Complete means every file is done and nothing blocking was
+// found against the source: only then are the samplesheet and the lock written,
+// unless the run is permissive. Empty lists the runs without a file.
 type Result struct {
 	Accession string
 	Files     []File
@@ -145,11 +126,9 @@ type planned struct {
 	request downloader.Request
 }
 
-// Get downloads every file decl lists into opts.Dir and reports on them.
-// It returns an error only when nothing could be judged: the free space
-// does not cover the download (RELIABILITY.md M10), the disk cannot be
-// read, or ctx was cancelled, in which case the files keep their progress
-// and the Result holds what was reached.
+// Get downloads every file decl lists into opts.Dir and reports on them. It
+// returns an error only when nothing could be judged; after a cancellation the
+// files keep their progress.
 func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
 	opts = opts.settled()
 	release, err := Hold(opts)
@@ -165,11 +144,7 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 	return out, settleOutputs(opts, &out)
 }
 
-// Download is Get without the samplesheet and the lock: every file decl
-// lists is downloaded into opts.Dir with the parallelism, the shared
-// limits, the resume rules and the free-space guard of get, and judged
-// from the facts of its single read. It returns an error only when nothing
-// could be judged, as Get does.
+// Download is Get without the samplesheet and the lock.
 func Download(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
 	opts = opts.settled()
 	plan := planFiles(decl, opts)
@@ -279,6 +254,8 @@ func unsafeName(base string) string {
 		return fmt.Sprintf("is longer than %d bytes", maxNameBytes)
 	case !utf8.ValidString(base):
 		return "is not UTF-8"
+	case strings.ContainsFunc(base, unicode.IsControl):
+		return "holds a control character"
 	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName || base == recordName:
 		return "is the name of a file get writes"
 	}
@@ -583,10 +560,8 @@ func (f File) Severity() model.Severity {
 	return ""
 }
 
-// ExitCode follows RELIABILITY.md §1 over the files and the comparison with
-// the source: 2 for anything fatal, 3 for anything blocking, for a source
-// that declares no file for a run or for an output that was not written, 0
-// otherwise. permissive turns 3 into 0 and never touches 2.
+// ExitCode follows RELIABILITY.md §1 over the files, the comparison with the
+// source and the outputs. permissive turns 3 into 0 and never touches 2.
 func (r Result) ExitCode(permissive bool) int {
 	code := r.Report.ExitCode(permissive)
 	missing := slices.ContainsFunc(r.Kept, func(k Kept) bool { return !k.Edited })

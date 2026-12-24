@@ -1,7 +1,6 @@
 // Package enafake is an ENA for tests: the filereport of the Portal API and
-// the FASTQ files under ftp.sra.ebi.ac.uk, served over HTTPS paths by one
-// httptest server, with Range, If-Range and an ETag as the real one has.
-// Only tests import it.
+// the FASTQ files, over HTTPS, with Range, If-Range and an ETag as the real
+// one has.
 package enafake
 
 import (
@@ -63,7 +62,6 @@ func New(t *testing.T) *Server {
 	return s
 }
 
-// Gzip compresses plain FASTQ as a file of ENA is.
 func Gzip(t *testing.T, plain []byte) []byte {
 	t.Helper()
 	return gzipped(t, plain, gzip.BestSpeed)
@@ -259,15 +257,12 @@ func (s *Server) Swap(accession, base string, data []byte) {
 	s.etag[filePath(accession, base)] = fmt.Sprintf(`"%x-swapped-%x"`, len(data), md5.Sum(data))
 }
 
-// Requests lists the path of every file request, in order.
 func (s *Server) Requests() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.requests...)
 }
 
-// Ranges lists the Range header of every file request, in order, empty
-// for a request of the whole file.
 func (s *Server) Ranges() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -356,7 +351,7 @@ func (s *Server) report(w http.ResponseWriter, req *http.Request) {
 	var b strings.Builder
 	b.WriteString("run_accession\tlibrary_layout\tfastq_ftp\tfastq_md5\tfastq_bytes\tread_count\tbase_count\tstatus\n")
 	for _, r := range s.runs {
-		if !contains(members, r.accession) {
+		if !slices.Contains(members, r.accession) {
 			continue
 		}
 		var urls, sums, sizes []string
@@ -419,15 +414,6 @@ func (p *pausedWriter) Write(b []byte) (int, error) {
 	p.held = nil
 	rest, err := p.ResponseWriter.Write(b[head:])
 	return head + rest, err
-}
-
-func contains(list []string, want string) bool {
-	for _, have := range list {
-		if have == want {
-			return true
-		}
-	}
-	return false
 }
 
 func count(t *testing.T, gz []byte) (reads, bases int64) {

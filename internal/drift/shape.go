@@ -89,10 +89,9 @@ func elementClass(element string) string {
 	}
 }
 
-// Diff lists, one line each, how live differs structurally from baseline.
-// drift holds what changes what Colligo reads; notes holds what does not, a
-// column that moved or one that Colligo never reads, because the adapter
-// reads the columns by name.
+// Diff lists how live differs structurally from baseline: drift holds what
+// changes what Colligo reads, notes what does not, such as a column that
+// moved.
 func Diff(baseline, live Shape) (drift, notes []string) {
 	if baseline.Tabular != live.Tabular {
 		return []string{fmt.Sprintf("table: tabular was %t, is now %t", baseline.Tabular, live.Tabular)}, nil

@@ -1,9 +1,6 @@
-// Package fetch is colligo fetch, the acquisition of the heavy door: what a
-// source declares for an accession becomes rows of the study database, its
-// files are downloaded with their progress journal in the store, and the
-// facts of each single read are kept by root. The downloads follow the
-// rules of get (acquire.Download): the same parallelism and limits, the
-// same resume and the same fail-closed judgement.
+// Package fetch is colligo fetch: what a source declares for an accession
+// becomes rows of the study database, and its files are downloaded by the
+// rules of get (acquire.Download) with their journal in the store.
 package fetch
 
 import (
@@ -50,7 +47,6 @@ type Options struct {
 	Downloader []downloader.Option
 }
 
-// Asset is the reference_assets row written for a file of a reference.
 type Asset struct {
 	Name       secret.Name
 	Kind       string
@@ -74,10 +70,9 @@ type Result struct {
 	Complete   bool
 }
 
-// SourceSetError is an experiment whose source declares another set of
-// files than at the last fetch (RELIABILITY.md M6): the files added, and
-// the files the study holds that the source no longer declares. Each is a
-// blocking row of discrepancies.
+// SourceSetError is an experiment whose source declares another set of files
+// than at the last fetch (RELIABILITY.md M6). Each file added or removed is a
+// blocking discrepancy.
 type SourceSetError struct {
 	Experiment string
 	Added      []secret.Name
@@ -122,12 +117,9 @@ func (e *UnconfirmedError) Error() string {
 
 func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
 
-// SwappedError is a file done in the study whose source now declares, under
-// the same URL, values its bytes do not have (RELIABILITY.md M2). The file
-// is kept as it was downloaded, still checked against the declaration it
-// was downloaded against, and its row is superseded; Replacement is where
-// the file the source declares now goes, beside it, empty when no row was
-// recorded for it.
+// SwappedError is a done file whose source now declares, under the same URL,
+// values its bytes do not have (RELIABILITY.md M2). The file is kept;
+// Replacement is where the new one goes, empty when it has no row.
 type SwappedError struct {
 	Name        secret.Name
 	Replacement secret.Name
@@ -182,12 +174,9 @@ func (e *SourceFailedError) Error() string {
 
 func (e *SourceFailedError) Unwrap() error { return e.Err }
 
-// Fetch reads what req.Source declares for req.Accession, records the
-// source, the experiment, its samples and files and the responses read,
-// downloads the files and keeps their facts. It returns an error only when
-// nothing could be judged: the source failed, the run could not write, the
-// space does not cover the download, or ctx was cancelled, in which case
-// every file keeps its progress in the store.
+// Fetch records what req.Source declares for req.Accession, downloads the
+// files and keeps their facts. It returns an error only when nothing could be
+// judged; after a cancellation every file keeps its progress in the store.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
 	id := req.Source.ID()
 	res := Result{Source: id}

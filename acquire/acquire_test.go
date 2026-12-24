@@ -269,6 +269,8 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 		"x.fastq.gz.part":        "progress",
 		strings.Repeat("a", 256): "longer than 255",
 		"bad\xffname":            "not UTF-8",
+		"a\x1b[2Kname.fastq":     "a control character",
+		"two\nlines.fastq":       "a control character",
 	}
 	for name, reason := range cases {
 		if got := unsafeName(name); !strings.Contains(got, reason) {

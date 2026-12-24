@@ -13,7 +13,7 @@ import (
 )
 
 func mate2(prefix string, reads int) []byte {
-	return bytes.ReplaceAll(fastq(prefix, reads), []byte("ACGTACGTAC"), []byte("TTGGCCAATT"))
+	return bytes.ReplaceAll(bytes.ReplaceAll(fastq(prefix, reads), []byte("ACGTACGTAC"), []byte("TTGGCCAATT")), []byte("/1\n"), []byte("/2\n"))
 }
 
 func putMates(t *testing.T, dir, stem, prefix string, reads int, suffix string, compress bool) {

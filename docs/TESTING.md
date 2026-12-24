@@ -11,16 +11,21 @@ Premise: human review does not scale and is not reliable for API parsing logic t
 The core publishes `sourcetest`. The contributor does not write the invariant tests.
 
 ```go
-func TestGENCODE(t *testing.T) {
-    sourcetest.Run(t, sourcetest.Config{
-        New:       func() colligo.Source { return gencode.New() },
-        Fixtures:  "testdata/synthetic",
-        Accession: "GENCODE_44_GRCh38",
+func TestConformance(t *testing.T) {
+    sourcetest.Run(t, sourcetest.Case{
+        New:          func(net transport.Transport) source.Source { return gencode.New(gencode.WithTransport(net)) },
+        Found:        "44",
+        FoundBody:    recorded,
+        NotFound:     "99",
+        NotFoundBody: empty,
+        ContentType:  "text/plain",
     })
 }
 ```
 
-What `sourcetest.Run` asserts, without the contributor being able to turn it off:
+What `sourcetest.Run` asserts today, without the contributor being able to turn it off: the adapter reaches its source only through the transport it is given; the same answers give the same result, from the same adapter called at the same time and from another one; an answer without a row is `model.NotFoundError`, and a transport that fails is `model.SourceError`; the response is in `Raw`, also when it cannot be parsed; and nothing the adapter returns prints the query of an address.
+
+The table is the whole contract; the rows the paragraph above does not name arrive with the adapters of Slice 5:
 
 | Invariant                      | Verification                                                              |
 | ------------------------------ | ------------------------------------------------------------------------- |
@@ -341,7 +346,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 | Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \| wc -l` measured and reported | yes, `TestPerformanceFloor`; 107.7% (below) |
 | Full `check` of BAM                        | `samtools view -c`                                           | ≤ 110% of the floor          | no; BAM does not have a validator yet           |
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
-| Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | no; depends on the `stat` gate (Slice 4)        |
+| Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | yes, `TestPerformanceSecondRunOfTenThousandFiles`; 0.5 s with 100 groups a file |
 | Allocations per record in the FASTQ parser | —                                                            | 0                            | yes, `testing.AllocsPerRun` in `format`         |
 | `get` with full verification               | plain `curl`, same file and local server                     | ≤ 105% of the floor          | yes, `TestPerformanceGetAgainstCurl`; see below |
 
@@ -350,6 +355,8 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 **Regression gate.** With `COLLIGO_PERF_MACHINE=<machine>`, `TestPerformanceFloor` and `TestPerformanceHash` measure five rounds, take the median of each gated measurement (the time of `Compute` and its ratio to each floor) and compare it with the median of the recorded runs. The test fails when the median is worse than the tolerance recorded in `baseline.json` (`tolerance_percent`, 5% when absent; 10% on the reference machine, see its `machine.md`). The median, not the best, because a baseline made of best times is a number the machine reaches only on its best day. The baseline is recorded in quiet conditions: mains power, turbo off for the duration of the measurement, no other programs, five runs appended with `COLLIGO_PERF_RECORD=1`. The conditions the machine exposes are recorded in `baseline.json` (`conditions`: `intel_pstate_no_turbo`, `cpu_governor`, `on_mains_power`, read from `/sys`); a condition the machine does not expose is neither recorded nor required. Before measuring, the gate compares the current conditions with the recorded ones and refuses to compare when they differ, naming the condition that changed and the command that restores it; recording refuses to mix runs made under different conditions. Load on the machine is not exposed and is not checked. If identical measurements still spread by more than the tolerance, `machine.md` says the machine is not a valid reference. It is a local check and never runs in CI: the GitHub runner is a different, shared machine in every run, so a time recorded here means nothing there and the variation between runners is larger than the tolerance.
 
 **Last measurement.** Session 3.3 added the read-order digest to the FASTQ extractor (`fastq-5`, RELIABILITY M5). Measured on the reference machine under the recorded conditions, with go1.26.3, against `main` just before it: `check` takes 15.72 s, 107.7% of the pure-Go gunzip (14.52 s) and 135.2% of `zcat | wc -l`, against 15.70 s and 108.0% on `main`. The difference is within the spread between rounds (1.8% to 4.2%), the 110% goal holds, and the gate passes (2.4% above the median of the recorded `check_s`, tolerance 10%).
+
+**`fastq-6`.** The extractor now looks at every byte of the sequence and quality lines, and parses in a goroutine of its own beside the inflate. On the same machine, not under the recorded conditions (another program was running), with go1.27.5 and `perf_256mb.fastq.gz`, three alternated runs: `Compute` with hashes takes 5.82 s against 6.38 s before the change.
 
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
@@ -376,11 +383,11 @@ The verification runs while the bytes arrive, so below its ceiling `get` costs w
 | gzip with a huge ratio                     | 2 GiB of zeros, ~2 MiB compressed, generated in streaming                  | terminates, exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline                                                                                        |
 | 20 million short reads (`COLLIGO_SLOW=1`)  | ~1.1 GiB generated in streaming, lengths 20 to 24                          | exact histogram, `read_ends`, MD5 and counts; peak ≤ 32 MiB; last quarter does not grow                                                                              |
 | file that shrinks or grows during the read | truncated or appended when half was read                                   | `Compute`: size and hashes are of the bytes actually read and it does not flag the change; what flags it is `CheckFile` (`changed_during_read`, `RELIABILITY.md` M2) |
-| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 8 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                            |
+| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
 | single read                                | `CheckFile` and `CheckAll`, measured by `rchar` of `/proc/self/io` (Linux) | each byte read exactly once; `Discover` reads at most 64 KiB per file                                                                                                |
 | long reads (`facts/longread_test.go`)      | Nanopore and PacBio headers, reads of 1 b to 3.1 Mb (one of 2 MiB), `\n` and `\r\n`, plain and gzip | every read and base counted, the 2 MiB and 3.1 Mb lengths in the histogram, `read_ends` of the first and last read; a long read cut inside its sequence or quality, plain or inside a whole gzip, is invalid; 5000 distinct lengths fill the 4096 buckets and count the rest in `length_overflow` with every base still counted |
 
-The limits start from the structural floor, not from what today's machine does: the read ring has 8 buffers of 1 MiB and the decompressor plus the extractor stay below 1 MiB, so the measured peak is between 8 and 13 MiB and the 32 MiB ceiling leaves headroom for the garbage collector. Retaining more than 1.5% of the decompressed output (32 MiB of 2 GiB) already exceeds the ceiling. The measured allocation slope is zero within noise (at most one allocation and a few hundred bytes per MiB); the limits catch one allocation per record (thousands per MiB) or a new buffer per chunk (1 MiB per MiB).
+The limits start from the structural floor, not from what today's machine does: the read ring has 8 buffers of 1 MiB, made as they are needed, the ring of the content 4 of 256 KiB, and the decompressor plus the extractor stay below 1 MiB, so the measured peak is between 4 and 13 MiB and the 32 MiB ceiling leaves headroom for the garbage collector. Retaining more than 1.5% of the decompressed output (32 MiB of 2 GiB) already exceeds the ceiling. The measured allocation slope is one or two allocations per MiB on an idle machine and up to some tens on a busy one, where the goroutines take turns more often; the limits catch one allocation per record (thousands per MiB) or a new buffer per chunk (1 MiB per MiB).
 
 Long reads (session 3.7) are the first data of their kind. The FASTQ extractor keeps at most 64 KiB of a line, enough for any read ID, and counts the length of every line whole, so a sequence or quality line of any length costs no memory beyond that; detection reads the first byte, and `check --quick` the first 64 KiB and the last byte, so neither needs a whole record. The search for a line buffer with a fixed limit (`bufio.Scanner`, whose default is 64 KiB, or a fixed array) found none on the path of a FASTQ line; the tests fix that.
 
@@ -397,7 +404,9 @@ None of them depends on someone remembering.
 | Core does not import `source/*`    | test with `x/tools/go/packages`, or `depguard`    |
 | Light door does not import `store` | same import-graph test                            |
 | Raw `string` where `secret.*` fits | own `go/analysis` analyzer                        |
-| No `init()` with side effects      | custom lint                                       |
+| No `init()` with side effects      | test in `internal/archtest`                       |
+| Comments are short GoDoc           | test in `internal/archtest`                       |
+| No `go run` in a workflow          | test in `internal/archtest`                       |
 | Stable public surface              | `apidiff` against the last tag                    |
 | Race                               | `go test -race -count=2 ./...`                    |
 | Goroutine leak                     | `goleak` in every concurrency test                |
@@ -455,19 +464,21 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | branch name, PR title and message of each commit (`.github/check-names.sh`, which also self-tests)                                            | PR            | runs today                   |
 | `gitleaks` over the history                                                                                                                   | PR and `main` | runs today                   |
 | tracked real fixture (`git ls-files testdata/real`)                                                                                           | PR and `main` | runs today                   |
-| `gofmt`, `go build`, `go vet`                                                                                                                 | PR and `main` | runs today                   |
+| `gofmt`, `go build`, `go vet`, and `go vet` for macOS and Windows, which compile and are not tested | PR and `main` | runs today |
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |
 | `go test -race -count=2 ./...`, which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
 | `Fuzz*` targets running only the corpus seed (inside `go test`)                                                                               | PR and `main` | runs today                   |
 | TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `spec/` | runs today |
-| lint beyond `vet`                                                                                                                             | PR            | planned                      |
-| `sourcetest` of all public sources                                                                                                            | PR            | planned, Slice 2 onwards     |
+| `staticcheck`, pinned by version | PR and `main` | runs today |
+| `govulncheck` over the dependencies and the standard library (`vulnerabilities` job, not required: an advisory published today is not the fault of the PR open today) | PR, `main` and weekly | runs today |
+| `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
 | `apidiff` against the last tag                                                                                                                | PR            | planned, after the first tag |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
-| fixture drift, mutant benchmark against external tools                                                                                        | weekly        | planned                      |
+| fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |
+| mutant benchmark against external tools | weekly | planned, Slice 7 |
 | performance benchmark and 5% regression gate (`TestPerformance*`)                                                                             | by hand       | never in CI                  |
 | mutation testing                                                                                                                              | quarterly     | planned                      |
 

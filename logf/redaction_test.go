@@ -31,7 +31,7 @@ func requireNoCanary(t *testing.T, f Field) {
 	t.Helper()
 	rendered := map[string]string{
 		"%v":             fmt.Sprintf("%v", f),
-		"%s":             fmt.Sprintf("%s", f),
+		"String()":       f.String(),
 		"%+v":            fmt.Sprintf("%+v", f),
 		"%#v":            fmt.Sprintf("%#v", f),
 		"%v of Value()":  fmt.Sprintf("%v", f.Value()),

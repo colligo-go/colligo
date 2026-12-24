@@ -17,24 +17,18 @@ type Transport interface {
 	Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRange) (*Response, error)
 }
 
-// ByteRange turns a request into a data request: the body is streamed with
-// no size limit and no media type check, and Accept-Encoding is identity.
-// End is the last byte, inclusive; a negative End leaves the range open to
-// the end of the file. IfRange is the validator the bytes before Start were
-// read under, sent as If-Range; an answer under any other validator is a
-// SupersededError.
+// ByteRange asks for data: the body is streamed with no limit of size. End is
+// the last byte, inclusive, and negative for the rest of the file. IfRange is
+// the validator the bytes before Start were read under.
 type ByteRange struct {
 	Start   int64
 	End     int64
 	IfRange string
 }
 
-// Response carries a successful answer. Body must be closed by the caller.
-// ContentLength is -1 when the server did not declare it. Start is the
-// offset of the first byte of Body in the file. Total is the size of the
-// whole file, -1 when unknown. Validator is the strong ETag of the answer,
-// else its Last-Modified, else empty: a weak ETag cannot be sent in
-// If-Range, so it is never a validator.
+// Response is a successful answer, whose Body the caller closes. ContentLength
+// and Total are -1 when unknown. Validator is the strong ETag, else
+// Last-Modified, else empty: a weak ETag cannot be sent in If-Range.
 type Response struct {
 	Status        int
 	ContentType   string

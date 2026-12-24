@@ -34,3 +34,26 @@ func TestAFindingAVerifyHoldsOpenIsNotRecordedAgain(t *testing.T) {
 		t.Fatalf("%d open findings after two reads (%v), want one per field", n, err)
 	}
 }
+
+func TestTheGroupsOfAFileAreAllThereInOrder(t *testing.T) {
+	s, run := runOn(t, freshName(t))
+	f := declaredFile(t, s, run)
+	ctx := context.Background()
+	if cvs, size, err := s.Groups(ctx, f.ID()); err != nil || len(cvs) != 0 || size != -1 {
+		t.Fatalf("a file with no group recorded has %d groups over %d bytes (%v)", len(cvs), size, err)
+	}
+	for _, g := range []struct{ idx, offset, size int }{{0, 0, 8 << 20}, {1, 8 << 20, 8 << 20}, {2, 16 << 20, 5}} {
+		if _, err := s.db.Exec(`INSERT INTO file_groups (file_id, idx, byte_offset, size, cv, state) VALUES (?, ?, ?, ?, ?, 'verified')`, string(f.ID()), g.idx, g.offset, g.size, "cv"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cvs, size, err := s.Groups(ctx, f.ID()); err != nil || len(cvs) != 3 || size != 16<<20+5 {
+		t.Fatalf("%d groups over %d bytes (%v)", len(cvs), size, err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM file_groups WHERE idx = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Groups(ctx, f.ID()); err == nil {
+		t.Fatal("a file that lost a group in the middle is compared as if it were whole")
+	}
+}

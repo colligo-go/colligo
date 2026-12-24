@@ -115,7 +115,8 @@ func syntheticRun(spec runSpec) map[string][]byte {
 	longer := spec.bases % int64(total)
 	out := map[string][]byte{}
 	global := int64(0)
-	for _, f := range spec.files {
+	for j, f := range spec.files {
+		base := string("CGT"[j])
 		var b bytes.Buffer
 		w := bufio.NewWriter(&b)
 		for i := 0; i < f.reads; i++ {
@@ -124,7 +125,7 @@ func syntheticRun(spec runSpec) map[string][]byte {
 				n++
 			}
 			global++
-			fmt.Fprintf(w, "@%s.%d\n%s\n+\n%s\n", spec.accession, i+1, strings.Repeat("C", int(n)), strings.Repeat("F", int(n)))
+			fmt.Fprintf(w, "@%s.%d\n%s\n+\n%s\n", spec.accession, i+1, strings.Repeat(base, int(n)), strings.Repeat("F", int(n)))
 		}
 		w.Flush()
 		out[f.name] = b.Bytes()
@@ -330,7 +331,7 @@ func TestSourceEmptyReadCountIsNotDeclared(t *testing.T) {
 		t.Fatalf("read_count %+v, base_count %+v", reads, bases)
 	}
 
-	files["DRR021374_2.fastq.gz"] = bytes.Replace(files["DRR021374_2.fastq.gz"], []byte("CCCC"), []byte("C"), 1)
+	files["DRR021374_2.fastq.gz"] = bytes.Replace(files["DRR021374_2.fastq.gz"], []byte("GGGG"), []byte("G"), 1)
 	files["DRR021374_2.fastq.gz"] = bytes.Replace(files["DRR021374_2.fastq.gz"], []byte("FFFF"), []byte("F"), 1)
 	writeDecompressed(t, dir, files)
 	code, out, _ = checkSource(t, &fakeTransport{body: body}, "--source", "ena:"+spec.accession, dir)

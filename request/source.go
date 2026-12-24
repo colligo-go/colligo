@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -16,11 +17,9 @@ var (
 	enaHosts       = []string{"www.ebi.ac.uk", "ebi.ac.uk"}
 )
 
-// ParseSource reads the value of --source. It accepts ena:<accession> in any
-// case, an ENA address copied from a browser, and the bare word ena, which
-// deduces the accession from the files when they all belong to one run. Each
-// reading is recorded in the Provenance of the result, so the report can say
-// how the accession was obtained.
+// ParseSource reads the value of --source: ena:<accession>, an address of the
+// ENA browser, or ena alone, which deduces the accession from the files.
+// Provenance records which.
 func ParseSource(value string, files []File) (SourceRef, error) {
 	value = strings.TrimSpace(value)
 	if looksLikeAddress(value) {
@@ -77,7 +76,7 @@ func fromLink(value string) (SourceRef, error) {
 	for _, segment := range strings.Split(u.Path, "/") {
 		segment, _, _ = strings.Cut(segment, "&")
 		candidate := strings.ToUpper(segment)
-		if accessionShape.MatchString(candidate) && !contains(found, candidate) {
+		if accessionShape.MatchString(candidate) && !slices.Contains(found, candidate) {
 			found = append(found, candidate)
 		}
 	}
@@ -90,16 +89,7 @@ func fromLink(value string) (SourceRef, error) {
 	return SourceRef{}, usage("--source: the address holds more than one accession (%s); write ena:<accession> with the one you mean", strings.Join(found, ", "))
 }
 
-func isENAHost(host string) bool { return contains(enaHosts, host) }
-
-func contains(list []string, want string) bool {
-	for _, have := range list {
-		if have == want {
-			return true
-		}
-	}
-	return false
-}
+func isENAHost(host string) bool { return slices.Contains(enaHosts, host) }
 
 func deduce(files []File) (SourceRef, error) {
 	if len(files) == 0 {
@@ -112,7 +102,7 @@ func deduce(files []File) (SourceRef, error) {
 		switch {
 		case match == nil:
 			unnamed = append(unnamed, base)
-		case !contains(runs, match[1]):
+		case !slices.Contains(runs, match[1]):
 			runs = append(runs, match[1])
 		}
 	}

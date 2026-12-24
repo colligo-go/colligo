@@ -132,7 +132,7 @@ func TestNoSourceMistakeEverReachesTheNetwork(t *testing.T) {
 func TestFilesFromNamesTheMissingLineAndStillChecksTheOthers(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "a_R1.fastq", fastq("S", 10))
-	put(t, dir, "a_R2.fastq", fastq("S", 10))
+	put(t, dir, "a_R2.fastq", mate2("S", 10))
 	list := put(t, dir, "files.txt", []byte("# my run\na_R1.fastq\ngone.fastq\n\na_R2.fastq\n"))
 	code, out, _ := checkSource(t, nil, "--files-from", list, "--color=never")
 	if code != verifier.ExitFatal {

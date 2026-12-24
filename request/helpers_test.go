@@ -1,6 +1,8 @@
 package request_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,6 +21,19 @@ func put(t *testing.T, dir, base string, data []byte) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func compressed(t *testing.T, text string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := gzip.NewWriter(&out)
+	if _, err := w.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }
 
 var fastqRead = []byte("@r1\nACGT\n+\nFFFF\n")

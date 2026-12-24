@@ -7,21 +7,22 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"github.com/klauspost/compress/gzip"
 	"io"
 	"sort"
+
+	"github.com/klauspost/compress/gzip"
 
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/model"
 )
 
 const (
-	bufferSize     = 1 << 20
-	bufferCount    = 8
-	sniffSize      = 64 << 10
-	decompressSize = 256 << 10
+	bufferSize   = 1 << 20
+	bufferCount  = 8
+	contentSize  = 256 << 10
+	contentCount = 4
+	sniffSize    = 64 << 10
 )
 
 type Options struct {
@@ -77,12 +78,11 @@ func (c *collector) add(f []model.Fact) { c.facts = append(c.facts, f...) }
 
 func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	rg := newRing(bufferCount, bufferSize)
-	first, err := rg.fill(ctx, src)
+	first, err := rg.start(ctx, src)
 	if err != nil {
 		return Result{}, err
 	}
-	head := first.data[:min(len(first.data), sniffSize)]
-	res := Result{Container: format.DetectContainer(head)}
+	res := Result{Container: format.DetectContainer(first.data)}
 
 	var (
 		tree   treeBuilder
@@ -94,7 +94,7 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	)
 	switch {
 	case res.Container == format.ContainerNone:
-		res.Content = format.DetectContent(head)
+		res.Content = format.DetectContent(first.data)
 		if !opts.SkipExtractors {
 			inner = contentExtractor(opts.Format, res.Content, opts.Identify)
 		}
@@ -221,59 +221,58 @@ func (r *chanReader) finish() {
 	drain(r.in, r.release)
 }
 
+type untilFailure struct {
+	io.Reader
+	reason error
+}
+
+func (r *untilFailure) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.reason, err = err, io.EOF
+	}
+	return n, err
+}
+
 func payload(container format.Extractor, declared string, identify bool, res *Result, found *collector) consumer {
 	return func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error {
 		cr := &chanReader{in: in, release: release}
 		defer cr.finish()
-		var decompressed int64
-		report := func(err error) {
+		report := func(decompressed int64, err error) {
 			if r, ok := container.(format.PayloadReporter); ok {
 				r.ReportPayload(cr.consumed, decompressed, err)
 			}
 		}
 		gz, err := gzip.NewReader(cr)
 		if err != nil {
-			report(err)
+			report(0, err)
 			return nil
 		}
-		buf := make([]byte, decompressSize)
-		filled := 0
-		var readErr error
-		for filled < sniffSize && readErr == nil {
-			var n int
-			n, readErr = gz.Read(buf[filled:])
-			filled += n
+		content := &untilFailure{Reader: gz}
+		rg := newRing(contentCount, contentSize)
+		first, err := rg.start(ctx, content)
+		if err != nil {
+			return err
 		}
-		decompressed = int64(filled)
-		content := format.DetectContent(buf[:filled])
-		res.Content = content
-		inner := contentExtractor(declared, content, identify)
+		res.Content = format.DetectContent(first.data)
+		inner := contentExtractor(declared, res.Content, identify)
+		var consumers []consumer
 		if inner != nil {
-			inner.Write(buf[:filled])
+			consumers = append(consumers, sink(inner))
 		}
-		for readErr == nil {
-			var n int
-			n, readErr = gz.Read(buf)
-			decompressed += int64(n)
-			if inner != nil && n > 0 {
-				inner.Write(buf[:n])
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		decompressed, err := rg.run(ctx, content, first, consumers)
+		if err != nil {
+			return err
 		}
-		if errors.Is(readErr, io.EOF) {
-			report(nil)
-		} else {
-			report(readErr)
+		report(decompressed, content.reason)
+		if inner == nil {
+			return nil
 		}
-		if inner != nil {
-			fs, err := inner.Finish()
-			if err != nil {
-				return err
-			}
-			found.add(fs)
+		fs, err := inner.Finish()
+		if err != nil {
+			return err
 		}
+		found.add(fs)
 		return nil
 	}
 }
@@ -285,13 +284,5 @@ type digestsValue struct {
 }
 
 func digestsFact(r Result) (model.Fact, error) {
-	return jsonFact("digests", "digests-1", digestsValue{MD5: r.MD5Hex(), SHA256: r.SHA256Hex(), Size: r.Size})
-}
-
-func jsonFact(kind, version string, v any) (model.Fact, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return model.Fact{}, err
-	}
-	return model.Fact{Kind: kind, ExtractorVersion: version, Value: raw}, nil
+	return model.NewFact("digests", "digests-1", digestsValue{MD5: r.MD5Hex(), SHA256: r.SHA256Hex(), Size: r.Size})
 }
