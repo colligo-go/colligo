@@ -158,6 +158,10 @@ func Run(t *testing.T, c Case) {
 		for _, host := range adapter.Hosts() {
 			opts = append(opts, transport.WithRate(host, 1e9))
 		}
+		if keyed, ok := adapter.(source.Keyed); ok {
+			goes := keyed.Key()
+			opts = append(opts, transport.WithKey(goes.Host, goes.Header, secret.NewSecret("key")), transport.WithRate(goes.Host, goes.Rate))
+		}
 		net, err := transport.New(adapter.Hosts(), opts...)
 		if err != nil {
 			t.Fatal(err)

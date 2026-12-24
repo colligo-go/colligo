@@ -355,6 +355,7 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	same := []func(*Config){
 		func(c *Config) { c.Study.DB = secret.NewName("/elsewhere/liver.db") },
 		func(c *Config) { c.LogLevel = slog.LevelDebug },
+		func(c *Config) { s := c.Sources["gencode"]; s.CredentialEnv = "KEY"; c.Sources["gencode"] = s },
 	}
 	for i, change := range same {
 		b := parse(t, full)

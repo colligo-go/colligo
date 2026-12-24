@@ -6,9 +6,11 @@ package fsaccess
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -111,6 +113,31 @@ func KeyOf(name func(FSAccess) string) Key {
 func Open(name func(FSAccess) string) (*os.File, error) {
 	f, err := os.Open(Reveal(name))
 	return f, sanitize(err)
+}
+
+// ReadPrivate returns the content of a file of at most limit bytes that its
+// owner alone may use, as a key is kept. Windows has no such mode to check.
+func ReadPrivate(name func(FSAccess) string, limit int64) ([]byte, error) {
+	f, err := Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	if mode := info.Mode().Perm(); mode&0o077 != 0 && runtime.GOOS != "windows" {
+		return nil, fmt.Errorf("mode %04o lets others use it: run chmod 600 on it", mode)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("larger than %d bytes", limit)
+	}
+	return data, nil
 }
 
 func Stat(name func(FSAccess) string) (os.FileInfo, error) {
