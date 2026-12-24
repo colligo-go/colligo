@@ -9,3 +9,11 @@ type Fact struct {
 	ExtractorVersion string          `json:"extractor_version"`
 	Value            json.RawMessage `json:"value"`
 }
+
+func NewFact(kind, version string, value any) (Fact, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return Fact{}, err
+	}
+	return Fact{Kind: kind, ExtractorVersion: version, Value: raw}, nil
+}

@@ -241,11 +241,11 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if f.bad != nil {
 		sv.Reason, sv.Offset, sv.TrailingBlankLines = f.bad.reason, f.bad.offset, 0
 	}
-	structure, err := jsonFact("structure", version, sv)
+	structure, err := model.NewFact("structure", version, sv)
 	if err != nil || f.bad != nil {
 		return []model.Fact{structure}, err
 	}
-	records, err := jsonFact("records", version, recordsValue{Records: f.records, Bases: f.bases, Lengths: f.lengths, Overflow: f.overflow})
+	records, err := model.NewFact("records", version, recordsValue{Records: f.records, Bases: f.bases, Lengths: f.lengths, Overflow: f.overflow})
 	if err != nil {
 		return nil, err
 	}
@@ -253,11 +253,11 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if f.called {
 		ev.Reads = hex.EncodeToString(f.reads.Sum(nil))
 	}
-	ends, err := jsonFact("read_ends", version, ev)
+	ends, err := model.NewFact("read_ends", version, ev)
 	if err != nil {
 		return nil, err
 	}
-	order, err := jsonFact("read_order", version, readOrderValue{BLAKE3: f.orderDigest()})
+	order, err := model.NewFact("read_order", version, readOrderValue{BLAKE3: f.orderDigest()})
 	if err != nil {
 		return nil, err
 	}

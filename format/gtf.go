@@ -39,7 +39,7 @@ func (g *identifyingGTF) Finish() ([]model.Fact, error) {
 	if err != nil || g.inner.bad != nil {
 		return found, err
 	}
-	header, err := jsonFact(identity.GTFHeaderKind, identity.GTFHeaderVersion, g.inner.observer.header)
+	header, err := model.NewFact(identity.GTFHeaderKind, identity.GTFHeaderVersion, g.inner.observer.header)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (g *gtfExtractor) Finish() ([]model.Fact, error) {
 	if err != nil || g.bad != nil {
 		return []model.Fact{structure}, err
 	}
-	records, err := jsonFact("records", version, struct {
+	records, err := model.NewFact("records", version, struct {
 		Records int64 `json:"records"`
 	}{g.records})
 	if err != nil {

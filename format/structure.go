@@ -1,8 +1,6 @@
 package format
 
 import (
-	"encoding/json"
-
 	"github.com/colligo-go/colligo/model"
 )
 
@@ -25,13 +23,5 @@ func structureFact(version, label string, p *problem, noFinalNewline bool) (mode
 	if p != nil {
 		v.Reason, v.Offset = p.reason, p.offset
 	}
-	return jsonFact("structure", version, v)
-}
-
-func jsonFact(kind, version string, v any) (model.Fact, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return model.Fact{}, err
-	}
-	return model.Fact{Kind: kind, ExtractorVersion: version, Value: raw}, nil
+	return model.NewFact("structure", version, v)
 }

@@ -97,7 +97,7 @@ func WithAIMDLogger(logger Logger) AIMDOption {
 }
 
 func NewAIMD(opts ...AIMDOption) (*AIMD, error) {
-	a := &AIMD{clock: systemClock{}, logger: silentLogger{}, ceilings: map[string]int{}, fallback: defaultCeiling, domains: map[string]*domainState{}}
+	a := &AIMD{clock: systemClock{}, logger: (*logf.Logger)(nil), ceilings: map[string]int{}, fallback: defaultCeiling, domains: map[string]*domainState{}}
 	for domain, n := range defaultCeilings {
 		a.ceilings[domain] = n
 	}

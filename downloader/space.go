@@ -42,7 +42,7 @@ type SpaceGuard struct {
 // a run that still has need bytes to write.
 func NewSpaceGuard(fsys fsaccess.FS, at secret.Name, need int64, logger Logger) *SpaceGuard {
 	if logger == nil {
-		logger = silentLogger{}
+		logger = (*logf.Logger)(nil)
 	}
 	return &SpaceGuard{fs: fsys, at: func() secret.Name { return at }, need: max(need, 0), every: spaceRecheck, logger: logger}
 }

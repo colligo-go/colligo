@@ -7,7 +7,6 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"sort"
@@ -287,13 +286,5 @@ type digestsValue struct {
 }
 
 func digestsFact(r Result) (model.Fact, error) {
-	return jsonFact("digests", "digests-1", digestsValue{MD5: r.MD5Hex(), SHA256: r.SHA256Hex(), Size: r.Size})
-}
-
-func jsonFact(kind, version string, v any) (model.Fact, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return model.Fact{}, err
-	}
-	return model.Fact{Kind: kind, ExtractorVersion: version, Value: raw}, nil
+	return model.NewFact("digests", "digests-1", digestsValue{MD5: r.MD5Hex(), SHA256: r.SHA256Hex(), Size: r.Size})
 }

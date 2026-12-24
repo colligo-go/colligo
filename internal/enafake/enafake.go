@@ -356,7 +356,7 @@ func (s *Server) report(w http.ResponseWriter, req *http.Request) {
 	var b strings.Builder
 	b.WriteString("run_accession\tlibrary_layout\tfastq_ftp\tfastq_md5\tfastq_bytes\tread_count\tbase_count\tstatus\n")
 	for _, r := range s.runs {
-		if !contains(members, r.accession) {
+		if !slices.Contains(members, r.accession) {
 			continue
 		}
 		var urls, sums, sizes []string
@@ -419,15 +419,6 @@ func (p *pausedWriter) Write(b []byte) (int, error) {
 	p.held = nil
 	rest, err := p.ResponseWriter.Write(b[head:])
 	return head + rest, err
-}
-
-func contains(list []string, want string) bool {
-	for _, have := range list {
-		if have == want {
-			return true
-		}
-	}
-	return false
 }
 
 func count(t *testing.T, gz []byte) (reads, bases int64) {

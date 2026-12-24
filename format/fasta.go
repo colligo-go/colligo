@@ -111,7 +111,7 @@ func (f *fastaExtractor) Finish() ([]model.Fact, error) {
 	if err != nil || f.bad != nil {
 		return []model.Fact{structure}, err
 	}
-	records, err := jsonFact("records", version, struct {
+	records, err := model.NewFact("records", version, struct {
 		Records int64 `json:"records"`
 		Bases   int64 `json:"bases"`
 	}{f.records, f.bases})

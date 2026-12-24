@@ -333,11 +333,7 @@ func readOnce(ctx context.Context, name secret.Name, declared string, reuse bool
 	if err != nil {
 		return facts.Result{}, store.Baseline{}, fmt.Errorf("its stat failed: %w", err)
 	}
-	content := ""
-	if v, ok := format.Lookup(declared); ok && !v.Compressed() {
-		content = declared
-	}
-	res, err := facts.Compute(ctx, file, facts.Options{Format: content, Hashes: true, SkipExtractors: reuse})
+	res, err := facts.Compute(ctx, file, facts.Options{Format: format.Uncompressed(declared), Hashes: true, SkipExtractors: reuse})
 	if err != nil {
 		return res, store.Baseline{}, fmt.Errorf("the read failed: %w", err)
 	}

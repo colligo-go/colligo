@@ -92,7 +92,7 @@ func New(opts ...Option) (*Client, error) {
 		fallbackRate:   defaultFallbackRate,
 		clock:          systemClock{},
 		jitter:         boundedJitter,
-		logger:         silentLogger{},
+		logger:         (*logf.Logger)(nil),
 		observe:        func(Signal) {},
 		spacing:        newSpacer(),
 	}
@@ -553,8 +553,3 @@ func (systemClock) Sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
-
-type silentLogger struct{}
-
-func (silentLogger) Debug(string, ...logf.Field) {}
-func (silentLogger) Warn(string, ...logf.Field)  {}

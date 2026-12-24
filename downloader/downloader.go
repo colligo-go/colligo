@@ -82,7 +82,7 @@ func New(t transport.Transport, opts ...Option) (*Downloader, error) {
 		transport:   t,
 		fs:          fsaccess.OS{},
 		clock:       systemClock{},
-		logger:      silentLogger{},
+		logger:      (*logf.Logger)(nil),
 		maxAttempts: defaultMaxAttempts,
 		retryBase:   defaultRetryBase,
 		retryCap:    defaultRetryCap,
@@ -232,8 +232,3 @@ func (systemClock) Sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
-
-type silentLogger struct{}
-
-func (silentLogger) Debug(string, ...logf.Field) {}
-func (silentLogger) Warn(string, ...logf.Field)  {}

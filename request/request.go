@@ -223,8 +223,10 @@ func Merge(ctx context.Context, resolvers ...Resolver) (Request, error) {
 	return req, nil
 }
 
-func describeLines(lines []int) string {
-	slices.Sort(lines)
+// DescribeLines names lines the way a report does: "line 3", "lines 3 and 7",
+// "lines 1, 2 and 5".
+func DescribeLines(lines []int) string {
+	lines = slices.Sorted(slices.Values(lines))
 	parts := make([]string, len(lines))
 	for i, l := range lines {
 		parts[i] = fmt.Sprint(l)
@@ -239,10 +241,6 @@ func describeLines(lines []int) string {
 	}
 	return "lines " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
-
-// DescribeLines names lines the way a report does: "line 3", "lines 3 and 7",
-// "lines 1, 2 and 5".
-func DescribeLines(lines []int) string { return describeLines(slices.Clone(lines)) }
 
 // NamesFromArguments turns the paths of the command line into names. A
 // file:// address is read as the path it names.

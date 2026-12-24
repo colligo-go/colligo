@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -202,7 +201,7 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		out = Redeclaration{Recorded: f}
-		head, found, err := currentRow(ctx, tx, r.s.name.Raw, f.Sample, f.URL)
+		head, found, err := currentRow(ctx, tx, r.s.name, f.Sample, f.URL)
 		switch {
 		case err != nil:
 			return err
@@ -256,7 +255,7 @@ type row struct {
 	md5, sha256 sql.NullString
 }
 
-func currentRow(ctx context.Context, tx *sql.Tx, root func(fsaccess.FSAccess) string, sample SampleID, url secret.Endpoint) (row, bool, error) {
+func currentRow(ctx context.Context, tx *sql.Tx, db secret.Name, sample SampleID, url secret.Endpoint) (row, bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected
 		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), url.String())
 	if err != nil {
@@ -270,7 +269,7 @@ func currentRow(ctx context.Context, tx *sql.Tx, root func(fsaccess.FSAccess) st
 		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256); err != nil {
 			return row{}, false, err
 		}
-		h.name = secret.NewName(fsaccess.Resolve(root, filepath.FromSlash(rel)))
+		h.name = secret.NewName(fsaccess.Resolve(db.Raw, filepath.FromSlash(rel)))
 		found = append(found, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -384,32 +383,14 @@ func declarationChanges(recorded, declared File, done bool) []Change {
 	return out
 }
 
-// Digests is the digests fact of SPEC §3: the hashes and the size the single
-// read computed, which facts.Result carries as fields.
-const DigestsVersion = "digests-1"
-
-func digestsFact(res facts.Result) (model.Fact, error) {
-	raw, err := json.Marshal(struct {
-		MD5    string `json:"md5"`
-		SHA256 string `json:"sha256"`
-		Size   int64  `json:"size"`
-	}{res.MD5Hex(), res.SHA256Hex(), res.Size})
-	return model.Fact{Kind: "digests", ExtractorVersion: DigestsVersion, Value: raw}, err
-}
-
 // SaveFacts records the facts of one read, indexed by the root of the
 // content, kind and extractor version. A fact already recorded for that key
 // is kept as it is: a fact is a pure function of the content.
 func (r *Run) SaveFacts(ctx context.Context, res facts.Result) error {
-	digests, err := digestsFact(res)
-	if err != nil {
-		return err
-	}
-	all := append([]model.Fact{digests}, res.Facts...)
 	root := res.RootHex()
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
-		for _, f := range all {
+		for _, f := range res.Facts {
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO facts (root, kind, extractor_version, value, extracted_at, run_id) VALUES (?, ?, ?, ?, ?, ?)`,
 				root, f.Kind, f.ExtractorVersion, []byte(f.Value), at, run); err != nil {
 				return err

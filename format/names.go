@@ -88,7 +88,7 @@ func (s *nameSampler) fact(version, repeated string) (model.Fact, error) {
 	if names == nil {
 		names = []string{}
 	}
-	return jsonFact("seq_names", version, seqNamesValue{
+	return model.NewFact("seq_names", version, seqNamesValue{
 		Names: names, Distinct: len(s.seen), Capped: s.capped, Convention: s.convention(), Repeated: repeated,
 	})
 }

@@ -33,13 +33,6 @@ type Options struct {
 
 const defaultJobs = 2
 
-func contentFormat(declared string) string {
-	if v, ok := format.Lookup(declared); ok && !v.Compressed() {
-		return declared
-	}
-	return ""
-}
-
 func newReport(name secret.Name, passStatus string) *FileReport {
 	return &FileReport{Name: name, passStatus: passStatus}
 }
@@ -78,7 +71,7 @@ func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Option
 	if opts.Progress != nil {
 		reader = countingSource{readSource: f, progress: opts.Progress}
 	}
-	res, err := facts.Compute(ctx, reader, facts.Options{Format: contentFormat(opts.Format), Hashes: !opts.Structure})
+	res, err := facts.Compute(ctx, reader, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
