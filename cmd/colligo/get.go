@@ -24,6 +24,8 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -82,7 +84,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		screen = bar
 	}
 	log := s.presentation.logger(screen)
-	net, limiter, err := doors.Network(net, log)
+	net, limiter, err := doors.Network(net, []source.Source{ena.New()}, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal

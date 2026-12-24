@@ -87,7 +87,7 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	origin := &stallingOrigin{content: content, stallAt: facts.GroupSize + facts.GroupSize/2, stalled: make(chan struct{})}
 	srv := httptest.NewServer(origin)
 	defer srv.Close()
-	net, err := transport.New(transport.WithDefaultRate(1000), transport.WithAttemptTimeout(time.Minute))
+	net, err := transport.New([]string{"127.0.0.1"}, transport.WithDefaultRate(1000), transport.WithAttemptTimeout(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

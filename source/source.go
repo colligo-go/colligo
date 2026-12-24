@@ -8,6 +8,9 @@ import (
 
 type Source interface {
 	ID() string
+	// Hosts are the domains that the source answers from, redirects included.
+	// They stand for their subdomains too, and no other host is contacted.
+	Hosts() []string
 	Fetch(ctx context.Context, accession string) (Fetched, error)
 	Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error)
 }

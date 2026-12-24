@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -76,7 +77,16 @@ type Client struct {
 
 var _ Transport = (*Client)(nil)
 
-func New(opts ...Option) (*Client, error) {
+// New returns a client that contacts the hosts given and their subdomains, and
+// no other, not even when a server redirects to one.
+func New(hosts []string, opts ...Option) (*Client, error) {
+	allowed := make([]string, len(hosts))
+	for i, host := range hosts {
+		allowed[i] = strings.ToLower(strings.TrimSpace(host))
+	}
+	if len(allowed) == 0 || slices.Contains(allowed, "") {
+		return nil, fmt.Errorf("transport: name the hosts it may contact")
+	}
 	c := &Client{
 		http:           &http.Client{},
 		userAgent:      "colligo/" + buildinfo.Version(),
@@ -107,6 +117,10 @@ func New(opts ...Option) (*Client, error) {
 	}
 	client := *c.http
 	client.CheckRedirect = keepTLS
+	if client.Transport == nil {
+		client.Transport = http.DefaultTransport
+	}
+	client.Transport = gate{hosts: allowed, next: client.Transport}
 	c.http = &client
 	return c, nil
 }
@@ -222,6 +236,10 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 		}
 		if errors.Is(err, errInsecureRedirect) {
 			return nil, &failure{err: &InsecureRedirectError{Endpoint: endpoint}}
+		}
+		var foreign foreignHost
+		if errors.As(err, &foreign) {
+			return nil, &failure{err: &ForeignHostError{Endpoint: endpoint, Host: string(foreign)}}
 		}
 		err = guard.explain(withoutURL(err))
 		c.logger.Debug("http request failed",
@@ -411,7 +429,7 @@ func (c *Client) awaitSlot(ctx context.Context, domain string, interval time.Dur
 func (c *Client) rateFor(host string) (string, int) {
 	matched, rate := "", c.fallbackRate
 	for domain, perSecond := range c.rates {
-		if (host == domain || strings.HasSuffix(host, "."+domain)) && len(domain) > len(matched) {
+		if under(domain, host) && len(domain) > len(matched) {
 			matched, rate = domain, perSecond
 		}
 	}

@@ -31,7 +31,7 @@ type study struct {
 func newStudy(t *testing.T) *study {
 	t.Helper()
 	s := &study{t: t, ena: enafake.New(t), mem: fsfake.NewMem()}
-	c, err := transport.New(
+	c, err := transport.New(ena.New().Hosts(),
 		transport.WithHTTPClient(s.ena.HTTPClient()),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),

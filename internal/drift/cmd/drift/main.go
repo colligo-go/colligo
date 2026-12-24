@@ -42,7 +42,7 @@ func main() {
 	fixtures := flag.String("fixtures", "source/ena/testdata", "directory with the recorded ENA responses")
 	references := flag.String("gencode-fixtures", "source/gencode/testdata", "directory with the recorded GENCODE MD5SUMS")
 	flag.Parse()
-	client, err := transport.New()
+	client, err := transport.New(append(ena.New().Hosts(), gencode.New().Hosts()...))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)

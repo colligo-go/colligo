@@ -121,7 +121,7 @@ func TestPerformanceGetAgainstCurl(t *testing.T) {
 		Accession: "SRR0000009", Layout: "SINGLE", SourceStatus: "public",
 		Artifacts: []model.Artifact{{URL: endpoint, Name: secret.NewName("SRR0000009.fastq.gz"), Size: info.Size(), MD5: md5Of(t, path)}},
 	}}}
-	net, err := transport.New(transport.WithDefaultRate(1000))
+	net, err := transport.New([]string{"127.0.0.1"}, transport.WithDefaultRate(1000))
 	if err != nil {
 		t.Fatal(err)
 	}

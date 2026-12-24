@@ -17,6 +17,7 @@ import (
 	"github.com/colligo-go/colligo/internal/request"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -28,9 +29,10 @@ func Interruptible() (context.Context, context.CancelFunc) {
 	return ctx, stop
 }
 
-// Network returns the client that downloads data and the limiter that learns
-// from it. A transport already given, as in a test, is used as it is.
-func Network(net transport.Transport, log *logf.Logger, opts ...transport.Option) (transport.Transport, *downloader.AIMD, error) {
+// Network returns the client that downloads data from the hosts of the sources
+// and the limiter that learns from it. A transport already given, as in a
+// test, is used as it is.
+func Network(net transport.Transport, sources []source.Source, log *logf.Logger, opts ...transport.Option) (transport.Transport, *downloader.AIMD, error) {
 	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
 	if err != nil {
 		return nil, nil, err
@@ -38,7 +40,11 @@ func Network(net transport.Transport, log *logf.Logger, opts ...transport.Option
 	if net != nil {
 		return net, limiter, nil
 	}
-	client, err := transport.New(append([]transport.Option{transport.WithObserver(limiter.Observe), transport.WithLogger(log)}, opts...)...)
+	var hosts []string
+	for _, s := range sources {
+		hosts = append(hosts, s.Hosts()...)
+	}
+	client, err := transport.New(hosts, append([]transport.Option{transport.WithObserver(limiter.Observe), transport.WithLogger(log)}, opts...)...)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -427,7 +427,7 @@ func TestAIMDRejectsInvalidOptions(t *testing.T) {
 			t.Errorf("%s: invalid option accepted", name)
 		}
 	}
-	c, _ := transport.New()
+	c, _ := transport.New([]string{"ebi.ac.uk"})
 	if _, err := New(c, WithAIMD(nil)); err == nil {
 		t.Error("nil AIMD accepted")
 	}

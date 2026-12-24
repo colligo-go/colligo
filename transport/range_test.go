@@ -430,7 +430,7 @@ func TestDomainNamesTheBucketOfAnEndpoint(t *testing.T) {
 }
 
 func TestObserverIsRequired(t *testing.T) {
-	if _, err := transport.New(transport.WithObserver(nil)); err == nil {
+	if _, err := transport.New(testHosts, transport.WithObserver(nil)); err == nil {
 		t.Fatal("a nil observer was accepted")
 	}
 }
