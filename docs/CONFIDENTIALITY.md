@@ -171,11 +171,14 @@ This is not paranoia: it is the most common vector of accidental leakage of rese
 
 **A credential in TOML is a load error.** The parser rejects any key that matches `(?i)(password|passwd|secret|token|api_?key|credential|bearer)` under `[sources.*]`, naming the key and the line.
 
-No source needs a credential yet, so the keys below are refused too, as keys no command uses (`SPEC.md` §14). Allowed origins, once one does, in this order:
+The configuration says where the credential of a source is, in one of two ways:
 
-1. Environment variable, with the name declared: `credential_env = "COLLIGO_DBGAP_TOKEN"`.
-2. External command: `credential_command = "pass show dbgap/token"`. Stdout captured as a `Secret`, stderr discarded, 10s timeout.
-3. File pointed to by `credential_file`, which must be `0600`.
+1. `credential_file = "~/.config/colligo/ncbi.key"`: a file with the credential alone, in one line. It must be `0600` or stricter; one that others can use is an error, not a warning (Windows has no such mode to check). `~/` is your home, and any other relative path starts at the folder of the configuration. Keep the file out of the folder of the study.
+2. `credential_env = "NCBI_API_KEY"`: the name of an environment variable. It is for CI, which hands its secrets over that way. On your machine prefer the file: a variable you export goes to every program you start.
+
+A password manager needs nothing else: `NCBI_API_KEY="$(pass show ncbi/key)" colligo fetch …`. `credential_command`, which would call it from the configuration, is refused: the configuration travels with the study, and to open the one of somebody else would run a program of theirs.
+
+`fetch` reads the credential of the sources it was asked for, before it opens the study or the network. For a source that takes none, which today is every one, it refuses both keys. An error names the key of the configuration and says what is wrong, and shows neither what was read nor what the configuration says: the credential may have been written there by mistake.
 
 **Never in `argv`.** Colligo has no flag that accepts a credential. `ps` reveals nothing.
 

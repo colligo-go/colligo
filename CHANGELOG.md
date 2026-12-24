@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- `[sources.<id>]` takes `credential_file`, a file that only you can use, or `credential_env`, a variable: where the API key of the source is, never the key. No source takes one yet; NCBI will be the first. Library: an adapter that takes a key is a `source.Keyed`.
+
 ### Changed
 
 - Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`.

@@ -37,10 +37,13 @@ type Study struct {
 	Mode string
 }
 
-// Source is a [sources.<id>] section. A RateLimit of 0 is not set.
+// Source is a [sources.<id>] section. A RateLimit of 0 is not set. The
+// credentials say where the key of the source is, and never hold it.
 type Source struct {
 	Classification string
 	RateLimit      int
+	CredentialFile secret.Name
+	CredentialEnv  string
 }
 
 // Download is the [download] section. Resume false is refused by fetch
@@ -138,9 +141,7 @@ func (e *ClassificationError) Error() string {
 var credentialKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|credential|bearer)`)
 
 var planned = map[string]bool{
-	"sources.credential_env":        true,
 	"sources.credential_command":    true,
-	"sources.credential_file":       true,
 	"sources.credential_in_query":   true,
 	"sources.email":                 true,
 	"upstream.recheck_window":       true,
@@ -232,8 +233,10 @@ var schema = map[string]map[string]field{
 		"mode": {kindString, oneOf("strict", "permissive")},
 	},
 	"sources": {
-		"classification": {kindString, nil},
-		"rate_limit":     {kindInt, positive},
+		"classification":  {kindString, nil},
+		"rate_limit":      {kindInt, positive},
+		"credential_file": {kindString, nonEmpty},
+		"credential_env":  {kindString, environment},
 	},
 	"download": {
 		"workers":     {kindInt, positive},
@@ -316,10 +319,10 @@ func checkKeys(t *table, section string) error {
 		if planned[section+"."+k] {
 			return &KeyError{Line: v.line, Entry: k, Reason: notInUse}
 		}
-		if credentialKey.MatchString(k) {
+		f, ok := schema[section][k]
+		if !ok && credentialKey.MatchString(k) {
 			return &CredentialError{Line: v.line, Entry: k}
 		}
-		f, ok := schema[section][k]
 		if !ok {
 			return &KeyError{Line: v.line, Entry: k, Reason: fmt.Sprintf("unknown key in [%s]", t.header)}
 		}
@@ -365,6 +368,9 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		}
 		s.Classification = c.text
 		num("rate_limit", &s.RateLimit)
+		if err := s.locateKey(k, base); err != nil {
+			return err
+		}
 		cfg.Sources[id] = s
 	case "download":
 		num("workers", &cfg.Download.Workers)
@@ -530,7 +536,7 @@ type canonical struct {
 func (c Config) Hash() (string, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {
-		sources[id] = canonicalSource(s)
+		sources[id] = canonicalSource{Classification: s.Classification, RateLimit: s.RateLimit}
 	}
 	fields := c.Results.Fields
 	if fields == nil {

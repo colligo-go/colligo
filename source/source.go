@@ -15,6 +15,21 @@ type Source interface {
 	Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error)
 }
 
+// Key says where the key of a source goes, in this header to this host and its
+// subdomains, and how many requests a second the source takes with it.
+type Key struct {
+	Host   string
+	Header string
+	Rate   int
+}
+
+// Keyed is a Source that takes an API key. The adapter says where the key
+// goes and never sees it.
+type Keyed interface {
+	Source
+	Key() Key
+}
+
 // Fetched is what the metadata part of an adapter returns. Raw is filled even
 // when Fetch also returns an error, so the response that failed is kept.
 type Fetched struct {
