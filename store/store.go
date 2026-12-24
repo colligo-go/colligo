@@ -115,12 +115,12 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 		return nil, &OpenError{Name: name, Reason: "cannot resolve the path", Err: err}
 	}
 	s := &Store{name: secret.NewName(abs), root: filepath.Dir(abs), now: o.now, fs: o.fs}
-	real, err := fsaccess.RealPath(s.name.Raw)
+	file, err := fsaccess.RealPath(s.name.Raw)
 	if err != nil {
 		return nil, &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
 	}
-	s.file = secret.NewName(real)
-	if err := s.resolveJournalMode(o, filepath.Dir(real)); err != nil {
+	s.file = secret.NewName(file)
+	if err := s.resolveJournalMode(o, filepath.Dir(file)); err != nil {
 		return nil, err
 	}
 	s.db = sql.OpenDB(newConnector(dsnFor(abs, s.mode)))

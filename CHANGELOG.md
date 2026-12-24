@@ -8,6 +8,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - One colligo process at a time in a directory and on a study. `get` and `fetch` lock each directory they download into, and `fetch` and `verify` lock the study, from the start to the end of the run. A second one ends at once with exit 1 and says why. The lock goes away with the process, so a killed run blocks nobody. Where the filesystem has no locks, a warning says to run one colligo at a time.
 - `status` during a `fetch` or a `verify` says it is still running, instead of reporting it as killed; its JSON has `interrupted.running`.
+- The crash harness of TESTING §6.1 for `fetch`: it halts a fetch at the operations on its files and goes on from every commit of the study database made until then, as a killed process and as a power loss, checks the invariants of `spec/resume.tla` for every file, and requires the next `fetch` to complete the study.
 
 ### Fixed
 
