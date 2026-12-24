@@ -773,11 +773,12 @@ func TestNewRejectsInvalidOptions(t *testing.T) {
 		t.Error("nil transport accepted")
 	}
 	for name, opt := range map[string]Option{
-		"fs":       WithFS(nil),
-		"clock":    WithClock(nil),
-		"logger":   WithLogger(nil),
-		"attempts": WithMaxAttempts(-1),
-		"delay":    WithRetryDelay(0, 0),
+		"fs":          WithFS(nil),
+		"clock":       WithClock(nil),
+		"logger":      WithLogger(nil),
+		"attempts":    WithMaxAttempts(-1),
+		"connections": WithConnections(0),
+		"delay":       WithRetryDelay(0, 0),
 	} {
 		if _, err := New(c, opt); err == nil {
 			t.Errorf("%s: invalid option accepted", name)

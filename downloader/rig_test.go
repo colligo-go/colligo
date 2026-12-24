@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +76,7 @@ type origin struct {
 	ifRanges    []string
 	served      int64
 	cutAt       map[int]int64
+	cutFrom     func(start int64) (after int64, cut bool)
 	status      map[int]int
 	retryAfter  string
 	ignoreRange bool
@@ -106,7 +108,7 @@ func (o *origin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	content, etag := o.content, o.etag
 	code := o.status[n]
 	cut, hasCut := o.cutAt[n]
-	ignore, retryAfter, noLength := o.ignoreRange, o.retryAfter, o.noLength
+	ignore, retryAfter, noLength, cutFrom := o.ignoreRange, o.retryAfter, o.noLength, o.cutFrom
 	o.mu.Unlock()
 	if code != 0 {
 		if retryAfter != "" {
@@ -118,16 +120,22 @@ func (o *origin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if etag != "" {
 		w.Header().Set("ETag", etag)
 	}
-	start := int64(0)
+	start, end := int64(0), int64(len(content))
 	if spec, ok := strings.CutPrefix(r.Header.Get("Range"), "bytes="); ok && !ignore {
-		first, _, _ := strings.Cut(spec, "-")
+		first, last, _ := strings.Cut(spec, "-")
 		start, _ = strconv.ParseInt(first, 10, 64)
+		if n, err := strconv.ParseInt(last, 10, 64); err == nil {
+			end = min(end, n+1)
+		}
 	}
 	if ifRange := r.Header.Get("If-Range"); ifRange != "" && ifRange != etag {
-		start = 0
+		start, end = 0, int64(len(content))
 		ignore = true
 	}
-	body := content[start:]
+	if !hasCut && cutFrom != nil {
+		cut, hasCut = cutFrom(start)
+	}
+	body := content[start:end]
 	total := strconv.Itoa(len(content))
 	if noLength {
 		total = "*"
@@ -135,7 +143,7 @@ func (o *origin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	}
 	if len(content) > 0 && (start > 0 || (!ignore && r.Header.Get("Range") != "")) {
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%s", start, len(content)-1, total))
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%s", start, end-1, total))
 		w.WriteHeader(http.StatusPartialContent)
 	}
 	if noLength {
@@ -152,6 +160,19 @@ func (o *origin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}
+}
+
+func cutOnce(from, after int64) func(int64) (int64, bool) {
+	var done atomic.Bool
+	return func(start int64) (int64, bool) {
+		return after, start == from && done.CompareAndSwap(false, true)
+	}
+}
+
+func (o *origin) stopCutting() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.cutFrom = nil
 }
 
 func (o *origin) requestCount() int {

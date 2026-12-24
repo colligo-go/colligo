@@ -45,14 +45,15 @@ Phases == {"down", "start", "reconcile", "transfer", "verify", "validate",
            "rename", "publish"}
 
 VARIABLES source, cached, durable, nameCached, nameDurable, diary,
-          diaryDurable, session, failures, restarts, unseenDamage
+          diaryDurable, session, failures, restarts, unseenDamage, late
 
 content == <<cached, durable>>
 names == <<nameCached, nameDurable>>
 diaries == <<diary, diaryDurable>>
 budget == <<failures, restarts>>
+aside == <<unseenDamage, late>>
 vars == <<source, cached, durable, nameCached, nameDurable, diary,
-          diaryDurable, session, failures, restarts, unseenDamage>>
+          diaryDurable, session, failures, restarts, unseenDamage, late>>
 
 On(defence) == Disabled # defence
 
@@ -105,6 +106,7 @@ TypeOK ==
   /\ failures \in 0..MaxFailures
   /\ restarts \in 0..MaxRestarts
   /\ unseenDamage \subseteq Groups
+  /\ late \subseteq (Versions \X Groups)
 
 Init ==
   /\ source \in [version : {1}, declaresChecksum : BOOLEAN, contentValid : BOOLEAN]
@@ -119,6 +121,7 @@ Init ==
   /\ failures = 0
   /\ restarts = 0
   /\ unseenDamage = {}
+  /\ late = {}
 
 Commit(d) ==
   /\ diary' = d
@@ -147,18 +150,18 @@ AtStart(statuses) ==
 Enqueue ==
   /\ AtStart({"pending"})
   /\ Commit(Transition(diary, "queued"))
-  /\ UNCHANGED <<source, content, names, session, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, session, budget, aside>>
 
 Begin ==
   /\ AtStart({"queued", "retrying"})
   /\ Commit(Transition(diary, "downloading"))
   /\ session' = [session EXCEPT !.phase = "reconcile"]
-  /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, budget, aside>>
 
 ResumeDownload ==
   /\ AtStart({"downloading"})
   /\ session' = [session EXCEPT !.phase = "reconcile"]
-  /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, diaries, budget, aside>>
 
 Retry ==
   /\ AtStart({"failed"})
@@ -169,30 +172,30 @@ Retry ==
                       ELSE [diary EXCEPT !.events[last] =
                                              <<diary.events[last][1], "retrying">>]
      IN  Commit([retried EXCEPT !.attempts = @ + 1])
-  /\ UNCHANGED <<source, content, names, session, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, session, budget, aside>>
 
 GiveUp ==
   /\ AtStart({"failed"})
   /\ diary.attempts = MaxAttempts
   /\ Commit(Transition(diary, "abandoned"))
   /\ session' = Idle
-  /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, budget, aside>>
 
 Revive ==
   /\ AtStart({"abandoned"})
   /\ On("ReviveAbandoned")
   /\ Commit([Transition(diary, "retrying") EXCEPT !.attempts = 0])
-  /\ UNCHANGED <<source, content, names, session, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, session, budget, aside>>
 
 ResumeVerify ==
   /\ AtStart({"verifying"})
   /\ session' = [session EXCEPT !.phase = "verify"]
-  /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, diaries, budget, aside>>
 
 ResumeValidate ==
   /\ AtStart({"validating"})
   /\ session' = [session EXCEPT !.phase = "validate"]
-  /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, diaries, budget, aside>>
 
 Recheck ==
   /\ AtStart({"done"})
@@ -204,13 +207,13 @@ Recheck ==
             /\ durable' = SourceContent(source.version)
             /\ Commit([diary EXCEPT !.groups = SourceContent(source.version),
                                     !.etag = source.version])
-  /\ UNCHANGED <<source, names, session, budget, unseenDamage>>
+  /\ UNCHANGED <<source, names, session, budget, aside>>
 
 Exit ==
   /\ AtStart({"done", "superseded", "invalid"} \cup
               IF On("ReviveAbandoned") THEN {} ELSE {"abandoned"})
   /\ session' = Idle
-  /\ UNCHANGED <<source, content, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, diaries, budget, aside>>
 
 Trusted(g) ==
   IF On("ReconcileAgainstDisk")
@@ -232,14 +235,14 @@ Reconcile ==
          /\ cached' = [g \in Groups |-> IF g <= safe THEN cached[g] ELSE Empty]
   /\ session' = [session EXCEPT !.phase = "transfer"]
   /\ unseenDamage' = {}
-  /\ UNCHANGED <<source, durable, names, budget>>
+  /\ UNCHANGED <<source, durable, names, budget, late>>
 
 CreatePart ==
   /\ session.phase = "transfer"
   /\ nameCached = "none"
   /\ nameCached' = "part"
   /\ session' = [session EXCEPT !.dirSynced = FALSE]
-  /\ UNCHANGED <<source, content, nameDurable, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, nameDurable, diaries, budget, aside>>
 
 FsyncDirectory ==
   /\ session.phase \in {"transfer", "publish"}
@@ -247,7 +250,7 @@ FsyncDirectory ==
   /\ ~session.dirSynced
   /\ nameDurable' = nameCached
   /\ session' = [session EXCEPT !.dirSynced = TRUE]
-  /\ UNCHANGED <<source, content, nameCached, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, nameCached, diaries, budget, aside>>
 
 Requestable(g) ==
   /\ session.phase = "transfer"
@@ -258,6 +261,11 @@ Requestable(g) ==
 ValidatorMatches == session.etag \in {NoValidator, source.version}
 SourceSwapped == ~ValidatorMatches
 
+StopConnections ==
+  late' = IF On("StopEveryConnection")
+            THEN {}
+            ELSE {Content(source.version, g) : g \in {h \in Groups : Requestable(h)}}
+
 Write(g, c) ==
   /\ cached' = [cached EXCEPT ![g] = c]
   /\ session' = [session EXCEPT !.cv[g] = c,
@@ -267,14 +275,14 @@ Receive206(g) ==
   /\ Requestable(g)
   /\ ValidatorMatches
   /\ Write(g, Content(source.version, g))
-  /\ UNCHANGED <<source, durable, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, durable, names, diaries, budget, aside>>
 
 ReceiveStaleValidator(g) ==
   /\ Requestable(g)
   /\ SourceSwapped
   /\ source.declaresChecksum
   /\ Write(g, Content(source.version, g))
-  /\ UNCHANGED <<source, durable, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, durable, names, diaries, budget, aside>>
 
 ReceiveNewValidator(g) ==
   /\ Requestable(g)
@@ -282,9 +290,10 @@ ReceiveNewValidator(g) ==
   /\ IF On("SupersedeOnNewValidator")
        THEN /\ Commit(Transition(SafeOffset(diary), "superseded"))
             /\ session' = AfterFailure
+            /\ StopConnections
             /\ UNCHANGED cached
        ELSE /\ Write(g, Content(source.version, g))
-            /\ UNCHANGED diaries
+            /\ UNCHANGED <<diaries, late>>
   /\ UNCHANGED <<source, durable, names, budget, unseenDamage>>
 
 ReceiveRangeIgnored(g) ==
@@ -293,16 +302,24 @@ ReceiveRangeIgnored(g) ==
   /\ IF On("RejectRangeIgnored")
        THEN /\ Commit([FailAttempt(SafeOffset(diary)) EXCEPT !.attempts = MaxAttempts])
             /\ session' = AfterFailure
+            /\ StopConnections
             /\ UNCHANGED cached
        ELSE /\ Write(g, Content(source.version, 1))
-            /\ UNCHANGED diaries
+            /\ UNCHANGED <<diaries, late>>
   /\ UNCHANGED <<source, durable, names, budget, unseenDamage>>
 
 ReceiveNetworkError(g) ==
   /\ Requestable(g)
   /\ Commit(FailAttempt(SafeOffset(diary)))
   /\ session' = AfterFailure
+  /\ StopConnections
   /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+
+LateWrite ==
+  \E c \in late :
+    /\ cached' = [cached EXCEPT ![c[2]] = IF @ = c THEN @ ELSE Torn]
+    /\ late' = late \ {c}
+    /\ UNCHANGED <<source, durable, names, diaries, session, budget, unseenDamage>>
 
 WriteFailsNoSpace(g) ==
   /\ Requestable(g)
@@ -314,14 +331,14 @@ WriteFailsNoSpace(g) ==
        ELSE UNCHANGED diaries
   /\ session' = Idle
   /\ failures' = failures + 1
-  /\ UNCHANGED <<source, durable, names, restarts, unseenDamage>>
+  /\ UNCHANGED <<source, durable, names, restarts, aside>>
 
 FsyncPart ==
   /\ session.phase = "transfer"
   /\ cached # durable \/ WrittenInSession # session.synced
   /\ durable' = cached
   /\ session' = [session EXCEPT !.synced = WrittenInSession]
-  /\ UNCHANGED <<source, cached, names, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, cached, names, diaries, budget, aside>>
 
 FsyncFails ==
   /\ session.phase = "transfer"
@@ -336,7 +353,7 @@ FsyncFails ==
             /\ session' = Idle
        ELSE UNCHANGED <<diaries, session>>
   /\ failures' = failures + 1
-  /\ UNCHANGED <<source, names, restarts, unseenDamage>>
+  /\ UNCHANGED <<source, names, restarts, aside>>
 
 CommitGroup(g) ==
   /\ session.phase = "transfer"
@@ -345,7 +362,7 @@ CommitGroup(g) ==
   /\ On("FsyncBeforeVerified") => g \in session.synced
   /\ On("DirFsyncAfterCreate") => session.dirSynced
   /\ Commit([diary EXCEPT !.groups[g] = session.cv[g], !.etag = session.etag])
-  /\ UNCHANGED <<source, content, names, session, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, session, budget, aside>>
 
 StartVerifying ==
   /\ session.phase = "transfer"
@@ -357,7 +374,7 @@ StartVerifying ==
             /\ session' = [session EXCEPT !.phase = "verify"]
        ELSE /\ Commit(Transition(diary, "validating"))
             /\ session' = [session EXCEPT !.phase = "validate"]
-  /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, budget, aside>>
 
 RootMatches(c, d) == \A g \in Groups : c[g] = d.groups[g]
 ChecksumMatches(c, g) == source.declaresChecksum => c[g] = Content(DeclaredVersion, g)
@@ -375,7 +392,7 @@ Verify ==
        ELSE /\ CommitWithdrawal([Transition(diary, "failed") EXCEPT !.groups = AllPending])
             /\ session' = AfterFailure
   /\ unseenDamage' = {}
-  /\ UNCHANGED <<source, content, names, budget>>
+  /\ UNCHANGED <<source, content, names, budget, late>>
 
 Validate ==
   /\ session.phase = "validate"
@@ -394,7 +411,7 @@ Validate ==
                                     ELSE Pending]])
             /\ session' = [session EXCEPT !.phase = "start"]
   /\ unseenDamage' = {}
-  /\ UNCHANGED <<source, content, names, budget>>
+  /\ UNCHANGED <<source, content, names, budget, late>>
 
 Rename ==
   /\ session.phase \in IF On("AssertionsBeforeRename")
@@ -403,7 +420,7 @@ Rename ==
   /\ nameCached = "part"
   /\ nameCached' = "final"
   /\ session' = [session EXCEPT !.phase = "publish", !.dirSynced = FALSE]
-  /\ UNCHANGED <<source, content, nameDurable, diaries, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, nameDurable, diaries, budget, aside>>
 
 CommitDone ==
   /\ session.phase = "publish"
@@ -411,12 +428,12 @@ CommitDone ==
   /\ On("DirFsyncBeforeDone") => session.dirSynced
   /\ Commit(Transition(diary, "done"))
   /\ session' = [session EXCEPT !.phase = "start"]
-  /\ UNCHANGED <<source, content, names, budget, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, budget, aside>>
 
 SourceSwaps ==
   /\ source.version = 1
   /\ source' = [source EXCEPT !.version = 2]
-  /\ UNCHANGED <<content, names, diaries, session, budget, unseenDamage>>
+  /\ UNCHANGED <<content, names, diaries, session, budget, aside>>
 
 PowerLoss ==
   /\ failures < MaxFailures
@@ -435,6 +452,7 @@ PowerLoss ==
            /\ diary' = diarySurvivor
            /\ diaryDurable' = diarySurvivor
   /\ session' = Idle
+  /\ late' = {}
   /\ failures' = failures + 1
   /\ UNCHANGED <<source, restarts, unseenDamage>>
 
@@ -442,6 +460,7 @@ ProcessKilled ==
   /\ session.phase # "down"
   /\ failures < MaxFailures
   /\ session' = Idle
+  /\ late' = {}
   /\ failures' = failures + 1
   /\ UNCHANGED <<source, content, names, diaries, restarts, unseenDamage>>
 
@@ -455,14 +474,14 @@ PartDamaged(g) ==
   /\ durable' = [durable EXCEPT ![g] = Torn]
   /\ unseenDamage' = unseenDamage \cup {g}
   /\ failures' = failures + 1
-  /\ UNCHANGED <<source, names, diaries, session, restarts>>
+  /\ UNCHANGED <<source, names, diaries, session, restarts, late>>
 
 Restart ==
   /\ session.phase = "down"
   /\ restarts < MaxRestarts
   /\ session' = [Idle EXCEPT !.phase = "start", !.etag = diary.etag]
   /\ restarts' = restarts + 1
-  /\ UNCHANGED <<source, content, names, diaries, failures, unseenDamage>>
+  /\ UNCHANGED <<source, content, names, diaries, failures, aside>>
 
 Finished == session.phase = "down" /\ restarts = MaxRestarts
 
@@ -496,6 +515,7 @@ Next ==
   \/ Crashes
   \/ \E g \in Groups : PartDamaged(g)
   \/ SourceSwaps
+  \/ LateWrite
   \/ Rest
 
 Spec == Init /\ [][Next]_vars
@@ -517,6 +537,7 @@ BoundedCut ==
        /\ Requestable(g)
        /\ Commit(FailAttempt(SafeOffset(diary)))
   /\ session' = AfterFailure
+  /\ StopConnections
   /\ failures' = failures + 1
   /\ UNCHANGED <<source, content, names, restarts, unseenDamage>>
 

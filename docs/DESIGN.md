@@ -264,6 +264,7 @@ Correct is not enough. A tool that is only more correct than the others is respe
 
 - **Verification overlapped with the download.** The other tools download and then re-read the file to check the MD5. In Colligo the facts are computed while the bytes arrive; when the download ends, the verification has ended. Measurable goal: `get` with full verification costs at most 5% above the plain download.
 - **Adaptive concurrency per server.** A fixed number of connections either underuses the server or gets blocked. Colligo adjusts by itself, like TCP congestion control: additive increase while throughput grows, multiplicative decrease at the first 429, 503, timeout or throughput drop. The limit configured per domain becomes a ceiling, not a value. The user does not need to guess `--workers`.
+- **One connection per file, several when asked.** One connection delivers the facts with the last byte; several need a final read of the file, and a public server counts each of them against everyone behind the same address. `--connections` is for the file that needs it: a large one on a server that is slow per connection, or one whose connections die before an 8 MiB group arrives.
 
 **Demonstrably reliable — proving that the tool itself does not lie.**
 
