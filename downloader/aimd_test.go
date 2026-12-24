@@ -205,25 +205,27 @@ func TestAIMDDoesNotWaitForARetryAfterAboveTheCap(t *testing.T) {
 }
 
 func TestALongRetryAfterEndsEveryFileOfItsDomainWithAMessage(t *testing.T) {
-	r := newRig(t, smallContent())
-	r.origin.status[1] = http.StatusTooManyRequests
-	r.origin.retryAfter = "86400"
-	a := newTestAIMD(t, r.clock)
-	d, err := New(r.client(transport.WithObserver(a.Observe)), WithFS(r.mem), WithClock(r.clock), WithAIMD(a))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"first", "second"} {
-		req := r.req
-		req.Name = secret.NewName("/study/" + name + ".fastq")
-		res, err := d.Get(context.Background(), req, NewStateFile(r.mem, StateFileFor(req.Name)))
-		var later *transport.RetryAfterError
-		if res.Status != model.StatusFailed || !errors.As(err, &later) || !strings.Contains(err.Error(), "/reads.fastq: server asked to wait 24h0m0s") {
-			t.Errorf("%s file: status %s, error %v", name, res.Status, err)
+	for _, connections := range []int{1, several} {
+		r := newRig(t, smallContent())
+		r.origin.status[1] = http.StatusTooManyRequests
+		r.origin.retryAfter = "86400"
+		a := newTestAIMD(t, r.clock)
+		d, err := New(r.client(transport.WithObserver(a.Observe)), WithFS(r.mem), WithClock(r.clock), WithAIMD(a), WithConnections(connections))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if n := r.origin.requestCount(); n != 1 || len(r.clock.sleeps) != 0 {
-		t.Errorf("%d requests and sleeps %v: the server asked for a day without requests", n, r.clock.sleeps)
+		for _, name := range []string{"first", "second"} {
+			req := r.req
+			req.Name = secret.NewName("/study/" + name + ".fastq")
+			res, err := d.Get(context.Background(), req, NewStateFile(r.mem, StateFileFor(req.Name)))
+			var later *transport.RetryAfterError
+			if res.Status != model.StatusFailed || !errors.As(err, &later) || !strings.Contains(err.Error(), "/reads.fastq: server asked to wait 24h0m0s") {
+				t.Errorf("%s file: status %s, error %v", name, res.Status, err)
+			}
+		}
+		if n := r.origin.requestCount(); n != 1 || len(r.clock.sleeps) != 0 {
+			t.Errorf("%d requests and sleeps %v: the server asked for a day without requests", n, r.clock.sleeps)
+		}
 	}
 }
 

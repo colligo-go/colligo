@@ -46,9 +46,10 @@ type Source struct {
 // Download is the [download] section. Resume false is refused by fetch
 // until downloading from byte 0 every time exists.
 type Download struct {
-	Workers  int
-	RetryMax int
-	Resume   bool
+	Workers     int
+	Connections int
+	RetryMax    int
+	Resume      bool
 }
 
 type Verify struct {
@@ -93,7 +94,7 @@ func Default() Config {
 	return Config{
 		Study:       Study{DB: secret.NewName(DefaultDatabase), Mode: "strict"},
 		Sources:     map[string]Source{},
-		Download:    Download{Workers: 8, RetryMax: 5, Resume: true},
+		Download:    Download{Workers: 8, Connections: 1, RetryMax: 5, Resume: true},
 		Verify:      Verify{Workers: 2, ScrubWindow: "90d", ScrubIOCap: "20GB"},
 		Experiments: map[string]Experiment{},
 		LogLevel:    slog.LevelInfo,
@@ -239,9 +240,10 @@ var schema = map[string]map[string]field{
 		"rate_limit":     {kindInt, positive},
 	},
 	"download": {
-		"workers":   {kindInt, positive},
-		"retry_max": {kindInt, nonNegative},
-		"resume":    {kindBool, nil},
+		"workers":     {kindInt, positive},
+		"connections": {kindInt, positive},
+		"retry_max":   {kindInt, nonNegative},
+		"resume":      {kindBool, nil},
 	},
 	"verify": {
 		"workers":      {kindInt, positive},
@@ -370,6 +372,7 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		cfg.Sources[id] = s
 	case "download":
 		num("workers", &cfg.Download.Workers)
+		num("connections", &cfg.Download.Connections)
 		num("retry_max", &cfg.Download.RetryMax)
 		if v, ok := k["resume"]; ok {
 			cfg.Download.Resume = v.flag
@@ -464,6 +467,7 @@ type Flags struct {
 	Mode        string
 	JournalMode string
 	Jobs        int
+	Connections int
 	Quiet       bool
 	Debug       bool
 }
@@ -492,6 +496,12 @@ func (c *Config) ApplyFlags(f Flags) error {
 	}
 	if f.Jobs > 0 {
 		c.Download.Workers = f.Jobs
+	}
+	if f.Connections < 0 {
+		return errors.New("--connections must be at least 1")
+	}
+	if f.Connections > 0 {
+		c.Download.Connections = f.Connections
 	}
 	if f.Quiet {
 		c.LogLevel = slog.LevelError

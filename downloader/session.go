@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/colligo-go/colligo/facts"
@@ -34,6 +36,11 @@ type session struct {
 	cause     error
 	reviving  bool
 	attemptAt int64
+
+	mu       sync.Mutex
+	taken    []bool
+	brings   []bool
+	unsynced error
 }
 
 type reading struct {
@@ -220,6 +227,8 @@ func (s *session) groupBounds(g int) (int64, int64) {
 	return s.state.groupStart(g), min(s.state.groupStart(g+1), s.state.Size)
 }
 
+const toTheEnd = 0
+
 func (s *session) safeOffset() int64 { return s.state.safeOffset() }
 
 func (s *session) reconcile(ctx context.Context, part fsaccess.File) error {
@@ -286,15 +295,27 @@ func (s *session) groupOnDisk(ctx context.Context, part fsaccess.File, g int, si
 	return hex.EncodeToString(cv[:]) == s.state.Groups[g], nil
 }
 
-func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
-	start := s.safeOffset()
+func (s *session) fetch(ctx context.Context, part fsaccess.File) error {
+	if s.d.connections > 1 && s.resumable() {
+		return s.fetchInSlices(ctx, part)
+	}
+	w := s.newPartWriter(part, s.safeOffset(), toTheEnd)
+	return s.request(ctx, func(l *Lease) error { return s.receive(ctx, l, w) })
+}
+
+func (s *session) request(ctx context.Context, transfer func(*Lease) error) (err error) {
 	lease, err := s.d.lease(ctx, s.req.URL)
 	if err != nil {
 		return err
 	}
 	defer func() { lease.Release(congested(ctx, err)) }()
-	s.log("download request", logf.Endpoint("url", s.req.URL), logf.Int("offset", start))
-	resp, err := s.d.transport.Get(ctx, s.req.URL, &transport.ByteRange{Start: start, End: -1, IfRange: s.state.Validator})
+	return transfer(lease)
+}
+
+func (s *session) receive(ctx context.Context, lease *Lease, w *partWriter) error {
+	w.askedFrom = w.off
+	s.log("download request", logf.Endpoint("url", s.req.URL), logf.Int("offset", w.off))
+	resp, err := s.d.transport.Get(ctx, s.req.URL, s.rangeOf(w.off, w.end))
 	if err != nil {
 		return err
 	}
@@ -302,10 +323,11 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	if err := s.adopt(resp); err != nil {
 		return err
 	}
-	w := s.newPartWriter(part, start)
-	body := lease.count(io.LimitReader(resp.Body, s.state.Size-start))
+	w.layOut(resp)
+	whole := w.off == 0 && w.end == w.size
+	body := lease.count(io.LimitReader(resp.Body, w.end-w.off))
 	var res facts.Result
-	if start == 0 {
+	if whole {
 		res, err = facts.Compute(ctx, body, facts.Options{Format: format.Uncompressed(s.req.Format), Hashes: true, Sinks: []io.Writer{w}})
 	} else {
 		_, err = io.CopyBuffer(w, body, make([]byte, copyBufferSize))
@@ -313,10 +335,10 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	if err == nil {
 		err = w.finish()
 	}
-	if err != nil || start > 0 {
+	if err != nil || !whole {
 		return err
 	}
-	stamp, err := part.Stamp()
+	stamp, err := w.file.Stamp()
 	if err != nil {
 		return &DiskError{Name: s.part, Op: "stat", Err: err}
 	}
@@ -324,7 +346,15 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	return nil
 }
 
+func (s *session) rangeOf(start, end int64) *transport.ByteRange {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &transport.ByteRange{Start: start, End: end - 1, IfRange: s.validator}
+}
+
 func (s *session) adopt(resp *transport.Response) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if resp.Total < 0 {
 		return &SizeUnknownError{Endpoint: s.req.URL}
 	}
@@ -344,6 +374,19 @@ func (s *session) adopt(resp *transport.Response) error {
 	return nil
 }
 
+func (s *session) syncGroup(part fsaccess.File, g int, cv [32]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unsynced != nil {
+		return s.unsynced
+	}
+	if err := part.Sync(); err != nil {
+		s.unsynced = &DiskError{Name: s.part, Op: "fsync", Err: err}
+		return s.unsynced
+	}
+	return s.commitGroup(context.Background(), g, cv)
+}
+
 func (s *session) commitGroup(ctx context.Context, g int, cv [32]byte) error {
 	if !s.dirSynced {
 		return &StateError{Name: s.req.Name, Status: model.StatusDownloading, Reason: "would verify a group before the directory of its .part was synced"}
@@ -357,7 +400,6 @@ func (s *session) commitGroup(ctx context.Context, g int, cv [32]byte) error {
 func (s *session) fail(ctx context.Context, err error) error {
 	var journal *JournalError
 	var disk *DiskError
-	var magic *MagicError
 	var unsupported *transport.RangeUnsupportedError
 	switch {
 	case ctx.Err() != nil:
@@ -378,7 +420,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 		s.lastErr = err
 		s.d.logger.Warn("the server does not resume downloads; the file is abandoned and its .part kept", logf.Name("file", s.req.Name), logf.Err(err))
 		return s.moveTo(ctx, model.StatusFailed, Lazy, s.spentBudget(err))
-	case errors.As(err, &magic), permanent(err):
+	case permanent(err):
 		return errors.Join(err, s.moveTo(ctx, model.StatusFailed, Lazy, s.failedWith(err)))
 	default:
 		s.lastErr = err
@@ -405,13 +447,14 @@ func permanent(err error) bool {
 		declared    *DeclaredSizeError
 		insecure    *transport.InsecureRedirectError
 		exhausted   *transport.RetryExhaustedError
+		magic       *MagicError
 	)
 	if errors.As(err, &exhausted) {
 		return false
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
 		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared) ||
-		errors.As(err, &insecure)
+		errors.As(err, &insecure) || errors.As(err, &magic)
 }
 
 var errChanged = errors.New("it changed while it was read")
@@ -564,43 +607,61 @@ func blocking(as []model.Assertion) bool {
 	return false
 }
 
+const headSize = 64 << 10
+
 type partWriter struct {
-	s      *session
-	file   fsaccess.File
-	off    int64
-	group  int
-	hasher *facts.GroupHasher
-	magic  []byte
+	s            *session
+	file         fsaccess.File
+	off          int64
+	end          int64
+	size         int64
+	askedFrom    int64
+	rangeIgnored bool
+	group        int
+	hasher       *facts.GroupHasher
+	magic        []byte
+	head         []byte
 }
 
-func (s *session) newPartWriter(file fsaccess.File, start int64) *partWriter {
-	g := int(start / facts.GroupSize)
-	w := &partWriter{s: s, file: file, off: start, group: g, hasher: facts.NewGroupHasher(g, len(s.state.Groups) == 1)}
+func (s *session) newPartWriter(file fsaccess.File, start, end int64) *partWriter {
+	w := &partWriter{s: s, file: file, off: start, end: end, group: int(start / facts.GroupSize)}
 	if v, ok := format.Lookup(s.req.Format); ok {
 		w.magic = v.MagicPrefix()
 	}
 	return w
 }
 
-func (w *partWriter) checkHead(p []byte) error {
-	head := p[:min(len(p), 64<<10)]
-	if format.DetectContainer(head) == format.ContainerNone && format.DetectContent(head) == format.ContentHTML {
+func (w *partWriter) layOut(resp *transport.Response) {
+	w.size, w.rangeIgnored = resp.Total, resp.Status == http.StatusOK
+	if w.end == toTheEnd || w.rangeIgnored {
+		w.end = w.size
+	}
+	w.end = min(w.end, w.size)
+	if w.hasher == nil {
+		w.hasher = facts.NewGroupHasher(w.group, facts.GroupCount(w.size) == 1)
+	}
+}
+
+func (w *partWriter) checkHead() error {
+	if format.DetectContainer(w.head) == format.ContainerNone && format.DetectContent(w.head) == format.ContentHTML {
 		return &MagicError{Name: w.s.part, Declared: w.s.req.Format, Observed: "an HTML page"}
 	}
-	if len(w.magic) == 0 || bytes.HasPrefix(p, w.magic) || (len(p) < len(w.magic) && bytes.HasPrefix(w.magic, p)) {
+	if len(w.magic) == 0 || bytes.HasPrefix(w.head, w.magic) || (len(w.head) < len(w.magic) && bytes.HasPrefix(w.magic, w.head)) {
 		return nil
 	}
-	return &MagicError{Name: w.s.part, Declared: w.s.req.Format, Observed: hex.EncodeToString(p[:min(len(p), len(w.magic))])}
+	return &MagicError{Name: w.s.part, Declared: w.s.req.Format, Observed: hex.EncodeToString(w.head[:min(len(w.head), len(w.magic))])}
 }
 
 func (w *partWriter) Write(p []byte) (int, error) {
-	head, first := p, w.off == 0 && len(p) > 0
+	if missing := headSize - w.off; missing > 0 {
+		w.head = append(w.head, p[:min(int64(len(p)), missing)]...)
+	}
 	done := 0
 	for len(p) > 0 {
-		_, end := w.s.groupBounds(w.group)
+		end := min(int64(w.group+1)*facts.GroupSize, w.size)
 		take := int(min(int64(len(p)), end-w.off))
 		if take <= 0 {
-			return done, &IncompleteError{Endpoint: w.s.req.URL, Got: w.off + int64(len(p)), Want: w.s.state.Size}
+			return done, &IncompleteError{Endpoint: w.s.req.URL, Got: w.off + int64(len(p)), Want: w.size}
 		}
 		chunk := p[:take]
 		n, err := w.file.WriteAt(chunk, w.off)
@@ -616,11 +677,11 @@ func (w *partWriter) Write(p []byte) (int, error) {
 		if w.s.d.progress != nil {
 			w.s.d.progress(int64(n))
 		}
-		if first {
-			first = false
-			if err := w.checkHead(head); err != nil {
+		if len(w.head) > 0 && int64(len(w.head)) == min(headSize, w.size) {
+			if err := w.checkHead(); err != nil {
 				return done, err
 			}
+			w.head = nil
 		}
 		if _, err := w.hasher.Write(chunk); err != nil {
 			return done, err
@@ -638,24 +699,19 @@ func (w *partWriter) Write(p []byte) (int, error) {
 }
 
 func (w *partWriter) closeGroup() error {
-	if err := w.file.Sync(); err != nil {
-		return &DiskError{Name: w.s.part, Op: "fsync", Err: err}
-	}
-	if err := w.s.commitGroup(context.Background(), w.group, w.hasher.Sum()); err != nil {
+	if err := w.s.syncGroup(w.file, w.group, w.hasher.Sum()); err != nil {
 		return err
 	}
 	w.group++
-	if w.group < len(w.s.state.Groups) {
-		w.hasher = facts.NewGroupHasher(w.group, false)
-	}
+	w.hasher = facts.NewGroupHasher(w.group, false)
 	return nil
 }
 
 func (w *partWriter) finish() error {
-	if w.off != w.s.state.Size {
-		return &IncompleteError{Endpoint: w.s.req.URL, Got: w.off, Want: w.s.state.Size}
+	if w.off != w.end {
+		return &IncompleteError{Endpoint: w.s.req.URL, Got: w.off, Want: w.end}
 	}
-	if w.s.state.Size == 0 && !w.s.state.verified(0) {
+	if w.size == 0 {
 		return w.closeGroup()
 	}
 	return nil

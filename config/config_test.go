@@ -33,8 +33,9 @@ rate_limit     = 3
 classification = "restricted"
 
 [download]
-workers   = 4
-retry_max = 3
+workers     = 4
+connections = 2
+retry_max   = 3
 
 [verify]
 workers      = 1
@@ -69,7 +70,7 @@ func TestTheExampleOfTheSpecIsRead(t *testing.T) {
 	if len(cfg.Sources) != 3 || cfg.Sources["gencode"].RateLimit != 2 || cfg.Sources["dbgap"].Classification != "restricted" {
 		t.Fatalf("sources %+v", cfg.Sources)
 	}
-	if cfg.Download != (Download{Workers: 4, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" {
+	if cfg.Download != (Download{Workers: 4, Connections: 2, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" {
 		t.Fatalf("download %+v verify %+v", cfg.Download, cfg.Verify)
 	}
 	if !reflect.DeepEqual(cfg.Reference.Assets, []string{"gtf"}) {
@@ -142,6 +143,7 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"unknown key":        {"[study]\n\nnmae = \"x\"\n", 3},
 		"wrong type":         {"[download]\nworkers = \"8\"\n", 2},
 		"zero workers":       {"[download]\nworkers = 0\n", 2},
+		"no connection":      {"[download]\nconnections = 0\n", 2},
 		"bad mode":           {"[study]\nmode = \"loose\"\n", 2},
 		"bad duration":       {"[upstream]\nrecheck_window = \"thirty days\"\n", 2},
 		"bad size":           {"[verify]\nscrub_io_cap = \"20 gigs\"\n", 2},
@@ -235,7 +237,7 @@ func TestEverySourceDeclaresItsClassification(t *testing.T) {
 
 func TestPrecedenceIsDefaultsThenTOMLThenEnvironmentThenFlags(t *testing.T) {
 	def := Default()
-	if def.Download.Workers != 8 || def.Study.Mode != "strict" || fsaccess.Reveal(def.Study.DB.Raw) != DefaultDatabase {
+	if def.Download.Workers != 8 || def.Download.Connections != 1 || def.Study.Mode != "strict" || fsaccess.Reveal(def.Study.DB.Raw) != DefaultDatabase {
 		t.Fatalf("defaults %+v", def)
 	}
 	cfg := parse(t, "[study]\ndb = \"from-toml.db\"\n[download]\nworkers = 4\n")
@@ -249,13 +251,13 @@ func TestPrecedenceIsDefaultsThenTOMLThenEnvironmentThenFlags(t *testing.T) {
 	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/env/study.db" || cfg.LogLevel != slog.LevelWarn {
 		t.Fatalf("env over toml %+v", cfg)
 	}
-	if err := cfg.ApplyFlags(Flags{DB: secret.NewName("/flag/study.db"), Mode: "permissive", JournalMode: "delete", Jobs: 2, Debug: true}); err != nil {
+	if err := cfg.ApplyFlags(Flags{DB: secret.NewName("/flag/study.db"), Mode: "permissive", JournalMode: "delete", Jobs: 2, Connections: 3, Debug: true}); err != nil {
 		t.Fatal(err)
 	}
-	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.Study.Mode != "permissive" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
+	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.Study.Mode != "permissive" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.Download.Connections != 3 || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("flags over env %+v", cfg)
 	}
-	if err := cfg.ApplyFlags(Flags{}); err != nil || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
+	if err := cfg.ApplyFlags(Flags{}); err != nil || cfg.Download.Workers != 2 || cfg.Download.Connections != 3 || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("an empty flag set changed the configuration: %v", err)
 	}
 	if err := cfg.ApplyFlags(Flags{Quiet: true}); err != nil || cfg.LogLevel != slog.LevelError {
@@ -274,6 +276,9 @@ func TestPrecedenceIsDefaultsThenTOMLThenEnvironmentThenFlags(t *testing.T) {
 	other := Default()
 	if err := other.ApplyFlags(Flags{JournalMode: "memory"}); err == nil {
 		t.Fatal("--journal-mode memory accepted")
+	}
+	if err := other.ApplyFlags(Flags{Connections: -1}); err == nil {
+		t.Fatal("--connections -1 accepted")
 	}
 	bad := Default()
 	var envErr *EnvError
@@ -319,6 +324,7 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	differ := []func(*Config){
 		func(c *Config) { c.Download.Workers++ },
 		func(c *Config) { c.Download.RetryMax++ },
+		func(c *Config) { c.Download.Connections++ },
 		func(c *Config) { c.JournalMode = "delete" },
 		func(c *Config) { s := c.Sources["gencode"]; s.RateLimit = 9; c.Sources["gencode"] = s },
 		func(c *Config) { c.Study.Mode = "permissive" },

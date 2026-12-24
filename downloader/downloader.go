@@ -62,6 +62,7 @@ type Downloader struct {
 	clock       Clock
 	logger      Logger
 	maxAttempts int
+	connections int
 	retryBase   time.Duration
 	retryCap    time.Duration
 	limiter     *AIMD
@@ -80,6 +81,7 @@ func New(t transport.Transport, opts ...Option) (*Downloader, error) {
 		clock:       systemClock{},
 		logger:      (*logf.Logger)(nil),
 		maxAttempts: defaultMaxAttempts,
+		connections: 1,
 		retryBase:   defaultRetryBase,
 		retryCap:    defaultRetryCap,
 		domainOf:    func(secret.Endpoint) string { return "" },
@@ -146,6 +148,19 @@ func WithMaxAttempts(n int) Option {
 			return fmt.Errorf("downloader: attempts cannot be negative")
 		}
 		d.maxAttempts = n
+		return nil
+	}
+}
+
+// WithConnections lets one file arrive over up to n connections, each taking
+// 8 MiB groups the others have not taken. Above 1, a file of more than one
+// group is read again at the end for its facts.
+func WithConnections(n int) Option {
+	return func(d *Downloader) error {
+		if n < 1 {
+			return fmt.Errorf("downloader: a file needs at least 1 connection")
+		}
+		d.connections = n
 		return nil
 	}
 }

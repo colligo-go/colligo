@@ -2,10 +2,12 @@ package downloader
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"os"
 	"sort"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/colligo-go/colligo/facts"
@@ -75,17 +77,64 @@ func crashPoints(ops []fsaccess.Op, sample, limit int, seed int64) []int {
 	return points
 }
 
-func haltAt(point int) func(fsaccess.Op) error {
-	halted := false
+type crash struct {
+	label string
+	match func(fsaccess.Op) bool
+	nth   int
+	after bool
+}
+
+func (c crash) halt() func(fsaccess.Op) error {
+	var seen atomic.Int32
+	var halted atomic.Bool
 	return func(op fsaccess.Op) error {
-		if op.Seq == point {
-			halted = true
-		}
-		if halted {
+		if halted.Load() {
 			return fsaccess.ErrHalted
+		}
+		if c.match(op) && int(seen.Add(1)) == max(c.nth, 1) {
+			halted.Store(true)
+			if !c.after {
+				return fsaccess.ErrHalted
+			}
 		}
 		return nil
 	}
+}
+
+var steps = []struct {
+	label string
+	match func(fsaccess.Op) bool
+}{
+	{"first write of a group", func(op fsaccess.Op) bool {
+		return op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset > 0 && op.Offset%facts.GroupSize == 0
+	}},
+	{"sync of the part", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && onPart(op) }},
+	{"sync of the journal", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSync && !onPart(op) }},
+	{"commit", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpReplace }},
+	{"sync of a directory", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpSyncDir }},
+	{"rename", func(op fsaccess.Op) bool { return op.Kind == fsaccess.OpRename }},
+}
+
+func crashesAtEachStep(ops []fsaccess.Op, seed int64) []crash {
+	rng := rand.New(rand.NewSource(seed))
+	var out []crash
+	for _, step := range steps {
+		var at []crash
+		for _, op := range ops {
+			if step.match(op) {
+				n := len(at)/2 + 1
+				at = append(at,
+					crash{fmt.Sprintf("at %s %d", step.label, n), step.match, n, false},
+					crash{fmt.Sprintf("after %s %d", step.label, n), step.match, n, true})
+			}
+		}
+		if os.Getenv("COLLIGO_SLOW") == "" {
+			one := rng.Intn(len(at))
+			at = at[one : one+1]
+		}
+		out = append(out, at...)
+	}
+	return out
 }
 
 func checkModelInvariants(t *testing.T, r *rig, label string) {
@@ -110,18 +159,27 @@ func runCrashHarness(t *testing.T, content []byte, prepare func(*rig), sample, l
 	}
 	points := crashPoints(ops, sample, limit, seed)
 	t.Logf("%d operations in the reference run, crashing at %d of them", len(ops), len(points))
+	var crashes []crash
 	for _, point := range points {
+		crashes = append(crashes, crash{label: "at operation " + strconv.Itoa(point), match: func(op fsaccess.Op) bool { return op.Seq == point }})
+	}
+	crashAtEach(t, content, prepare, crashes)
+}
+
+func crashAtEach(t *testing.T, content []byte, prepare func(*rig), crashes []crash) {
+	t.Helper()
+	for _, c := range crashes {
 		for _, mode := range []crashMode{processKilled, powerLost} {
 			r := newRig(t, content)
 			if prepare != nil {
 				prepare(r)
 			}
-			r.rule = haltAt(point)
+			r.rule = c.halt()
 			_, _ = r.get()
 			if mode == powerLost {
 				r.mem.PowerLoss()
 			}
-			label := string(mode) + " at operation " + strconv.Itoa(point)
+			label := string(mode) + " " + c.label
 			checkModelInvariants(t, r, label)
 			r.rule = nil
 			res, err := r.get()
@@ -165,6 +223,21 @@ func TestCrashWithTheJournalInAnotherDirectoryKeepsTheModelInvariants(t *testing
 	runCrashHarness(t, largeContent(), elsewhere, 1, 6, 5)
 }
 
+func TestCrashWithSeveralConnectionsKeepsTheModelInvariantsAndResumesToTheSourceContent(t *testing.T) {
+	t.Parallel()
+	three := func(r *rig) { r.opts = []Option{WithConnections(3)} }
+	crashAtEach(t, fourGroupContent(), three, crashesAtEachStep(referenceOps(t, fourGroupContent(), three), 6))
+}
+
+func TestCrashAfterAConnectionIsCutKeepsTheModelInvariants(t *testing.T) {
+	t.Parallel()
+	cut := func(r *rig) {
+		r.opts = []Option{WithConnections(3)}
+		r.origin.cutFrom = cutOnce(2*facts.GroupSize, facts.GroupSize/2)
+	}
+	crashAtEach(t, fourGroupContent(), cut, crashesAtEachStep(referenceOps(t, fourGroupContent(), cut), 7))
+}
+
 func TestDamageWhileVerifyingWithoutAChecksumIsCaughtByTheRoot(t *testing.T) {
 	r := newRig(t, largeContent())
 	r.req.Expected.MD5 = ""
@@ -187,7 +260,16 @@ func TestDamageWhileVerifyingWithoutAChecksumIsCaughtByTheRoot(t *testing.T) {
 }
 
 func TestResumePropertyKillAtRandomOffsetsAndTheChecksumAlwaysMatches(t *testing.T) {
-	content := largeContent()
+	killAtRandomOffsets(t, largeContent(), 1)
+}
+
+func TestResumePropertyHoldsOverSeveralConnections(t *testing.T) {
+	t.Parallel()
+	killAtRandomOffsets(t, fourGroupContent(), 3)
+}
+
+func killAtRandomOffsets(t *testing.T, content []byte, connections int) {
+	t.Helper()
 	rng := rand.New(rand.NewSource(42))
 	runs := 6
 	if os.Getenv("COLLIGO_SLOW") != "" {
@@ -195,18 +277,10 @@ func TestResumePropertyKillAtRandomOffsetsAndTheChecksumAlwaysMatches(t *testing
 	}
 	for run := 0; run < runs; run++ {
 		r := newRig(t, content)
+		r.opts = []Option{WithConnections(connections)}
 		for kills := 0; kills < 3; kills++ {
 			offset := rng.Int63n(int64(len(content)))
-			halted := false
-			r.rule = func(op fsaccess.Op) error {
-				if op.Kind == fsaccess.OpWrite && onPart(op) && op.Offset >= offset {
-					halted = true
-				}
-				if halted {
-					return fsaccess.ErrHalted
-				}
-				return nil
-			}
+			r.rule = crash{match: writeAt(offset)}.halt()
 			_, _ = r.get()
 			if rng.Intn(2) == 0 {
 				r.mem.PowerLoss()

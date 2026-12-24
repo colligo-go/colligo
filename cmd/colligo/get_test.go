@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,9 +296,37 @@ func TestGetInvalidFileSaysWhyAndThatARunAgainWillNotHelp(t *testing.T) {
 	}
 }
 
+func TestGetTakesALargeFileOverSeveralConnections(t *testing.T) {
+	server, net := enaStudy(t)
+	data := enafake.Large(t, "SRR0000009", 4)
+	server.AddRun("PRJEB0009", "SRR0000009", "SINGLE", enafake.File{Base: "SRR0000009.fastq.gz", Data: data})
+	dir := t.TempDir()
+	if code, out, errs := get(t, net, "--dir", dir, "--connections", "3", "PRJEB0009"); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+	}
+	ends := map[int]int{}
+	for _, r := range server.Ranges() {
+		var start, end int
+		if _, err := fmt.Sscanf(r, "bytes=%d-%d", &start, &end); err != nil || start%facts.GroupSize != 0 {
+			t.Fatalf("range %q is not a slice of whole groups (%v)", r, err)
+		}
+		ends[start] = end + 1
+	}
+	at := 0
+	for range ends {
+		at = ends[at]
+	}
+	if at != len(data) || ends[0] != facts.GroupSize || len(ends) != len(server.Ranges()) {
+		t.Fatalf("ranges %v do not cover the %d bytes of the file once", server.Ranges(), len(data))
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "SRR0000009.fastq.gz")); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("%d bytes on disk, want the %d of the source (%v)", len(got), len(data), err)
+	}
+}
+
 func TestGetRefusesWhatIsNotOneAccession(t *testing.T) {
 	_, net := enaStudy(t)
-	for _, args := range [][]string{{}, {"a", "b"}, {"ena"}, {"geo:GSE1"}, {"--jobs", "0", "PRJEB0001"}} {
+	for _, args := range [][]string{{}, {"a", "b"}, {"ena"}, {"geo:GSE1"}, {"--jobs", "0", "PRJEB0001"}, {"--connections", "0", "PRJEB0001"}} {
 		if code, _, errs := get(t, net, args...); code != verifier.ExitUsage || errs == "" {
 			t.Errorf("%q: exit %d, %q", args, code, errs)
 		}

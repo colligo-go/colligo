@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -18,10 +19,9 @@ func writeAt(from int64) func(fsaccess.Op) bool {
 }
 
 func once(match func(fsaccess.Op) bool, err error) func(fsaccess.Op) error {
-	fired := false
+	var fired atomic.Bool
 	return func(op fsaccess.Op) error {
-		if !fired && match(op) {
-			fired = true
+		if match(op) && fired.CompareAndSwap(false, true) {
 			return err
 		}
 		return nil

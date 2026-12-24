@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -563,21 +564,38 @@ func TestFetchChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	connections, err := strconv.Atoi(os.Getenv("COLLIGO_FETCH_CONNECTIONS"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	net := client(t, &http.Client{Transport: slowRedirect{to: to}})
-	_, err = Fetch(context.Background(), run, net, Request{Source: ena.New(ena.WithTransport(net)), Accession: "SRR0000009", Classification: "public"}, Options{Root: secret.NewName(root), Jobs: 1})
+	_, err = Fetch(context.Background(), run, net, Request{Source: ena.New(ena.WithTransport(net)), Accession: "SRR0000009", Classification: "public"}, Options{Root: secret.NewName(root), Jobs: 1, Downloader: []downloader.Option{downloader.WithConnections(connections)}})
 	t.Fatalf("the child was not killed: %v", err)
 }
 
 func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
+	if asked := killAndResume(t, 3, 1); len(asked) != 1 {
+		t.Fatalf("the resume made %d requests", len(asked))
+	}
+}
+
+func TestAKilledFetchOverSeveralConnectionsResumesWithTheSourceChecksum(t *testing.T) {
+	if asked := killAndResume(t, 7, 3); len(asked) < 2 {
+		t.Fatalf("the resume asked for %v, over one connection", asked)
+	}
+}
+
+func killAndResume(t *testing.T, groups, connections int) (asked []string) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("runs a child process")
 	}
 	s := newStudy(t)
-	data := enafake.Large(t, "SRR0000009", 2)
+	data := enafake.Large(t, "SRR0000009", groups)
 	s.ena.AddRun("PRJEB0009", "SRR0000009", "SINGLE", enafake.File{Base: "SRR0000009.fastq.gz", Data: data})
 
 	child := exec.Command(os.Args[0], "-test.run=^TestFetchChildProcess$", "-test.v")
-	child.Env = append(os.Environ(), "COLLIGO_FETCH_CHILD="+s.ena.Address(), "COLLIGO_FETCH_ROOT="+s.root)
+	child.Env = append(os.Environ(), "COLLIGO_FETCH_CHILD="+s.ena.Address(), "COLLIGO_FETCH_ROOT="+s.root, "COLLIGO_FETCH_CONNECTIONS="+strconv.Itoa(connections))
 	var output bytes.Buffer
 	child.Stdout, child.Stderr = &output, &output
 	if err := child.Start(); err != nil {
@@ -587,7 +605,7 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 	for {
 		var verified int
 		err := s.query(`SELECT count(*) FROM file_groups WHERE state = 'verified'`).Scan(&verified)
-		if err == nil && verified >= 1 {
+		if err == nil && verified >= connections {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -614,18 +632,18 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 		t.Fatalf("the killed fetch was reported as %+v", in)
 	}
 	before := len(s.ena.Requests())
-	res, err := Fetch(context.Background(), run, s.net, s.enaRequest("SRR0000009"), Options{Root: secret.NewName(s.root), Jobs: 1})
+	res, err := Fetch(context.Background(), run, s.net, s.enaRequest("SRR0000009"), Options{Root: secret.NewName(s.root), Jobs: 1, Downloader: []downloader.Option{downloader.WithConnections(connections)}})
 	if err != nil || !res.Complete {
 		t.Fatalf("the resumed fetch: complete %v, %v, files %+v", res.Complete, err, res.Files)
 	}
 	if err := run.End(res.ExitCode(false)); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.ena.Requests()) != before+1 {
-		t.Fatalf("the resume made %d requests", len(s.ena.Requests())-before)
-	}
-	if last := s.ena.Ranges()[before]; !strings.HasPrefix(last, "bytes=") || strings.HasPrefix(last, "bytes=0-") {
-		t.Fatalf("the resume asked for %q: it must start after the groups the killed fetch verified", last)
+	asked = s.ena.Ranges()[before:]
+	for _, r := range asked {
+		if !strings.HasPrefix(r, "bytes=") || strings.HasPrefix(r, "bytes=0-") {
+			t.Fatalf("the resume asked for %q: it must start after the groups the killed fetch verified", r)
+		}
 	}
 	written, err := os.ReadFile(filepath.Join(s.root, "ena", "SRR0000009", "SRR0000009.fastq.gz"))
 	if err != nil || md5.Sum(written) != md5.Sum(data) {
@@ -635,6 +653,7 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 	if err := s.query(`SELECT count(DISTINCT run_id) FROM file_events`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("events from %d runs, want the killed one and the resume (%v)", events, err)
 	}
+	return asked
 }
 
 func (s *study) markStale(rel string) {

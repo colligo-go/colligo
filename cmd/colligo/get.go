@@ -29,10 +29,11 @@ import (
 
 type getSettings struct {
 	presentation
-	jsonOut    bool
-	permissive bool
-	jobs       int
-	dir        string
+	jsonOut     bool
+	permissive  bool
+	jobs        int
+	connections int
+	dir         string
 }
 
 func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) int {
@@ -43,6 +44,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 	fs.Lookup("debug").Usage = "log to standard error each metadata request, each step of each download (state, retry, safe offset) and each decision of the connection limit; never a response body"
 	fs.BoolVar(&s.permissive, "permissive", false, "write samplesheet.csv and colligo.lock with only the runs whose files are all done, and exit 0 on blocking failures; the report still says the study is incomplete")
 	fs.IntVar(&s.jobs, "jobs", 4, "files downloaded at the same time")
+	fs.IntVar(&s.connections, "connections", 1, "connections one file arrives over, within the limit of its server")
 	fs.StringVar(&s.dir, "dir", ".", "directory the files, their progress, samplesheet.csv and colligo.lock go to")
 	rest, code, finished := parseCommand(fs, "get", args, stderr)
 	if finished {
@@ -58,6 +60,10 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 	}
 	if s.jobs < 1 {
 		fmt.Fprintln(stderr, "colligo get: --jobs takes a number of files above 0")
+		return verifier.ExitUsage
+	}
+	if s.connections < 1 {
+		fmt.Fprintln(stderr, "colligo get: --connections takes a number of connections above 0")
 		return verifier.ExitUsage
 	}
 	ref, err := doors.Accession(rest[0])
@@ -91,7 +97,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		return verifier.ExitFatal
 	}
 
-	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
+	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithConnections(s.connections)}}
 	if bar != nil {
 		opts.Progress = bar.Update
 	}
