@@ -40,6 +40,15 @@ func (e Endpoint) String() string {
 func (e Endpoint) GoString() string             { return e.String() }
 func (e Endpoint) MarshalJSON() ([]byte, error) { return json.Marshal(e.String()) }
 
+// Host is the host of the URL, without its port. String shows it in any
+// class.
+func (e Endpoint) Host() string {
+	if e.u == nil {
+		return ""
+	}
+	return e.u.Hostname()
+}
+
 // HasQuery reports whether the URL carries a query, user information or a
 // fragment, which String leaves out.
 func (e Endpoint) HasQuery() bool {

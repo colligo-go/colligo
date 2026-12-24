@@ -24,7 +24,7 @@ func adapterFor(net transport.Transport, log *logf.Logger) (source.Source, error
 		if log != nil {
 			opts = append(opts, transport.WithLogger(log))
 		}
-		client, err := transport.New(opts...)
+		client, err := transport.New(ena.New().Hosts(), opts...)
 		if err != nil {
 			return nil, err
 		}

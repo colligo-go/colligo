@@ -65,6 +65,8 @@ var _ source.Source = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
+func (s *Source) Hosts() []string { return []string{"ebi.ac.uk", s.base.Host()} }
+
 func (s Source) String() string   { return "source " + sourceID }
 func (s Source) GoString() string { return s.String() }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
 	"regexp"
 	"strings"
@@ -76,6 +77,12 @@ func (r *Recorder) Requests() int {
 	return len(r.endpoints)
 }
 
+type noContent struct{}
+
+func (noContent) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+}
+
 func withoutTimes(f source.Fetched) source.Fetched {
 	raw := make([]model.RawResponse, len(f.Raw))
 	for i, r := range f.Raw {
@@ -129,6 +136,38 @@ func Run(t *testing.T, c Case) {
 			t.Fatalf("experiment source %q, adapter id %q", fetched.Experiment.Source, c.New(r).ID())
 		}
 		checkPrinted(t, fetched, err)
+	})
+
+	t.Run("hosts", func(t *testing.T) {
+		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
+		adapter := c.New(r)
+		if len(adapter.Hosts()) == 0 {
+			t.Fatal("the adapter declares no host: Hosts names the domains it answers from")
+		}
+		fetched, err := adapter.Fetch(context.Background(), c.Found)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reached := r.endpoints
+		for _, s := range fetched.Samples {
+			for _, a := range s.Artifacts {
+				reached = append(reached, a.URL)
+			}
+		}
+		opts := []transport.Option{transport.WithHTTPClient(&http.Client{Transport: noContent{}})}
+		for _, host := range adapter.Hosts() {
+			opts = append(opts, transport.WithRate(host, 1e9))
+		}
+		net, err := transport.New(adapter.Hosts(), opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, endpoint := range reached {
+			var foreign *transport.ForeignHostError
+			if _, err := net.Get(context.Background(), endpoint, nil); errors.As(err, &foreign) {
+				t.Errorf("%s is not on a host that the adapter declares", endpoint)
+			}
+		}
 	})
 
 	t.Run("pure", func(t *testing.T) {

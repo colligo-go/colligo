@@ -272,7 +272,7 @@ func (r *rig) client(opts ...transport.Option) *transport.Client {
 		transport.WithMaxAttempts(1),
 		transport.WithAttemptTimeout(10 * time.Second),
 	}
-	c, err := transport.New(append(base, opts...)...)
+	c, err := transport.New([]string{"127.0.0.1"}, append(base, opts...)...)
 	if err != nil {
 		r.t.Fatal(err)
 	}

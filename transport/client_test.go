@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,6 +102,8 @@ func endpointOf(t *testing.T, raw string) secret.Endpoint {
 	return e
 }
 
+var testHosts = []string{"127.0.0.1", "example", "example.org"}
+
 func newClient(t *testing.T, clock *fakeClock, opts ...transport.Option) *transport.Client {
 	t.Helper()
 	base := []transport.Option{
@@ -108,7 +111,7 @@ func newClient(t *testing.T, clock *fakeClock, opts ...transport.Option) *transp
 		transport.WithJitter(noJitter),
 		transport.WithDefaultRate(1000),
 	}
-	c, err := transport.New(append(base, opts...)...)
+	c, err := transport.New(testHosts, append(base, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +271,7 @@ func TestBackoffDoublesUpToTheCap(t *testing.T) {
 func TestJitterIsAddedAndStaysBounded(t *testing.T) {
 	srv, _ := serve(t, status(502), ok("fine"))
 	clock := newFakeClock()
-	c, err := transport.New(
+	c, err := transport.New(testHosts,
 		transport.WithClock(clock),
 		transport.WithDefaultRate(1000),
 		transport.WithJitter(func(d time.Duration) time.Duration { return d / 4 }),
@@ -289,7 +292,7 @@ func TestJitterIsAddedAndStaysBounded(t *testing.T) {
 func TestDefaultJitterNeverExceedsAQuarterOfTheDelay(t *testing.T) {
 	clock := newFakeClock()
 	srv, _ := serve(t, status(500))
-	c, err := transport.New(transport.WithClock(clock), transport.WithDefaultRate(1000), transport.WithMaxAttempts(40))
+	c, err := transport.New(testHosts, transport.WithClock(clock), transport.WithDefaultRate(1000), transport.WithMaxAttempts(40))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +571,7 @@ func TestEveryErrorCarriesASeverity(t *testing.T) {
 		&transport.NotFoundError{}, &transport.AuthError{}, &transport.StatusError{},
 		&transport.ContentTypeError{}, &transport.ResponseTooLargeError{}, &transport.RetryAfterError{},
 		&transport.RetryExhaustedError{}, &transport.RangeUnsupportedError{}, &transport.SupersededError{},
-		&transport.UnsupportedEndpointError{}, &transport.InsecureRedirectError{},
+		&transport.UnsupportedEndpointError{}, &transport.InsecureRedirectError{}, &transport.ForeignHostError{},
 	}
 	for _, e := range errs {
 		if e.Severity() == "" {
@@ -577,10 +580,81 @@ func TestEveryErrorCarriesASeverity(t *testing.T) {
 	}
 }
 
+func TestNoHostIsContactedButTheOnesOfTheSource(t *testing.T) {
+	for name, k := range map[string]struct {
+		url, foreign string
+		asked        []string
+	}{
+		"the domain":                        {"https://example.org/x", "", []string{"example.org"}},
+		"a subdomain, in capitals":          {"https://FTP.sra.Example.org/x", "", []string{"FTP.sra.Example.org"}},
+		"a name that ends the same":         {"https://notexample.org/x?key=SENTINEL-QUERY", "notexample.org", nil},
+		"a name that starts the same":       {"https://example.org.evil.test/x", "example.org.evil.test", nil},
+		"the domain as the user of another": {"https://example.org@evil.test/x", "evil.test", nil},
+		"an address of the local network":   {"http://169.254.169.254/latest", "169.254.169.254", nil},
+		"a redirect inside the source":      {"https://www.example.org/to?https://ftp.example.org/x", "", []string{"www.example.org", "ftp.example.org"}},
+		"a redirect to another host":        {"https://www.example.org/to?https://evil.test/x?key=SENTINEL-QUERY", "evil.test", []string{"www.example.org"}},
+		"a second redirect to another host": {"https://www.example.org/to?https://ftp.example.org/to?https://evil.test/x", "evil.test", []string{"www.example.org", "ftp.example.org"}},
+	} {
+		for _, rng := range []*transport.ByteRange{nil, {Start: 0, End: -1}} {
+			var asked []string
+			clock := newFakeClock()
+			c := newClient(t, clock, transport.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				asked = append(asked, r.URL.Host)
+				resp, err := answerEveryHost(r)
+				if r.URL.Path == "/to" {
+					resp.StatusCode = http.StatusFound
+					resp.Header.Set("Location", r.URL.RawQuery)
+				}
+				return resp, err
+			})}))
+			_, err := c.Get(context.Background(), endpointOf(t, k.url), rng)
+			var foreign *transport.ForeignHostError
+			switch {
+			case k.foreign == "" && err != nil:
+				t.Errorf("%s: %v", name, err)
+			case k.foreign != "" && (!errors.As(err, &foreign) || foreign.Host != k.foreign):
+				t.Errorf("%s: %v, want the refusal of %s", name, err, k.foreign)
+			case err != nil && strings.Contains(err.Error(), "SENTINEL"):
+				t.Errorf("%s: the error carries a query: %v", name, err)
+			}
+			if !slices.Equal(asked, k.asked) || len(clock.recorded()) != 0 {
+				t.Errorf("%s: %q were asked with waits %v, want %q and none", name, asked, clock.recorded(), k.asked)
+			}
+		}
+	}
+}
+
+func TestAClientIsNotMadeWithoutItsHosts(t *testing.T) {
+	for _, hosts := range [][]string{nil, {}, {""}, {"example.org", " "}} {
+		if _, err := transport.New(hosts); err == nil {
+			t.Errorf("a client with the hosts %q", hosts)
+		}
+	}
+}
+
+func TestARedirectDoesNotSayWhereItCameFrom(t *testing.T) {
+	var referers []string
+	c := newClient(t, newFakeClock(), transport.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		referers = append(referers, r.Header.Get("Referer"))
+		resp, err := answerEveryHost(r)
+		if r.URL.Path == "/first" {
+			resp.StatusCode = http.StatusFound
+			resp.Header.Set("Location", "https://ftp.example.org/second")
+		}
+		return resp, err
+	})}))
+	if _, err := c.Get(context.Background(), endpointOf(t, "https://www.example.org/first?key=SENTINEL-QUERY"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(referers, []string{"", ""}) {
+		t.Fatalf("the requests said they came from %q", referers)
+	}
+}
+
 func TestRateLimitDelaysRequestsToTheSameDomain(t *testing.T) {
 	srv, _ := serve(t, ok("x"))
 	clock := newFakeClock()
-	c, err := transport.New(transport.WithClock(clock), transport.WithJitter(noJitter), transport.WithDefaultRate(4))
+	c, err := transport.New(testHosts, transport.WithClock(clock), transport.WithJitter(noJitter), transport.WithDefaultRate(4))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -600,7 +674,7 @@ func TestRateLimitDelaysRequestsToTheSameDomain(t *testing.T) {
 func TestRateFollowsTheLongestMatchingDomain(t *testing.T) {
 	srv, _ := serve(t, ok("x"))
 	clock := newFakeClock()
-	c, err := transport.New(
+	c, err := transport.New(testHosts,
 		transport.WithClock(clock), transport.WithJitter(noJitter),
 		transport.WithDefaultRate(1), transport.WithRate("127.0.0.1", 10),
 	)
@@ -678,7 +752,7 @@ func TestConcurrentCallersStayUnderTheDomainCeiling(t *testing.T) {
 	const callers = 12
 	const each = 5
 	srv, _ := serve(t, ok("x"))
-	c, err := transport.New(transport.WithDefaultRate(perSecond), transport.WithJitter(noJitter))
+	c, err := transport.New(testHosts, transport.WithDefaultRate(perSecond), transport.WithJitter(noJitter))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -727,7 +801,7 @@ func TestNewRejectsInvalidOptions(t *testing.T) {
 		"nil logger": transport.WithLogger(nil),
 	}
 	for name, opt := range bad {
-		if _, err := transport.New(opt); err == nil {
+		if _, err := transport.New(testHosts, opt); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}

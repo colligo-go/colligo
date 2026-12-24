@@ -139,6 +139,15 @@ func TestWithSuffixKeepsTheClassification(t *testing.T) {
 	}
 }
 
+func TestTheHostOfAnEndpointIsItsNameAlone(t *testing.T) {
+	for raw, want := range map[string]string{"https://user:pass@Example.org:8443/x?key=1": "Example.org", "http://[::1]:80/": "::1", "": ""} {
+		e, err := NewEndpoint(raw)
+		if err != nil || e.Host() != want {
+			t.Errorf("the host of %q is %q (%v), want %q", raw, e.Host(), err, want)
+		}
+	}
+}
+
 func TestHasQueryNamesWhatStringLeavesOut(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://ftp.ebi.ac.uk/a.fastq.gz":          false,

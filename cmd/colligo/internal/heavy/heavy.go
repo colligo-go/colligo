@@ -146,7 +146,11 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	ctx, stop := doors.Interruptible()
 	defer stop()
 	log := logf.NewLogger(stderr, cfg.LogLevel)
-	net, limiter, err := doors.Network(net, log, requestRates(cfg)...)
+	sources := make([]source.Source, len(targets))
+	for i, t := range targets {
+		sources[i] = adapter(t.source, nil, cfg)
+	}
+	net, limiter, err := doors.Network(net, sources, log, requestRates(cfg)...)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal

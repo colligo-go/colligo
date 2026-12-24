@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -546,8 +547,12 @@ func TestBaseURLOption(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := respond(200, "text/plain", fixture(t, "DRR021374.tsv"))
-	if _, err := newSource(f, ena.WithBaseURL(base)).Fetch(context.Background(), "DRR021374"); err != nil {
+	mirror := newSource(f, ena.WithBaseURL(base))
+	if _, err := mirror.Fetch(context.Background(), "DRR021374"); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(mirror.Hosts(), "mirror.example") {
+		t.Errorf("the hosts %q leave out the one of the base address", mirror.Hosts())
 	}
 	if got := f.requests[0].String(); got != "https://mirror.example/api/filereport" {
 		t.Errorf("endpoint = %s", got)

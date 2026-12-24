@@ -242,6 +242,8 @@ Colligo has no telemetry, crash reporting, version check or analytics. This is a
 
 The HTTP client's `DialContext` is instrumented in test to record every host contacted. The suite fails if the set of hosts is not a subset of the configured sources. No additional host, ever.
 
+Every request, a redirect included, leaves through one point of `transport`, which refuses a host that no source of the command declares (`Source.Hosts`), before anything is asked of it. So a changed answer of a source cannot send Colligo to the network of whoever runs it.
+
 ### 5.12 Bug report
 
 `colligo redact-report` produces output that is safe to paste in public:
@@ -265,7 +267,7 @@ Every line of this table is a test. If any fails, the build fails.
 | Restricted body does not reach the database      | inspection of `raw_responses` after a restricted fetch |
 | `%v` of every domain type is safe                | reflection over the exported types; format and grep    |
 | `Raw()` unreachable outside the filesystem       | analyzer §3.1 and a negative compile test              |
-| No host other than the configured ones           | instrumented dialer                                    |
+| No host other than the configured ones           | the transport refuses it; instrumented dialer          |
 | Restricted database permission is `0600`         | stat after opening, including WAL and SHM              |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `debug` in a restricted study fails              | expected-error test                                    |

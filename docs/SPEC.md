@@ -599,6 +599,7 @@ Every external extractor goes through the differential test against the Go extra
 ```go
 type Source interface {
     ID() string
+    Hosts() []string
     Fetch(ctx context.Context, accession string) (Fetched, error)
     Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error)
 }
@@ -731,7 +732,7 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 
 | Package | Errors |
 | --- | --- |
-| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `UnsupportedEndpointError` |
+| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `ForeignHostError`, `UnsupportedEndpointError` |
 | `model` | `SourceError` (a source response that cannot be trusted), `NotFoundError` (an accession with no run) |
 | `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
 | `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
@@ -759,11 +760,12 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 | 404                        | Permanent                               |
 | 401 / 403                  | Permanent, warns the user               |
 | https redirected to http   | `InsecureRedirectError`, not followed   |
+| A host not declared        | `ForeignHostError`, not contacted       |
 | ENOSPC                     | `fatal`, after writing the safe offset  |
 
 Backoff: `min(2^N, 300s) + jitter`. Rate limiter shared per API key.
 
-The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. A redirect is followed, up to 10 in a row, but never from https to plain http, where the answer could be changed on the way: that is an `InsecureRedirectError`, not retried either. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
+The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. A redirect is followed, up to 10 in a row, but never from https to plain http, where the answer could be changed on the way: that is an `InsecureRedirectError`, not retried either. A client is made with the hosts its sources declare (`Source.Hosts`), which stand for their subdomains too, and asks nothing of any other: neither an address that the metadata lists nor a redirect leads out of them. That is a `ForeignHostError`, not retried. No request carries a `Referer`. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
 
 ---
 
