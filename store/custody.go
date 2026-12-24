@@ -29,8 +29,8 @@ const (
 )
 
 // FileRecord is a file of the study as the store holds it: Name is absolute and
-// Path relative to the study root. One that no read has verified has no Baseline
-// and no LastVerifiedAt.
+// Path relative to the study root. An adopted file has no URL, and one that no
+// read has verified no Baseline and no LastVerifiedAt.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -41,6 +41,7 @@ type FileRecord struct {
 	Format         string
 	Name           secret.Name
 	Path           secret.Name
+	URL            secret.Endpoint
 	Status         model.Status
 	Expected       Declared
 	Root           string
@@ -51,7 +52,7 @@ type FileRecord struct {
 
 // Files returns every file of the study, by experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), f.path, f.status,
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
 		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes
 		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
@@ -67,11 +68,14 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			path, md5, sha256, root, at, mt  sql.NullString
 			supersedes                       sql.NullString
 			size, reads, bases, vsize, inode sql.NullInt64
-			status                           string
+			status, url                      string
 		)
-		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &path, &status, &size, &md5, &sha256, &reads, &bases,
+		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
 			&root, &at, &vsize, &mt, &inode, &supersedes); err != nil {
 			return nil, err
+		}
+		if f.URL, err = secret.NewEndpoint(url); err != nil {
+			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)
 		}
 		f.Status = model.Status(status)
 		f.Path = secret.NewName(path.String)

@@ -48,6 +48,7 @@ commands:
              was verified; a stat is never taken for a read
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
+  manifest   export what a study holds, for who receives a copy of its files
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.

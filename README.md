@@ -44,6 +44,8 @@ colligo status --config colligo.toml                   # declared, downloaded an
 ```
 colligo lock data/*.fastq.gz refs/*.gtf.gz             # or --config colligo.toml, for the files of a study
 colligo check --lock colligo.lock
+colligo manifest export --config colligo.toml --out study.json
+colligo attest --manifest study.json --root copy/
 ```
 
 Colligo helps to read what you type, and says so: an accession taken from a link or deduced from the file names is shown in the report (`Input: accession DRR021374, deduced from the file names`), two runs in one folder are a usage error that lists both instead of a guess, and `colligo check` with no path suggests `colligo check .` instead of checking another folder in silence. A file that is a common mistake (an SRA archive, a BAM, a ZIP, a spreadsheet given as a samplesheet) is named, with what to do. An unknown flag gets "did you mean", and `-h` of each command shows examples and the exit codes.

@@ -35,7 +35,7 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "status", "lock"}
+var Commands = []string{"fetch", "adopt", "verify", "status", "lock", "manifest"}
 
 func Run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
@@ -47,6 +47,8 @@ func Run(command string, args []string, stdout, stderr io.Writer) int {
 		return Status(args, stdout, stderr)
 	case "lock":
 		return Lock(args, stdout, stderr)
+	case "manifest":
+		return Manifest(args, stdout, stderr)
 	}
 	return Fetch(args, stdout, stderr, nil)
 }

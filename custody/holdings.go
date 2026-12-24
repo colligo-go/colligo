@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/lockfile"
+	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
@@ -123,4 +125,61 @@ func (p Pinned) ExitCode(permissive bool) int {
 		return verifier.ExitIncomplete
 	}
 	return verifier.ExitOK
+}
+
+// Export writes the manifest of the files held at out, with their names
+// relative to root, and the outboards beside it. A file that is no longer
+// trusted keeps the content its last read found, and its custody says so.
+func Export(ctx context.Context, st *store.Store, held []Holding, study string, out, root secret.Name) (manifest.Manifest, error) {
+	if err := manifest.Replaceable(out); err != nil {
+		return manifest.Manifest{}, err
+	}
+	m := manifest.New(study, time.Now())
+	files := make([]secret.Name, len(held))
+	for i, h := range held {
+		files[i] = h.Name
+	}
+	names, err := lockfile.Names(root, files)
+	if err != nil {
+		return m, err
+	}
+	for i, h := range held {
+		file, err := h.manifestFile(ctx, st, names[i], out)
+		if err != nil {
+			return m, fmt.Errorf("%s: %w", h.Path, err)
+		}
+		m.Files = append(m.Files, file)
+		if h.Asset != nil {
+			m.References = append(m.References, manifest.Reference{ID: file.ID, Kind: h.Asset.Kind, Assembly: h.Asset.Assembly, Release: h.Asset.Release, ReleaseConfidence: h.Asset.Confidence})
+		}
+	}
+	return m, m.Write(out)
+}
+
+func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out secret.Name) (manifest.File, error) {
+	file := manifest.File{ID: string(h.ID), Name: name, Source: h.Source, Experiment: h.Experiment, Sample: h.Sample, URL: h.URL, Format: h.Format, GroupSize: facts.GroupSize, CustodyState: string(h.Custody), LastVerifiedAt: h.LastVerifiedAt}
+	if h.Root == "" {
+		return file, nil
+	}
+	line := h.LockEntry(name)
+	if line.Format != "" {
+		file.Format = line.Format
+	}
+	file.Size, file.Reads, file.Bases = &line.Size, line.Reads, line.Bases
+	file.BLAKE3Root, file.MD5, file.SHA256 = line.BLAKE3, h.Content.MD5Hex(), h.Content.SHA256Hex()
+	kept, _, err := st.Groups(ctx, h.ID)
+	if err != nil {
+		return file, err
+	}
+	groups := make([][32]byte, len(kept))
+	for i, cv := range kept {
+		if groups[i], err = facts.Digest(cv); err != nil {
+			return file, fmt.Errorf("the study kept no chaining value for group %d: %w", i, err)
+		}
+	}
+	if len(groups) != facts.GroupCount(line.Size) || facts.RootFromGroups(groups) != h.Content.Root {
+		return file, fmt.Errorf("the %d groups the study kept do not lead to its root", len(groups))
+	}
+	file.Outboard, err = manifest.SaveOutboard(out, h.Content.Root, line.Size, groups)
+	return file, err
 }
