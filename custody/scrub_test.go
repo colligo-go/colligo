@@ -107,6 +107,41 @@ func TestAFileThatIsGoneTakesNoRoomOfAScrub(t *testing.T) {
 	}
 }
 
+func TestADamagedFileTakesNoRoomOfAScrub(t *testing.T) {
+	s := fetched(t)
+	s.flipKeepingStat(mateOne, 30)
+	s.touch(mateOne)
+	s.verify(Options{})
+	s.readOn(map[string]string{mateOne: "2026-01-01", big: "2026-03-01", mateTwo: "2026-02-01"})
+	res := s.verify(Options{Mode: Scrub, Ceiling: 1})
+	if got := read(res); len(got) != 1 || got[0] != mateTwo || byPath(res)[mateOne].Outcome != Stale {
+		t.Fatalf("read %q, %+v", got, byPath(res)[mateOne])
+	}
+}
+
+func TestAScrubReadsAFileKnownToFailAfterTheOthers(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE files SET md5_expected = ? WHERE path = ?`, strings.Repeat("0", 32), mateOne)
+	s.readOn(map[string]string{mateOne: "2026-01-01", big: "2026-02-01", mateTwo: "2026-03-01"})
+	for i, want := range []struct{ file, oldest string }{
+		{mateOne, "2026-02-01T00:00:00.000Z"},
+		{big, "2026-03-01T00:00:00.000Z"},
+		{mateTwo, ""},
+	} {
+		res := s.verify(Options{Mode: Scrub, Ceiling: 1})
+		files := byPath(res)
+		if files[want.file].Read == 0 || files[mateOne].Outcome != Invalid || res.ExitCode(false) != verifier.ExitFatal {
+			t.Fatalf("scrub %d did not read %s, or forgot the file that fails: %+v", i, want.file, files)
+		}
+		if want.oldest == "" {
+			want.oldest = s.lastVerified()[big]
+		}
+		if res.Oldest != want.oldest {
+			t.Fatalf("scrub %d: the oldest read left is %s, want %s", i, res.Oldest, want.oldest)
+		}
+	}
+}
+
 func TestAReadDatedAfterNowIsNotTrustedAndIsTheFirstOfAScrub(t *testing.T) {
 	s := fetched(t)
 	s.readOn(map[string]string{mateOne: "2026-01-01", big: "2126-01-01", mateTwo: "2026-02-01"})

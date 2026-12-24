@@ -178,15 +178,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	if err != nil {
 		return report, err
 	}
-	findings := map[store.FileID]store.OpenDiscrepancy{}
-	for _, d := range report.Open {
-		if (d.Step != "verify" && d.Step != "adopt") || d.File == "" || d.Severity == model.Advisory {
-			continue
-		}
-		if _, ok := findings[d.File]; !ok {
-			findings[d.File] = d
-		}
-	}
+	found := findings(report.Open)
 	by := map[store.FileID]secret.Name{}
 	holding := map[string]bool{}
 	for _, f := range files {
@@ -204,8 +196,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			continue
 		}
 		c := FileCustody{FileRecord: f}
-		finding, found := findings[f.ID]
-		c.Custody, c.Reason, c.Gone = notCurrent(f, finding, found)
+		c.Custody, c.Reason, c.Gone = notCurrent(f, found[f.ID])
 		if c.Custody == "" {
 			c.Current = true
 			c.Custody, c.Reason = byAge(f, report.At, opts.Window)
@@ -240,19 +231,36 @@ func Duplicates(files []store.FileRecord) []Duplicate {
 	})
 }
 
-func notCurrent(f store.FileRecord, finding store.OpenDiscrepancy, found bool) (Custody, string, bool) {
+func findings(open []store.OpenDiscrepancy) map[store.FileID][]store.OpenDiscrepancy {
+	out := map[store.FileID][]store.OpenDiscrepancy{}
+	for _, d := range open {
+		if (d.Step == "verify" || d.Step == "adopt") && d.File != "" && d.Severity != model.Advisory {
+			out[d.File] = append(out[d.File], d)
+		}
+	}
+	return out
+}
+
+func repair(f store.FileRecord) string {
+	if f.Origin == store.OriginAdopted {
+		return "colligo adopt takes it again once the content it had is back at its path"
+	}
+	return "removing it lets fetch download it again"
+}
+
+func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, string, bool) {
 	adopted := f.Origin == store.OriginAdopted
-	verified, back := "downloaded", "removing it lets fetch download it again"
+	verified := "downloaded"
 	if adopted {
-		verified, back = "adopted", "colligo adopt takes it again once the content it had is back at its path"
+		verified = "adopted"
 	}
 	switch {
 	case f.Status == model.StatusStale:
-		return CustodyInvalid, "verify found it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + back, false
+		return CustodyInvalid, "verify found it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + repair(f), false
 	case f.Status == model.StatusInvalid && !adopted:
 		return CustodyInvalid, "its download failed a check; fetch names it", false
-	case found:
-		return CustodyInvalid, fmt.Sprintf("the last %s found %s (%s)", finding.Step, finding.Field, finding.Severity), false
+	case len(found) > 0:
+		return CustodyInvalid, fmt.Sprintf("the last %s found %s (%s)", found[0].Step, found[0].Field, found[0].Severity), false
 	case adopted && f.Status == model.StatusPending:
 		return CustodyUnverified, "colligo adopt did not read it yet; run the same colligo adopt again", false
 	case f.Status != model.StatusDone && f.Status != model.StatusAdopted:

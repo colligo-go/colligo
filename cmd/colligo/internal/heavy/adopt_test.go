@@ -130,6 +130,17 @@ func TestAdoptTakesAListAndEveryCommandAgreesOnIt(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	contains(t, stdout, "2 unchanged, 1 stale", "✗ raw/x.sra  stale: ", "✗ FAILED  a file above is not the one it was said to be, or was not read  exit 2")
+	if code, stdout, _ = c.verify("--config", c.conf); code != verifier.ExitFatal {
+		t.Fatalf("verify exit %d with the damage still there\n%s", code, stdout)
+	}
+	contains(t, stdout, "✗ raw/x.sra  stale: found by an earlier run and not read again: group 0 of 1 no longer matches", "; colligo adopt takes it again once the content it had is back at its path\n")
+	c.flipKeepingStat("raw/x.sra", 15)
+	if code, stdout, _ = c.adopt(args...); code != verifier.ExitOK {
+		t.Fatalf("exit %d with the content back\n%s", code, stdout)
+	}
+	if code, stdout, _ = c.verify("--config", c.conf); code != verifier.ExitOK {
+		t.Fatalf("verify exit %d with the content back\n%s", code, stdout)
+	}
 
 	var step, shape, kind string
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db")+"?mode=ro")

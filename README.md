@@ -28,7 +28,7 @@ find . -name '*.fastq.gz' | colligo check --files-from -
 colligo identify genome.fa.gz
 ```
 
-To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify` and `status` record every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are:
+To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify` and `status` record every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
 
 ```
 colligo get --dir reads PRJEB12345
