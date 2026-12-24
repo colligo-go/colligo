@@ -96,12 +96,9 @@ func parseDocument(src []byte) (*document, error) {
 		if err != nil {
 			return nil, err
 		}
-		if current == nil {
-			return nil, p.fail("key %s is outside a section", key)
-		}
 		p.skipSpaces()
 		if !p.consume('=') {
-			return nil, p.fail("expected = after key %s", key)
+			return nil, p.fail("expected key = value")
 		}
 		p.skipSpaces()
 		v, err := p.value()
@@ -111,6 +108,9 @@ func parseDocument(src []byte) (*document, error) {
 		v.line = line
 		if err := p.endOfLine(); err != nil {
 			return nil, err
+		}
+		if current == nil {
+			return nil, &SyntaxError{Line: line, Reason: fmt.Sprintf("key %s is outside a section", key)}
 		}
 		if earlier, ok := current.keys[key]; ok {
 			return nil, &SyntaxError{Line: line, Reason: fmt.Sprintf("key %s already set on line %d", key, earlier.line)}
@@ -186,15 +186,7 @@ func (p *parser) endOfLine() error {
 	if p.pos >= len(p.src) || p.newline() {
 		return nil
 	}
-	return p.fail("unexpected %q after the value", p.rest())
-}
-
-func (p *parser) rest() string {
-	end := strings.IndexAny(p.src[p.pos:], "\r\n")
-	if end < 0 {
-		end = len(p.src) - p.pos
-	}
-	return p.src[p.pos : p.pos+min(end, 20)]
+	return p.fail("unexpected text at the end of the line")
 }
 
 func bareKeyByte(c byte) bool {
@@ -207,20 +199,12 @@ func (p *parser) bareKey() (string, error) {
 		p.pos++
 	}
 	if p.pos == start {
-		return "", p.fail("expected a key, found %q", p.rest())
+		return "", p.fail("expected key = value, with no quotes around the key")
 	}
 	if p.pos < len(p.src) && p.src[p.pos] == '.' {
-		return "", p.fail("dotted key %s.%s is not supported: write a section", p.src[start:p.pos], p.restKey())
+		return "", p.fail("dotted keys are not supported: write a section")
 	}
 	return p.src[start:p.pos], nil
-}
-
-func (p *parser) restKey() string {
-	end := p.pos + 1
-	for end < len(p.src) && bareKeyByte(p.src[end]) {
-		end++
-	}
-	return p.src[p.pos+1 : end]
 }
 
 func (p *parser) header() (*table, error) {
@@ -261,7 +245,7 @@ func (p *parser) bareKeyPart() (string, error) {
 		p.pos++
 	}
 	if p.pos == start {
-		return "", p.fail("expected a bare name in a section header, found %q", p.rest())
+		return "", p.fail("expected a bare name in a section header")
 	}
 	return p.src[start:p.pos], nil
 }
@@ -290,12 +274,16 @@ func (p *parser) value() (value, error) {
 		n, err := p.integer()
 		return value{kind: kindInt, num: n}, err
 	}
-	return value{}, p.fail("unsupported value %q: only strings, integers, booleans and arrays of strings", p.rest())
+	return value{}, p.unsupported()
+}
+
+func (p *parser) unsupported() error {
+	return p.fail("unsupported value: only strings in quotes, decimal integers, true, false and arrays of strings")
 }
 
 func (p *parser) wordEnd() error {
 	if p.pos < len(p.src) && bareKeyByte(p.src[p.pos]) {
-		return p.fail("unsupported value %q", p.rest())
+		return p.unsupported()
 	}
 	return nil
 }
@@ -312,15 +300,15 @@ func (p *parser) integer() (int64, error) {
 	text := p.src[start:p.pos]
 	switch {
 	case p.pos == digits:
-		return 0, p.fail("unsupported value %q", p.src[start:start+1]+p.rest())
+		return 0, p.unsupported()
 	case p.pos-digits > 1 && p.src[digits] == '0':
-		return 0, p.fail("integer %s has a leading zero", text)
+		return 0, p.fail("the integer has a leading zero")
 	case p.pos < len(p.src) && (bareKeyByte(p.src[p.pos]) || p.src[p.pos] == '.'):
-		return 0, p.fail("unsupported value %q: only decimal integers", text+p.rest())
+		return 0, p.unsupported()
 	}
 	n, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		return 0, p.fail("integer %s is out of range", text)
+		return 0, p.fail("the integer is out of range")
 	}
 	return n, nil
 }
@@ -383,12 +371,12 @@ func (p *parser) escape(b *strings.Builder) error {
 		}
 		n, err := strconv.ParseUint(p.src[p.pos:p.pos+size], 16, 32)
 		if err != nil || !utf8.ValidRune(rune(n)) {
-			return p.fail("invalid \\%c escape %q", c, p.src[p.pos:p.pos+size])
+			return p.fail("invalid \\%c escape", c)
 		}
 		b.WriteRune(rune(n))
 		p.pos += size
 	default:
-		return p.fail("unknown escape \\%c", c)
+		return p.fail("unknown escape: write a backslash twice")
 	}
 	return nil
 }
@@ -435,7 +423,7 @@ func (p *parser) array() ([]string, error) {
 		case '\'':
 			s, err = p.literalString()
 		default:
-			return nil, p.fail("unsupported array element %q: only strings", p.rest())
+			return nil, p.fail("unsupported array element: only strings in quotes")
 		}
 		if err != nil {
 			return nil, err
