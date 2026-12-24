@@ -154,6 +154,7 @@ func TestOnlyACheckAFetchFailedMakesTheFileInvalid(t *testing.T) {
 		{"pair_count", "blocking", CustodyInvalid},
 		{"count_mismatch", "blocking", CustodyInvalid},
 		{"read_count_unexplained", "advisory", CustodyVerified},
+		{"groups_diverged", "fatal", CustodyInvalid},
 		{"release_unconfirmed", "blocking", CustodyVerified},
 		{"swapped_md5", "blocking", CustodyVerified},
 	} {

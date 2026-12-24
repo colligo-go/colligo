@@ -242,25 +242,27 @@ func (e *StateError) Error() string {
 
 func (*StateError) Severity() model.Severity { return model.Fatal }
 
-// StaleError is a file verify found changed and that is still under its final
-// name. Nothing is written or deleted: removing it lets the next fetch
+// StaleError is a file that a read found changed and that is still under its
+// final name. Nothing is written or deleted: removing it lets the next fetch
 // download it again.
 type StaleError struct {
 	Name secret.Name
 }
 
 func (e *StaleError) Error() string {
-	return fmt.Sprintf("%s: stale: verify found it no longer matches what was verified when it was downloaded; the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch", e.Name)
+	return fmt.Sprintf("%s: stale: an earlier read found that it no longer matches what was verified when it was downloaded; the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch", e.Name)
 }
 
 func (*StaleError) Severity() model.Severity { return model.Fatal }
 
 // RecheckError is a file whose journal says done but whose bytes, read again,
-// are not the ones verified. The journal stays as it is, so a file put back in
-// place passes the next run.
+// are not the ones verified or fail a check. Change says how they differ, and
+// Diverging in which groups; both are empty when only a check fails.
 type RecheckError struct {
-	Name    secret.Name
-	Reasons []string
+	Name      secret.Name
+	Reasons   []string
+	Change    string
+	Diverging []int
 }
 
 func (e *RecheckError) Error() string {

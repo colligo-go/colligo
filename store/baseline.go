@@ -33,8 +33,8 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 }
 
 // MarkVerified records a read of a done or adopted file that passed every
-// check, and closes what an earlier verify found in it and what is open on the
-// file it replaced. A file in another state is refused.
+// check, and closes the change it answers, what an earlier verify found in it
+// and what is open on the file it replaced. Another state is refused.
 func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseline) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()
@@ -46,7 +46,7 @@ func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseli
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return fmt.Errorf("file %s is neither done nor adopted, so no read can mark it verified (%d rows, %v)", id, n, err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND run_id IN (SELECT id FROM tool_runs WHERE step = 'verify')`, string(id)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND (field = 'groups_diverged' OR run_id IN (SELECT id FROM tool_runs WHERE step = 'verify'))`, string(id)); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND file_id = (SELECT supersedes FROM files WHERE id = ?)`, string(id))
