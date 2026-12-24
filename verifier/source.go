@@ -20,6 +20,7 @@ const (
 	NoReadOrder   = "no_read_order"
 	MateRepeated  = "mate_repeated"
 	NoPair        = "no_pair"
+	NoExtractor   = "no_extractor"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"
