@@ -93,7 +93,15 @@ Leaks through code, even without a fixture:
 - A project or controlled-study identifier
 - A forgotten credential
 
-A leaked credential cannot be un-leaked: Git history is forever. CI runs `gitleaks` over the whole history of every pull request, but by then the commit is public. Run `gitleaks git --redact .` before you push. A pre-commit hook that does it for you enters in Slice 5.
+A leaked credential cannot be un-leaked: Git history is forever. CI runs `gitleaks` over the whole history of every pull request, but by then the commit is public. Install the hook that searches each commit before it exists:
+
+```
+cp -i .github/pre-commit "$(git rev-parse --git-path hooks)"
+```
+
+It refuses the commit when `gitleaks` finds a key or is not installed, and then says how to install it. It is a copy, and not `core.hooksPath`, because that setting runs the hooks of whatever branch you check out. `gitleaks` knows a key by its prefix, by the name next to it, or by the address it is in (`.gitleaks.toml`). A key alone in a file has none of the three and goes through: keep that file outside the repository.
+
+What to do when a key leaks is in `SECURITY.md`.
 
 ### Where the private adapter lives
 
