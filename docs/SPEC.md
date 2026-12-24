@@ -58,9 +58,9 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, and the test helpers enafake, journaltest and crashtest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify` and `colligo status`, §16), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify` and `colligo status`, §16), `adopt` (`colligo adopt`, §6), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
-**Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
+**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
 **Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
 
@@ -463,19 +463,30 @@ Registers a file that arrived from outside — `prefetch`, Globus, a physical di
 
 Input: path on disk, source, experiment, sample, declared format, expected checksum (optional).
 
-1. Check that the path is under the study root. Outside → error.
-2. `stat`: size and mtime.
-3. A single streaming read producing the group CVs, root, outboard, MD5, SHA-256 and format facts.
-4. If the root already has facts in `facts` with the current version of the extractors, the format extraction is skipped.
-5. Structure assertions and, if there is a declaration, count assertions.
-6. Register `origin='adopted'`, `url = NULL`, `path` relative to the root, verification baseline.
-7. Final state: `done` if there was an expected checksum and it matched; `adopted` if there was no expected one; `invalid` if it matched and failed.
+1. Check every file of the request before the study is opened, and refuse the whole request when one has a problem, naming all of them: a path outside the study root, missing, a folder, a pipe or a device, empty, a `.part`, a file Colligo itself writes, or given twice; a sample that is not a name without spaces; an MD5 that is not 32 hex digits; a content that nothing names. A path is judged as it is written: a symbolic link inside the root is allowed.
+2. Check the request against the study: a path that `fetch` downloaded or that another sample holds, an experiment recorded under another source, or an MD5 other than the one a `done` file was verified against refuses it in the same way.
+3. Record the experiment, the samples and the files, `pending`, in one Durable transaction, with `origin='adopted'`, `url = NULL` and the `path` relative to the root. A run killed from here on leaves files that the same command takes up again.
+4. Read each file once, on one descriptor whose `stat` is the same before and after: the group CVs, the root, MD5, SHA-256 and the facts of the format. The root is only known at the end of the read, so the extractors of a new file always run.
+5. Judge the read against the declaration, with the assertions of the download: MD5, structure, format.
+6. Record in one transaction the events, `file_groups`, the root, the format, the baseline of the read when it passed, and a row of `discrepancies` for each check that failed in place of the ones of the read before.
+7. Compare the mates of each sample touched, those of an earlier adoption and the ones `fetch` downloaded included. A pair that fails is a row of `discrepancies` for both files, whose status stays what their own read gave them.
+
+| Ends in   | When                                                          |
+| --------- | ------------------------------------------------------------- |
+| `done`    | it has the MD5 it was given with, and every check passed      |
+| `adopted` | no MD5 was given, and every check passed                      |
+| `invalid` | a check other than its MD5 failed                             |
+| `failed`  | its MD5 is another: neither its root nor its groups are kept  |
 
 The file is **neither copied nor moved**. Adoption is registration, not transfer.
 
 Without `url`, there is no resume — there is nowhere to resume from. Reverification and scrub work identically to downloaded files, which is the entire purpose.
 
-`colligo adopt --manifest list.csv` adopts in batch from a CSV with columns `path,sample,format,md5`.
+**Adopting again** reads only what needs it. A file under custody whose `stat` equals its baseline, with facts of the current extractors and nothing new declared, is `unchanged`; an MD5 or a format that is not given again means "not said", never "taken back" (a format that nothing else tells has to be given each time). A file read again whose content is not the one the study took goes to `stale` and stays so: a new content is never accepted in the place of the one that was judged, since results may stand on it. It is adopted under another name, or the old content is put back and adopted again.
+
+**The format.** `--format` or the column `format`, else the name, else what the content shows. One that no extractor reads (`sra`, `bam`, `vcf`, any label) keeps the hashes and the groups, and every output says that the content was not checked: `format_unknown` is skipped by `no_extractor`. A label Colligo recognises by its magic (`sra`, `bam`, `cram`, `sam`, `zip`) on another content is `format_declared`, `blocking`. `files.format_confidence` is `declared` for a format that was given and `inferred` otherwise.
+
+`colligo adopt --manifest list.csv` adopts in batch from a CSV with the columns `path` and `sample`, and optionally `format` and `md5`; another column is refused, and a relative path is relative to the folder of the list. The library is the `adopt` package (`Check`, `Adopt`, `ReadList`); the command is in §16. The outboard file of each one waits for `manifest export`.
 
 ---
 
