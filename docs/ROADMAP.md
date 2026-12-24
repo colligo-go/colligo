@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 4 — `adopt`, scrub, manifest and attestation.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`. Nothing outside Slice 4 should be built yet.
+> **Current slice: 5 — Watching the source, GEO, two-phase validation.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Nothing outside Slice 5 should be built yet.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -134,7 +134,7 @@ Definition of done:
 
 ---
 
-## Slice 4 — `adopt`, scrub, manifest and attestation (current)
+## Slice 4 — `adopt`, scrub, manifest and attestation (closed, `v0.4.0`)
 
 What unlocks the terabytes that arrive from outside.
 
@@ -144,10 +144,11 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation
+## Slice 5 — Watching the source, GEO, two-phase validation (current)
 
 Scope:
 
+- First, before any feature: only the packages that an adapter needs stay public (`model`, `secret`, `logf`, `transport`, `source/*` and `sourcetest`), and the others move to `internal/`. A public package is an interface to keep, and version 0 is the time to take one back.
 - `colligo recheck --upstream`: re-runs the metadata part of the adapters and compares with what was stored. M16 of `RELIABILITY.md`.
 - Credentials, before the first source that takes an API key (`CONFIDENTIALITY.md` §5.4, brought forward from Slice 6): the TOML says where the key is and never holds it; only `transport` opens it, for the hosts its source declares and over https; an end-to-end test looks for a canary key in every output; `gitleaks` in pre-commit; what to do when a key leaks, in `SECURITY.md`.
 - `source/geo/` via E-utilities; small-file path; profiles `rnaseq`, `tabular` and `singlecell`.
@@ -200,7 +201,7 @@ v1.0.0 — public interface frozen, strict semver
 
 It stays at v0 until the interface is stable and tested in real use. The light door can get its own v0 releases from Slice 1.
 
-**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
+**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`, Slice 4 → `v0.4.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
 
 Tag only from `main` with green CI, annotated, with the release notes taken from `CHANGELOG.md`.
 
