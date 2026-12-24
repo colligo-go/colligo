@@ -320,6 +320,44 @@ func TestAManifestThatCannotBeUsedSaysWhy(t *testing.T) {
 	}
 }
 
+func TestAManifestLargerThanTheLimitIsNotReadToItsEnd(t *testing.T) {
+	text := `{"schema_version":1,"study_id":"demo","files":[]}`
+	size := int64(len(text))
+	if _, err := read(strings.NewReader(text), size); err != nil {
+		t.Errorf("a manifest of the largest size: %v", err)
+	}
+	for name, k := range map[string]struct {
+		text  string
+		limit int64
+	}{
+		"inside the document": {strings.Replace(text, "demo", "demonstration", 1), size},
+		"right after its end": {text, size},
+		"far after its end":   {text, 8 << 10},
+	} {
+		rest := strings.NewReader(k.text + strings.Repeat(" ", 64<<10))
+		_, err := read(rest, k.limit)
+		var malformed *FormatError
+		if !errors.As(err, &malformed) || !strings.Contains(err.Error(), "it is larger than") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if took := int64(len(k.text)+64<<10) - int64(rest.Len()); took > k.limit+1 {
+			t.Errorf("%s: %d bytes were read, and the limit is %d", name, took, k.limit)
+		}
+	}
+}
+
+func TestAManifestThatNobodyCouldReadIsNotWritten(t *testing.T) {
+	m := New("demo", time.Now())
+	whole, err := m.encode(MaxBytes)
+	must(t, err)
+	if _, err := m.encode(len(whole)); err != nil {
+		t.Errorf("a manifest of the largest size: %v", err)
+	}
+	if _, err := m.encode(len(whole) - 1); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("a manifest one byte larger than any reader takes: %v", err)
+	}
+}
+
 func TestADataFileGivenAsTheManifestIsNotReadToItsEnd(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.fastq")
 	must(t, os.WriteFile(path, []byte("@r1\n"), 0o644))

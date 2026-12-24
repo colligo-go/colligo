@@ -860,7 +860,7 @@ It never contains: salt, credential, URL of a restricted study, real name of a r
 
 Whoever attests needs to trust nothing of the manifest but the roots. The nodes of an outboard are checked against the root before they are used, so a damaged or a forged outboard never points at the wrong group: the file is `diverging`, without its groups, and the reason says why. Exit code 0 if every file conforms, 3 if one does not or if the manifest lists none. Files of the folder that the manifest does not list are not looked for, and the report says so.
 
-A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, or when a root, a size or a group size is not one it can use (`manifest.FormatError`, exit 1).
+A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, when a root, a size or a group size is not one it can use, or when the document is larger than 256 MiB, about 300 thousand files (`manifest.FormatError`, exit 1). `manifest export` does not write one larger than that.
 
 A redacted manifest comes with the restricted mode (Slice 6). Hashes are not sensitive, so it will be attested in the same way, once there is a list of which file each opaque name stands for; until then `attest` refuses one.
 
