@@ -107,6 +107,23 @@ func TestAMissingPathIsAnErrorThatNamesIt(t *testing.T) {
 	}
 }
 
+func TestAMissingPathDoesNotStopTheOthers(t *testing.T) {
+	dir := t.TempDir()
+	alone := put(t, dir, "alone.fastq", fastqRead)
+	missing := filepath.Join(dir, "nowhere.fastq")
+	req, err := request.Resolve(context.Background(), request.Inputs{Paths: names(missing, alone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(bases(req.Files), ","); got != "nowhere.fastq,alone.fastq" {
+		t.Fatalf("files %s: both stay in the request, and the report says one cannot be read", got)
+	}
+	other := filepath.Join(dir, "neither.fastq")
+	if _, err := request.Resolve(context.Background(), request.Inputs{Paths: names(missing, other)}); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), other) {
+		t.Fatalf("with nothing to check, the error names every path: %v", err)
+	}
+}
+
 func TestNoPathIsAUsageErrorThatSuggestsTheCurrentFolder(t *testing.T) {
 	_, err := request.Resolve(context.Background(), request.Inputs{})
 	if msg := usageMessage(t, err); !strings.Contains(msg, "colligo check .") {
