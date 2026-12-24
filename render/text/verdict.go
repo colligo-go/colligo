@@ -32,6 +32,9 @@ func (v *view) exitNote() string {
 	if v.opts.Permissive && v.worst().Rank() >= model.Blocking.Rank() && v.opts.ExitCode == verifier.ExitOK {
 		return "exit 0 (--permissive)"
 	}
+	if v.opts.ExitCode != verifier.ExitOK && v.report.ExitCode(v.opts.Permissive) == verifier.ExitOK {
+		return fmt.Sprintf("exit %d (for what is marked %s above)", v.opts.ExitCode, v.theme.Failed)
+	}
 	return fmt.Sprintf("exit %d", v.opts.ExitCode)
 }
 

@@ -401,3 +401,19 @@ func TestFaultyFailsEachDirectoryOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOpenWriteNeverFollowsALink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "precious.txt")
+	if err := os.WriteFile(target, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "reads.fastq.gz.part")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if f, err := (OS{}).OpenWrite(at(link)); err == nil {
+		f.Close()
+		t.Fatal("a .part that is a link was opened through it")
+	}
+}

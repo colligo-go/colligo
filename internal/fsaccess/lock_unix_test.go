@@ -1,3 +1,5 @@
+//go:build darwin || dragonfly || freebsd || linux || netbsd || openbsd
+
 package fsaccess
 
 import (
@@ -96,21 +98,5 @@ func TestALockOverARemovedFileIsNotALock(t *testing.T) {
 	defer second.Close()
 	if stillAt(first, path) || !stillAt(second, path) {
 		t.Fatal("the lock of the file that is there now is the one that counts")
-	}
-}
-
-func TestOpenWriteNeverFollowsALink(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "precious.txt")
-	if err := os.WriteFile(target, []byte("mine"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(dir, "reads.fastq.gz.part")
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("no symbolic links here: %v", err)
-	}
-	if f, err := (OS{}).OpenWrite(at(link)); err == nil {
-		f.Close()
-		t.Fatal("a .part that is a link was opened through it")
 	}
 }

@@ -127,7 +127,7 @@ func TestGetNeverTouchesASamplesheetItDidNotWrite(t *testing.T) {
 	dir := t.TempDir()
 	sheet := put(t, dir, "samplesheet.csv", []byte(mine))
 	code, out, _ := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
-	if code != verifier.ExitIncomplete || read(sheet) != mine || !strings.Contains(out, sheet+" was not written: the file there now is not one colligo wrote") {
+	if code != verifier.ExitIncomplete || read(sheet) != mine || !strings.Contains(out, sheet+" was not written: the file there now is not one colligo wrote") || !strings.Contains(out, "exit 3 (for what is marked ✗ above)") {
 		t.Errorf("a complete study over a samplesheet of the user: exit %d, kept %v\n%s", code, read(sheet) == mine, out)
 	}
 	if code, _, _ := get(t, net, "--dir", dir, "--permissive", "PRJEB0001"); code != verifier.ExitOK || read(sheet) != mine {

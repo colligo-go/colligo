@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
@@ -24,6 +25,12 @@ func (s *study) interruptAfterAGroup(t *testing.T, data []byte) {
 	st, run := s.open()
 	first := s.start(ctx, run, "PRJEB0001")
 	<-reached
+	deadline := time.Now().Add(60 * time.Second)
+	for verified := 0; verified == 0; time.Sleep(5 * time.Millisecond) {
+		if err := s.query(`SELECT count(*) FROM file_groups WHERE state = 'verified'`).Scan(&verified); err != nil || time.Now().After(deadline) {
+			t.Fatalf("no group was verified in time (%v)", err)
+		}
+	}
 	cancel()
 	if got := <-first; !errors.Is(got.err, context.Canceled) {
 		t.Fatalf("the interrupted fetch: %v", got.err)
