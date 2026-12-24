@@ -45,7 +45,7 @@ The table is the whole contract; the rows the paragraph above does not name arri
 | Declared counts coherent       | `ReadCount`, `BaseCount` ≥ 0; `BaseCount` ≥ `ReadCount` when both present |
 | Metadata without download      | `Fetch` and `Resolve` never request the body of a data file               |
 
-`storetest` and `profiletest` follow the same pattern. `storetest` is a prerequisite for any alternative implementation of `Store`.
+`storetest` and `profiletest` will follow the same pattern; neither exists yet. `storetest` comes with the second implementation of `Store`, which has to pass it.
 
 **`sourcetest` is public API.** Adding an assertion breaks existing adapters, therefore it is a semver event, decided consciously.
 
@@ -413,23 +413,23 @@ Long reads (session 3.7) are the first data of their kind. The FASTQ extractor k
 
 ## 8. Mechanical rules
 
-None of them depends on someone remembering.
+A rule that a tool checks does not depend on someone remembering. The last column says what runs today.
 
-| Rule                               | Tool                                              |
-| ---------------------------------- | ------------------------------------------------- |
-| Core does not import `source/*`    | test with `x/tools/go/packages`, or `depguard`    |
-| Light door does not import `store` | same import-graph test                            |
-| Raw `string` where `secret.*` fits | own `go/analysis` analyzer                        |
-| No `init()` with side effects      | test in `internal/archtest`                       |
-| Comments are short GoDoc           | test in `internal/archtest`                       |
-| No `go run` in a workflow          | test in `internal/archtest`                       |
-| Stable public surface              | `apidiff` against the last tag                    |
-| Race                               | `go test -race -count=2 ./...`                    |
-| Goroutine leak                     | `goleak` in every concurrency test                |
-| Secret in the diff                 | `gitleaks` in pre-commit and in CI                |
-| Tracked real fixture               | `git ls-files` matched against forbidden patterns |
-| Real assertion coverage            | `gremlins` (mutation), quarterly, core only       |
-| No non-configured host             | instrumented dialer, across the whole suite       |
+| Rule                               | Tool                                               | Today                        |
+| ---------------------------------- | -------------------------------------------------- | ---------------------------- |
+| Core does not import `source/*`    | test in `internal/archtest`, over the import graph | runs                         |
+| Light door does not import `store` | same test                                          | runs                         |
+| Raw `string` where `secret.*` fits | own `go/analysis` analyzer (`noleak`)              | runs                         |
+| No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
+| Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
+| No `go run` in a workflow          | test in `internal/archtest`                        | runs                         |
+| Race                               | `go test -race -count=2 ./...`                     | runs                         |
+| Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
+| Secret in the history              | `gitleaks` in CI and in pre-commit                 | in CI; pre-commit is Slice 5 |
+| Goroutine leak                     | `goleak` in every concurrency test                 | in `facts` only              |
+| Stable public surface              | `apidiff` against the last tag                     | planned (§9)                 |
+| No non-configured host             | instrumented dialer, across the whole suite        | planned, Slice 6             |
+| Real assertion coverage            | `gremlins` (mutation), quarterly, core only        | planned (§9)                 |
 
 `-count=2` catches state leaking between runs. Mutation score is the only metric that answers "would my suite catch a hidden bug?" — coverage only says how much code ran.
 
@@ -490,7 +490,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
-| `apidiff` against the last tag                                                                                                                | PR            | planned, after the first tag |
+| `apidiff` against the last tag                                                                                                                | PR            | planned, once only the packages an adapter needs are public |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
 | fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |

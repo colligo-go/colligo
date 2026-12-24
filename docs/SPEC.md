@@ -61,7 +61,7 @@ colligo/
 
 The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `lockfile` and `manifest` (§13), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, over one connection or several, its progress journal and state file, the free-space guard, and AIMD per domain), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify`, `colligo status`, and what `colligo lock` and `colligo manifest export` take from a study, §16), `adopt` (`colligo adopt`, §6), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
-**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet`, `lockfile`, `manifest` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
+**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet`, `lockfile`, `manifest` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. An adapter is built where it is used, never registered by an `init()` with side effects.
 
 **Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get`, `lock` of loose files, `attest` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `lockfile`, `manifest`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
 
@@ -716,18 +716,9 @@ A `Sample` is one run. `Declared` holds the totals the source publishes for the 
 
 The sketch above is the shape, not the code: the writes of a run are methods of `store.Run` (`MarkVerified`, `MarkStale`, `SaveFinding`, written by the store's single writer at the urgency of §3), and the reads, `Files` and `Facts`, are methods of `store.Store`. `Files` returns every file with its declaration, root, the chaining values of its groups, its baseline and `last_verified_at`, which is what `verify` and `status` read (session 3.6b).
 
-Construction via functional options:
+**Wiring.** No package opens a study with its sources in one call. Each command builds the adapter that the accession names (`adapterFor` in `cmd/colligo/source.go`, `adapter` in `cmd/colligo/internal/heavy/heavy.go`) and passes it on as a `source.Source`. An adapter from another module can be compiled and run through `sourcetest`, and no command takes it yet: that option enters with the first restricted source (Slice 6).
 
-```go
-store, err := colligo.Open("study.db",
-    colligo.WithLogger(logger),
-    colligo.WithSources(gencode.New(), geo.New(geo.WithAPIKeyEnv("COLLIGO_NCBI_API_KEY"))),
-)
-```
-
-Iteration over large studies via `iter.Seq2`.
-
-`sourcetest` and `storetest` are public API. Adding an assertion is a semver event.
+`sourcetest` is public API: adding an assertion is a semver event. `storetest` will be, once a second `Store` exists.
 
 ---
 

@@ -140,7 +140,7 @@ What unlocks the terabytes that arrive from outside.
 
 Scope: several connections per file (SPEC §12 "Multi-connection download", done in 4.3), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `adopt/` individual and in batch by CSV (done in 4.1); `stat` gate that decides what to read, without declaring anything verified (done in 3.6b); amortised scrub by `last_verified_at` (done in 4.1: `verify --scrub`, up to `[verify] scrub_io_cap`); `manifest/` with root and outboard, `attest`, `colligo lock` and `check --lock` (done in 4.2); duplicate across accessions by root (M19, done in 4.1); the clock check of M13 (done in 4.1: a current time earlier than the last recorded event is `blocking`, with the difference), since the amortised scrub orders files by `last_verified_at`.
 
-Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice (done in 4.1, on an SRA archive made for the test, `TestAnAdoptedFileThatIsDamagedLaterIsNamedByItsGroup`); export a manifest, corrupt one byte, and the attestation points at the exact index (done in 4.2, `TestAStudyAttestsAgainstItsOwnManifestAndACorruptedGroupIsNamed`); change the release of a reference and the diff of `colligo.lock` shows only that line (done in 4.2, `TestTradingOneReleaseForAnotherChangesOneLineOfTheLock`); a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1 (done: 0.5 s against 5 s, `TestPerformanceSecondRunOfTenThousandFiles`).
+Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice (done in 4.1, on an SRA archive made for the test, `TestAnAdoptedFileThatIsDamagedLaterIsNamedByItsGroup`); export a manifest, corrupt one byte, and the attestation points at the exact index (done in 4.2, `TestAStudyAttestsAgainstItsOwnManifestAndACorruptedGroupIsNamed`); change the release of a reference and the diff of `colligo.lock` shows only that line (done in 4.2, `TestTradingOneReleaseForAnotherChangesOneLineOfTheLock`); a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1 (done: 0.5 s against 5 s, `TestPerformanceSecondRunOfTenThousandFiles`). Before the release the first three were run on real files and the fourth was measured again (`VALIDATION.md` "`colligo adopt`, the scrub and the attestation").
 
 ---
 
@@ -149,6 +149,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 Scope:
 
 - `colligo recheck --upstream`: re-runs the metadata part of the adapters and compares with what was stored. M16 of `RELIABILITY.md`.
+- Credentials, before the first source that takes an API key (`CONFIDENTIALITY.md` §5.4, brought forward from Slice 6): the TOML says where the key is and never holds it; only `transport` opens it, for the hosts its source declares and over https; an end-to-end test looks for a canary key in every output; `gitleaks` in pre-commit; what to do when a key leaks, in `SECURITY.md`.
 - `source/geo/` via E-utilities; small-file path; profiles `rnaseq`, `tabular` and `singlecell`.
 - `source/encode/`: the ENCODE portal publishes an MD5 per file and marks files `revoked` or `archived`, the condemnation that `recheck --upstream` (M16) exists for.
 - Integration with Scribo (SPEC §14.1): `input_signals` signals in custody, completeness funnel with `[results]`, scrub prioritised by dependents.
@@ -165,6 +166,7 @@ Scope:
 
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest.
 - `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED.
+- The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
 - First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: permissions, sync folder, global sentinel, instrumented dialer, canary.
 - The changed keys of M8: `tool_runs.config_hash` exists since Slice 3, but listing which keys changed needs the effective configuration stored, not only its hash; a changed key that affects integrity is `blocking`. It comes with the reference, whose release declared in the TOML is the first such key.
 

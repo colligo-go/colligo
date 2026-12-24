@@ -89,13 +89,15 @@ Leaks through code, even without a fixture:
 - A project or controlled-study identifier
 - A forgotten credential
 
-A leaked credential cannot be un-leaked: Git history is forever. That is why `gitleaks` runs in pre-commit.
+A leaked credential cannot be un-leaked: Git history is forever. CI runs `gitleaks` over the whole history of every pull request, but by then the commit is public. Run `gitleaks git --redact .` before you push. A pre-commit hook that does it for you enters in Slice 5.
 
 ### Where the private adapter lives
 
 It does not need to be inside the Colligo repository. It is a separate module that imports Colligo — it can live in an internal repository or just in a folder on your machine.
 
-This works because sources are registered explicitly in `colligo.WithSources(...)`, not by automatic discovery. The core does not need to know that your adapter exists.
+This works because an adapter is a value handed to the code that uses it, not something discovered automatically. The core does not need to know that your adapter exists.
+
+Today your module can compile it and run it through `sourcetest`, and no more: the commands build only the adapters of this repository (`SPEC.md` §9). The option that takes one from outside enters with the first restricted source (Slice 6).
 
 ### Testing a private adapter
 
@@ -134,6 +136,8 @@ Every validator needs a test with: a valid file, a file truncated at 10 random o
 
 ## Reporting a bug
 
-Use `colligo redact-report` and paste the output. It is made to be public: it contains versions, config hash, counts of states and error types, and no identifier.
+Say what `colligo version` prints, the system, the command with every path and accession taken out, the exit code and the names of the diagnoses in the report (`count_mismatch`, for example). Say the format and the size of the file, not its name.
 
-Do not paste a raw log, do not paste a stack trace, do not paste a file path. If the redacted report is not enough to diagnose, that is a bug in the report and we want to know.
+Do not paste a raw log, do not paste a stack trace, do not paste a file path. `colligo redact-report`, which will write a report that is safe to publish, enters in Slice 7.
+
+A vulnerability is reported in private: `SECURITY.md`.
