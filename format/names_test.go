@@ -97,3 +97,16 @@ func TestAFileWithoutItsLastLineBreakSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestALastLineCutInTheMiddleIsCalledIncomplete(t *testing.T) {
+	for _, tc := range []struct {
+		v    FormatValidator
+		data string
+	}{
+		{fastqValidator{}, "@r\nACGT\n+\nIII"}, {fastqValidator{}, "@r\nACGT\n+\nIIII\n@abc"}, {gtfValidator{}, gtfLine(9, 0) + "\nchr1\tHAVANA"},
+	} {
+		if s := structureOf(t, extract(t, tc.v, tc.data, 3)); s.Valid || s.Reason != "last line is incomplete" {
+			t.Errorf("%q: %+v", tc.data, s)
+		}
+	}
+}

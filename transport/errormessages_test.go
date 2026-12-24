@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/colligo-go/colligo/transport"
 )
@@ -89,5 +90,16 @@ func TestAbsentContentTypeIsNamedInTheMessage(t *testing.T) {
 	_, err := c.Get(context.Background(), endpointOf(t, srv.URL+"/a?key="+queryCanary), nil)
 	if err == nil || !strings.Contains(err.Error(), "unexpected content type none") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+func TestWhatAServerSendsIsQuotedInTheMessage(t *testing.T) {
+	sent := "v2\u009b31m\x1b[2J"
+	for _, err := range []error{
+		&transport.StatusError{ContentType: sent}, &transport.ContentTypeError{Got: sent}, &transport.SupersededError{Got: sent, Sent: sent},
+	} {
+		if strings.ContainsFunc(err.Error(), unicode.IsControl) {
+			t.Errorf("%T prints it as it came: %q", err, err)
+		}
 	}
 }

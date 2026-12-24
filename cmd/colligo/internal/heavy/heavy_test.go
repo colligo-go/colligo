@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/store"
@@ -426,7 +427,7 @@ func TestTheRateLimitOfTheENASpacesItsMetadataRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net, err := transport.New(append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
+	net, _, err := doors.Network(nil, nil, append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
 	if err != nil {
 		t.Fatal(err)
 	}

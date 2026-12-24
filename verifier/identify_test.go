@@ -50,6 +50,17 @@ func TestCompressedFastaHasTheSameIdentityAsPlain(t *testing.T) {
 	}
 }
 
+func TestAFastaWithoutItsLastLineBreakIsIdentifiedWhenItsGzipIsWhole(t *testing.T) {
+	text := strings.TrimSuffix(identifyText, "\n")
+	dir := t.TempDir()
+	if got := identify(t, write(t, dir, "whole.fa.gz", gzipped(t, []byte(text)))); got.Status != IdentityIdentified || got.Seqcol.Digest != identifyDigest {
+		t.Errorf("in a whole gzip: %+v", got)
+	}
+	if got := identify(t, write(t, dir, "plain.fa", []byte(text))); got.Status != StatusInvalid {
+		t.Errorf("with nothing that shows it is whole: %+v", got)
+	}
+}
+
 func TestIdentifyNeverFailsOnWhatItCannotName(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string][]byte{

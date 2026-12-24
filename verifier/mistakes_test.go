@@ -42,6 +42,7 @@ func TestACommonMistakeIsNamedAndStaysBlocking(t *testing.T) {
 	}{
 		{"reads.sra", append([]byte("NCBI.sra"), make([]byte, 64)...), diagnoses.InputSRA, "SRA"},
 		{"aligned.bam", bamBytes(t), diagnoses.InputAlignment, "BAM"},
+		{"aligned.sam", []byte("@SQ\tSN:chr1\tLN:10\n"), diagnoses.InputAlignment, "SAM"},
 		{"aligned.cram", append([]byte("CRAM\x03\x00"), make([]byte, 64)...), diagnoses.InputAlignment, "CRAM"},
 		{"bundle.zip", append([]byte("PK\x03\x04"), make([]byte, 64)...), diagnoses.InputArchive, "ZIP"},
 		{"empty.zip", []byte("PK\x05\x06" + string(make([]byte, 18))), diagnoses.InputArchive, "ZIP"},

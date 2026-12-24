@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
@@ -110,5 +111,18 @@ func TestADatabaseThatCannotBeOpenedStopsEveryHeavyCommandBeforeItStarts(t *test
 	}
 	if len(c.ena.Requests()) != 0 {
 		t.Fatalf("%d requests: a study that cannot be opened downloads nothing", len(c.ena.Requests()))
+	}
+}
+
+func TestARefusalToOpenTheStudyIsUsageAndAFailureIsFatal(t *testing.T) {
+	for err, want := range map[error]int{
+		&store.BusyError{}:        verifier.ExitUsage,
+		&store.JournalModeError{}: verifier.ExitUsage,
+		&store.OpenError{}:        verifier.ExitFatal,
+		&store.ContractError{}:    verifier.ExitFatal,
+	} {
+		if got := codeOf(err); got != want {
+			t.Errorf("%T exits %d, want %d", err, got, want)
+		}
 	}
 }

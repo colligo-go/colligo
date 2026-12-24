@@ -61,6 +61,7 @@ func TestAnOrdinaryFolderGivesOnlyItsData(t *testing.T) {
 		"reads2.gz":         compressed(t, string(fastqRead)),
 		"assembled":         []byte("# stringtie -o x\nchr1\tStringTie\ttranscript\t1\t9\t1000\t-\t.\tgene_id \"S\";\n"),
 		"cut.fastq.gz":      gz(nil),
+		"begun.gtf.gz.part": nil,
 		"page.gz":           []byte("<html></html>"),
 		"aligned.sam":       []byte("@SQ\tSN:chr1\tLN:10\n"),
 		"aligned.sorted.gz": compressed(t, "BAM\x01\x00"),
@@ -75,7 +76,7 @@ func TestAnOrdinaryFolderGivesOnlyItsData(t *testing.T) {
 	for _, n := range found {
 		got = append(got, filepath.Base(n.String()))
 	}
-	if want := "aligned.sam aligned.sorted.gz assembled cut.fastq.gz page.gz reads.fastq reads2.gz"; strings.Join(got, " ") != want {
+	if want := "aligned.sam aligned.sorted.gz assembled begun.gtf.gz.part cut.fastq.gz page.gz reads.fastq reads2.gz"; strings.Join(got, " ") != want {
 		t.Errorf("data %v\nwant %s", got, want)
 	}
 	if len(skipped) != 8 {

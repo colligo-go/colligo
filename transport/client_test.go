@@ -332,6 +332,7 @@ func TestPermanentStatusesAreNotRetried(t *testing.T) {
 
 func TestARedirectNeverLeavesHTTPS(t *testing.T) {
 	plain, seen := serve(t, ok("sent in the clear"))
+	var loops atomic.Int64
 	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/down":
@@ -339,6 +340,7 @@ func TestARedirectNeverLeavesHTTPS(t *testing.T) {
 		case "/across":
 			http.Redirect(w, r, "/here", http.StatusFound)
 		case "/loop":
+			loops.Add(1)
 			http.Redirect(w, r, "/loop", http.StatusFound)
 		default:
 			plainText(w, "arrived")
@@ -364,6 +366,9 @@ func TestARedirectNeverLeavesHTTPS(t *testing.T) {
 		}
 		if _, err := c.Get(context.Background(), endpointOf(t, secure.URL+"/loop"), rng); err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
 			t.Fatalf("a redirect without end: %v", err)
+		}
+		if n := loops.Swap(0); n != 2*10 {
+			t.Fatalf("a redirect without end was asked %d times in 2 attempts", n)
 		}
 	}
 }
