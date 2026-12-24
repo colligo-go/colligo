@@ -166,11 +166,14 @@ func studyMissing(command string, cfg config.Config, stderr io.Writer) (int, boo
 }
 
 type failedDoc struct {
-	ID       string         `json:"id"`
-	Severity model.Severity `json:"severity"`
-	Declared string         `json:"declared"`
-	Observed string         `json:"observed"`
+	ID          string         `json:"id"`
+	Severity    model.Severity `json:"severity"`
+	Declared    string         `json:"declared"`
+	Observed    string         `json:"observed"`
+	observation string
 }
+
+func (d failedDoc) line() string { return d.ID + ": " + d.observation }
 
 type verifiedFileDoc struct {
 	Path      secret.Name     `json:"path"`
@@ -194,10 +197,14 @@ type verifyDoc struct {
 	ExitCode      int                     `json:"exit_code"`
 }
 
+func failedDocOf(a model.Assertion) failedDoc {
+	return failedDoc{ID: a.ID, Severity: a.Severity, Declared: a.Declared, Observed: a.Observed, observation: a.Observation}
+}
+
 func failedDocs(as []model.Assertion) []failedDoc {
 	var out []failedDoc
 	for _, a := range as {
-		out = append(out, failedDoc{ID: a.ID, Severity: a.Severity, Declared: a.Declared, Observed: a.Observed})
+		out = append(out, failedDocOf(a))
 	}
 	return out
 }

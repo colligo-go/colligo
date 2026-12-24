@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -245,6 +246,46 @@ func TestAFileThatFailsLeavesTheStudyIncomplete(t *testing.T) {
 	}
 }
 
+func (s *study) openChecks(t *testing.T) []string {
+	t.Helper()
+	rows, err := s.reader(t).Query(`SELECT f.path, d.field, coalesce(d.declared, ''), coalesce(d.observed, ''), d.severity FROM discrepancies d JOIN files f ON f.id = d.file_id WHERE d.resolved = 0 ORDER BY f.path, d.field`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var path, field, declared, observed, severity string
+		if err := rows.Scan(&path, &field, &declared, &observed, &severity); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, strings.Join([]string{strings.TrimPrefix(path, "ena/PRJEB0001/"), field, declared, observed, severity}, " "))
+	}
+	return out
+}
+
+func TestTheRunThatFailsIsInTheStudyWithBothNumbersOnItsOwnFiles(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	s.ena.Declare("SRR0000001", "base_count", "5000")
+	for range 2 {
+		if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || res.Complete {
+			t.Fatalf("complete %v (%v)", res.Complete, err)
+		}
+	}
+	want := []string{"SRR0000001_1.fastq.gz count_mismatch 5000 4000 blocking", "SRR0000001_2.fastq.gz count_mismatch 5000 4000 blocking"}
+	if got := s.openChecks(t); !slices.Equal(got, want) {
+		t.Fatalf("open %q, want %q", got, want)
+	}
+	s.ena.Declare("SRR0000001", "base_count", "4000")
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete {
+		t.Fatalf("complete %v (%v)", res.Complete, err)
+	}
+	if got := s.openChecks(t); len(got) != 0 {
+		t.Fatalf("open %q after a fetch that passed", got)
+	}
+}
+
 func (s *study) reupload(base string, data []byte) {
 	s.t.Helper()
 	s.ena = enafake.New(s.t)
@@ -459,6 +500,12 @@ func TestAReferenceWhoseReleaseNothingConfirmsIsBlocking(t *testing.T) {
 	var role string
 	if err := s.query(`SELECT role FROM samples`).Scan(&role); err != nil || role != "reference" {
 		t.Fatalf("role %q (%v)", role, err)
+	}
+	if _, err := s.run(req); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'release_unconfirmed' AND resolved = 0`).Scan(&blocking); err != nil || blocking != 2 {
+		t.Fatalf("%d open findings after a second fetch of 2 files (%v)", blocking, err)
 	}
 }
 

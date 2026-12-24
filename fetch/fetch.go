@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/colligo-go/colligo/acquire"
+	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -56,18 +57,60 @@ type Asset struct {
 }
 
 // Result of a fetch: the files as acquire judged them, the runs the source
-// declares without any file (each blocking, RELIABILITY.md M6), and the
-// assets of a reference with the confidence of their release.
+// declares without any file and the records of it that could not be used (each
+// blocking, RELIABILITY.md M6), and the assets of a reference.
 type Result struct {
 	Source     string
 	Experiment string
 	Dir        secret.Name
 	Files      []acquire.File
 	Empty      []string
+	Rejected   []model.ValidationIssue
 	Report     verifier.Report
 	Assets     []Asset
 	SetChanged *SourceSetError
 	Complete   bool
+}
+
+// Failure is a blocking or fatal check that a file, a pair or a run failed.
+// Files are the ones it condemns, and Run is empty when it is not of a run.
+type Failure struct {
+	Run   string
+	Files []secret.Name
+	Check model.Assertion
+}
+
+// Failures returns the checks failed by what arrived, those of the runs first.
+// A file that did not arrive is named by Files, with its error.
+func (r Result) Failures() []Failure {
+	var out []Failure
+	if r.Report.Source != nil {
+		for _, run := range r.Report.Source.Runs {
+			var files []secret.Name
+			for _, f := range run.Files {
+				if f.Local != nil {
+					files = append(files, *f.Local)
+				}
+			}
+			for _, a := range run.Assertions {
+				if fails(a) && a.ID != diagnoses.SourceFileMissing {
+					out = append(out, Failure{Run: run.Accession, Files: files, Check: a})
+				}
+			}
+		}
+	}
+	for _, f := range r.Report.Files {
+		for _, a := range f.Assertions {
+			if fails(a) && a.ID != diagnoses.SourceRunFailed {
+				out = append(out, Failure{Files: []secret.Name{f.Name}, Check: a})
+			}
+		}
+	}
+	return out
+}
+
+func fails(a model.Assertion) bool {
+	return !a.Passed && !a.Skipped && a.Severity.Rank() >= model.Blocking.Rank()
 }
 
 // SourceSetError is an experiment whose source declares another set of files
@@ -215,7 +258,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	}
 	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
 	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
-	res.Files, res.Empty, res.Report, res.Complete = got.Files, got.Empty, got.Report, got.Complete
+	res.Files, res.Empty, res.Rejected, res.Report, res.Complete = got.Files, got.Empty, declared.rejected, got.Report, got.Complete
 	if declared.set.Changed {
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
 		res.Complete = false
@@ -224,10 +267,35 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	swapped, err := declared.settle(ctx, run, &res, 0, fetched)
-	if err != nil || len(swapped) == 0 {
+	if err == nil && len(swapped) > 0 {
+		err = declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
+	}
+	if err != nil {
 		return res, err
 	}
-	return res, declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
+	return res, declared.saveChecks(ctx, run, res)
+}
+
+func (d *declaration) saveChecks(ctx context.Context, run *store.Run, res Result) error {
+	failed := map[store.FileID][]model.Assertion{}
+	for _, f := range res.Files {
+		if f.Facts == nil || f.Status == model.StatusSuperseded {
+			continue
+		}
+		id := d.files[f.Name.String()].ID()
+		failed[id] = nil
+		var release *UnconfirmedError
+		if errors.As(f.Err, &release) {
+			failed[id] = append(failed[id], model.Assertion{ID: "release_unconfirmed", Declared: release.Release, Observed: f.Facts.MD5Hex(), Severity: model.Blocking})
+		}
+	}
+	for _, failure := range res.Failures() {
+		for _, name := range failure.Files {
+			id := d.files[name.String()].ID()
+			failed[id] = append(failed[id], failure.Check)
+		}
+	}
+	return run.SaveChecks(ctx, failed)
 }
 
 func (d *declaration) options(ctx context.Context, opts Options, run *store.Run) acquire.Options {
@@ -408,6 +476,7 @@ type declaration struct {
 	done       map[string]store.Redeclaration
 	samples    []model.Sample
 	current    []model.Sample
+	rejected   []model.ValidationIssue
 	set        store.SetChange
 }
 
@@ -438,6 +507,14 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		}
 	}
 	if err := run.SaveRunsWithoutFiles(ctx, exp.ID, empty, listed); err != nil {
+		return out, err
+	}
+	for _, issue := range fetched.Issues {
+		if issue.Severity == model.Blocking {
+			out.rejected = append(out.rejected, issue)
+		}
+	}
+	if err := run.SaveRejectedRecords(ctx, exp.ID, out.rejected); err != nil {
 		return out, err
 	}
 	for _, s := range fetched.Samples {
@@ -526,10 +603,7 @@ func recordAsset(ctx context.Context, run *store.Run, experiment string, file st
 	if err := run.SaveReferenceAsset(ctx, store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}); err != nil {
 		return asset, err
 	}
-	if asset.Confidence == "confirmed" {
-		return asset, nil
-	}
-	return asset, run.SaveDiscrepancy(ctx, store.Discrepancy{Experiment: experiment, File: file.ID(), Field: "release_unconfirmed", Declared: asset.Release, Observed: f.Facts.MD5Hex(), Severity: model.Blocking})
+	return asset, nil
 }
 
 func confirmed(md5, asset string, release gencode.Release) bool {

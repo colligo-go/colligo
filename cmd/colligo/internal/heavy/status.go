@@ -153,6 +153,7 @@ type experimentStatusDoc struct {
 	Complete   bool              `json:"complete"`
 	Samples    []sampleStatusDoc `json:"samples"`
 	Empty      []string          `json:"samples_without_files"`
+	Rejected   []string          `json:"records_rejected"`
 }
 
 type custodyDoc struct {
@@ -237,7 +238,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -290,6 +291,9 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d %s → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, held, e.Verified)
 		if len(e.Empty) > 0 {
 			line += fmt.Sprintf("; %d %s without any file the source lists to download: %s", len(e.Empty), plural(len(e.Empty), "sample", "samples"), strings.Join(e.Empty, ", "))
+		}
+		if n := len(e.Rejected); n > 0 {
+			line += fmt.Sprintf("; %d %s of the source that could not be used: %s", n, plural(n, "record", "records"), strings.Join(e.Rejected, ", "))
 		}
 		lines = append(lines, line)
 		for _, sm := range e.Samples {
@@ -374,7 +378,10 @@ func statusVerdict(r custody.Report, code int) string {
 	if counts[custody.CustodyAdopted] > 0 {
 		verdict += fmt.Sprintf(", %d adopted without a checksum", counts[custody.CustodyAdopted])
 	}
-	if counts[custody.CustodyVerified]+counts[custody.CustodyAdopted] < len(r.Files) {
+	if n := counts[custody.CustodyInvalid]; n > 0 {
+		verdict += fmt.Sprintf(", %d failed a check", n)
+	}
+	if counts[custody.CustodyStale]+counts[custody.CustodyUnverified] > 0 {
 		verdict += "; colligo verify reads the others"
 	}
 	return verdict + "  " + exit
@@ -387,6 +394,8 @@ func incompleteWhy(r custody.Report) string {
 		case e.Complete:
 		case len(e.Empty) > 0:
 			why = "a sample has no file the source lists to download"
+		case len(e.Rejected) > 0 && e.Downloaded == e.Declared:
+			why = "the source returned a record that could not be used"
 		case e.Adopted < e.Declared:
 			return "not every declared file is downloaded"
 		case e.Downloaded < e.Declared:

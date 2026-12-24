@@ -33,8 +33,8 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 }
 
 // MarkVerified records a read of a done or adopted file that passed every
-// check, and closes what an earlier verify found in it and the swap it
-// answers. A file in another state is refused.
+// check, and closes what an earlier verify found in it and what is open on the
+// file it replaced. A file in another state is refused.
 func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseline) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()
@@ -49,8 +49,7 @@ func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseli
 		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND run_id IN (SELECT id FROM tool_runs WHERE step = 'verify')`, string(id)); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND substr(field, 1, 8) = 'swapped_'
-			AND file_id = (SELECT supersedes FROM files WHERE id = ?)`, string(id))
+		_, err = tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND file_id = (SELECT supersedes FROM files WHERE id = ?)`, string(id))
 		return err
 	})
 }
