@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -92,6 +93,33 @@ func (e *BusyError) Error() string {
 }
 
 func (*BusyError) Severity() model.Severity { return model.Blocking }
+
+// ClockError is a clock behind the last event the study recorded
+// (RELIABILITY.md M13): nothing was written.
+type ClockError struct {
+	Name secret.Name
+	Now  time.Time
+	Last time.Time
+}
+
+func (e *ClockError) Error() string {
+	return fmt.Sprintf("database %s: the clock of this machine (%s) is %s behind the last event this study recorded (%s), so new events would look older than it",
+		e.Name, e.Now.UTC().Format(timeLayout), e.Last.Sub(e.Now), e.Last.Format(timeLayout))
+}
+
+func (*ClockError) Severity() model.Severity { return model.Blocking }
+
+// AdoptedPathError is a file to download whose path already holds a file that
+// adopt took: fetch never takes its place.
+type AdoptedPathError struct {
+	Name secret.Name
+}
+
+func (e *AdoptedPathError) Error() string {
+	return fmt.Sprintf("%s: this study already holds a file adopted at this path, and a download never takes its place; fetch into another study", e.Name)
+}
+
+func (*AdoptedPathError) Severity() model.Severity { return model.Blocking }
 
 // SchemaError is a database whose schema this version cannot use: a
 // migration newer than the ones it knows, or a study classification other

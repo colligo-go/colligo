@@ -398,8 +398,9 @@ Each transition is a new row in `file_events`, with `run_id`. Never a destructiv
 | done        | superseded  | source published different content at the same URL (`fetch` re-read the bytes against the declaration they were downloaded against, and the source declares now what they do not have; a new row supersedes it) |
 | pending     | adopted     | `adopt` registered a pre-existing file             |
 | adopted     | verifying   | content verification triggered                     |
+| adopted     | stale       | reverification detected a change, as for `done`    |
 
-Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable of `model` (`model.CanTransition`, `model.Statuses`) and the tests read from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it; a Go test parses `Transitions` and `Statuses` out of `spec/resume.tla` and fails on any pair or status that one side has and the other lacks. A journal refuses an event outside the table (`downloader.TransitionError`), and loading a journal whose events do not chain from `pending` through the table is an error, never a guess.
+Only `done` counts toward the completeness a source declared; an `adopted` file is counted beside it (§16, "`status`"). The table is the code: the map of valid transitions is a variable of `model` (`model.CanTransition`, `model.Statuses`) and the tests read from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it; a Go test parses `Transitions` and `Statuses` out of `spec/resume.tla` and fails on any pair or status that one side has and the other lacks. A journal refuses an event outside the table (`downloader.TransitionError`), and loading a journal whose events do not chain from `pending` through the table is an error, never a guess.
 
 ---
 
@@ -723,13 +724,14 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 | `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
 | `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
 | `fetch` | `SourceFailedError`, `SourceSetError`, `SwappedError`, `ReplacedError`, `UnconfirmedError` |
-| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `SchemaError`, `WriteError` |
+| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `ClockError` (the clock is behind the last event), `AdoptedPathError` (a download at the path of an adopted file), `SchemaError`, `WriteError` |
+| `adopt` | `RefusedError` (every problem of the request, with nothing recorded) |
 | `config` | `SyntaxError`, `KeyError`, `CredentialError`, `ClassificationError`, `EnvError` |
 | `checksum`, `identity` | `SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted) |
 | `verifier` | `FetchError` (the source could not be queried, wrapping one of `transport`) |
 | `request`, `samplesheet` | `UsageError`; `FormatError` |
 
-`GroupMismatchError`, `UpstreamChangedError`, `IncompatibleError` and `ClockError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
+`GroupMismatchError`, `UpstreamChangedError` and `IncompatibleError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
 
 ---
 

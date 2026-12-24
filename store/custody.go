@@ -24,6 +24,12 @@ type Declared struct {
 	Bases  *int64
 }
 
+// The origins of a file: downloaded by fetch, or taken by adopt.
+const (
+	OriginFetched = "fetched"
+	OriginAdopted = "adopted"
+)
+
 // FileRecord is a file of the study as the store holds it. Name is the
 // absolute path, Path the one relative to the study root. Baseline is nil
 // and LastVerifiedAt empty for a file no read has verified.
@@ -32,6 +38,9 @@ type FileRecord struct {
 	Source         string
 	Experiment     string
 	Sample         string
+	Role           string
+	Origin         string
+	Format         string
 	Name           secret.Name
 	Path           secret.Name
 	Status         model.Status
@@ -44,7 +53,7 @@ type FileRecord struct {
 
 // Files returns every file of the study, by experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, f.path, f.status,
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
 		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes
 		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
@@ -62,7 +71,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			size, reads, bases, vsize, inode sql.NullInt64
 			status                           string
 		)
-		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &path, &status, &size, &md5, &sha256, &reads, &bases,
+		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &path, &status, &size, &md5, &sha256, &reads, &bases,
 			&root, &at, &vsize, &mt, &inode, &supersedes); err != nil {
 			return nil, err
 		}
@@ -110,31 +119,29 @@ func (s *Store) Groups(ctx context.Context, id FileID) (cvs []string, size int64
 	return cvs, covered, rows.Err()
 }
 
-// Finding is what a read of a done file found against what the store
-// holds: the field of its row in discrepancies, what was recorded and what
-// the read observed.
+// Finding is what a read of a file under custody found against what the
+// store holds: the field of its row in discrepancies, what was recorded and
+// what the read observed.
 type Finding struct {
 	Field    string
 	Declared string
 	Observed string
 }
 
-// MarkStale takes a done file to stale in one transaction, committed at once
-// as a fatal event is, and keeps the chaining values verified at the download.
-// A file that is not done is refused.
+// MarkStale takes a done or adopted file to stale in one transaction, committed
+// at once as a fatal event is, and keeps the chaining values verified before. A
+// file in another state is refused.
 func (r *Run) MarkStale(ctx context.Context, id FileID, diverging []int, f Finding) error {
 	return r.write(ctx, fatal, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
-		res, err := tx.ExecContext(ctx, `UPDATE files SET status = 'stale', updated_at = ? WHERE id = ? AND status = 'done'`, at, string(id))
-		if err != nil {
+		var from string
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM files WHERE id = ? AND status IN ('done', 'adopted')`, string(id)).Scan(&from); err != nil {
+			return fmt.Errorf("file %s is neither done nor adopted, so it cannot become stale: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE files SET status = 'stale', updated_at = ? WHERE id = ?`, at, string(id)); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return fmt.Errorf("file %s is not done, so it cannot become stale (%d rows, %v)", id, n, err)
-		}
-		reason := f.Field + ": " + f.Observed
-		if _, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, 'done', 'stale', ?, ?)`,
-			run, string(id), reason, at); err != nil {
+		if err := addEvent(ctx, tx, run, id, model.Status(from), model.StatusStale, f.Field+": "+f.Observed, at); err != nil {
 			return err
 		}
 		for _, g := range diverging {
@@ -142,10 +149,7 @@ func (r *Run) MarkStale(ctx context.Context, id FileID, diverging []int, f Findi
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at)
-			VALUES (?, (SELECT sm.experiment_id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE f.id = ?), ?, ?, ?, ?, 'fatal', ?)`,
-			run, string(id), string(id), f.Field, nullable(f.Declared), nullable(f.Observed), at)
-		return err
+		return addDiscrepancy(ctx, tx, run, id, model.Assertion{ID: f.Field, Declared: f.Declared, Observed: f.Observed, Severity: model.Fatal}, at)
 	})
 }
 
@@ -167,7 +171,7 @@ func GroupList(groups []int, total int) string {
 	return fmt.Sprintf("%s%s of %d", word, list, total)
 }
 
-// SaveFinding records a check that a read of a done file failed. It stays open
+// SaveFinding records a check that a read by verify failed. It stays open
 // until a later read passes, and one already open for the same file and field
 // is not repeated.
 func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity model.Severity) error {

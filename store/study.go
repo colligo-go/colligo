@@ -181,6 +181,13 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	if err != nil {
 		return Redeclaration{}, fmt.Errorf("file %s: %w", f.Name, err)
 	}
+	var adopted int
+	if err := r.s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE path = ? AND origin = 'adopted'`, rel).Scan(&adopted); err != nil {
+		return Redeclaration{}, err
+	}
+	if adopted > 0 {
+		return Redeclaration{}, &AdoptedPathError{Name: f.Name}
+	}
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		out = Redeclaration{Recorded: f}

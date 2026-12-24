@@ -113,7 +113,7 @@ type heldFile struct {
 
 func heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (map[FileID]heldFile, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT f.id, f.sample_id, coalesce(f.url, ''), coalesce(f.path, '') FROM files f JOIN samples sm ON sm.id = f.sample_id
-		WHERE sm.experiment_id = ? AND f.status != 'superseded'`, experiment)
+		WHERE sm.experiment_id = ? AND f.origin = 'fetched' AND f.status != 'superseded'`, experiment)
 	if err != nil {
 		return nil, err
 	}

@@ -38,7 +38,7 @@ func TestOnlyADoneFileCanBeMarkedVerified(t *testing.T) {
 	ctx := context.Background()
 	b := Baseline{Size: 42, MTime: "2026-12-06T10:00:00.000000000Z", Inode: 7}
 	root := strings.Repeat("d", 64)
-	if err := run.MarkVerified(ctx, f.ID(), root, b); err == nil || !strings.Contains(err.Error(), "not done") {
+	if err := run.MarkVerified(ctx, f.ID(), root, b); err == nil || !strings.Contains(err.Error(), "neither done nor adopted") {
 		t.Fatalf("a pending file marked verified: %v", err)
 	}
 	if err := run.End(2); err == nil {
