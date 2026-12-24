@@ -341,6 +341,28 @@ func TestSlowButSteadyDataBodyOutlivesTheAttemptTimeout(t *testing.T) {
 	}
 }
 
+func TestTheTimeOutsideAReadIsNotAStallOfTheServer(t *testing.T) {
+	const size, limit = 64 << 10, 250 * time.Millisecond
+	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, size)) })
+	c := newClient(t, newFakeClock(), transport.WithAttemptTimeout(limit))
+	for name, before := range map[string]int64{"before the first read": 0, "between two reads": 1} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := c.Get(context.Background(), endpointOf(t, srv.URL), &transport.ByteRange{End: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if _, err := io.CopyN(io.Discard, resp.Body, before); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(2 * limit)
+			if rest, err := io.Copy(io.Discard, resp.Body); err != nil || before+rest != size {
+				t.Fatalf("read %d of %d bytes: %v", before+rest, size, err)
+			}
+		})
+	}
+}
+
 func TestDataHeadersThatNeverArriveTimeOut(t *testing.T) {
 	srv, calls := serve(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	var signals []transport.Signal
