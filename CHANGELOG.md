@@ -17,6 +17,9 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `final_newline_missing` (`advisory`, M4): see below, "A last line without a line break".
 - The FASTQ extractor refuses a byte that is no base in a sequence line and one that is no quality in a quality line, and says which byte and where.
 
+- `[study] mode`, `[download] retry_max` and `[sources.ena] rate_limit` of the configuration take effect in `fetch`, and `mode` in `verify` too. The default of `retry_max` is 5, where `fetch` tried 3 times again.
+- CI runs `staticcheck` and `govulncheck`, and compiles the code and the tests for macOS and Windows.
+
 ### Fixed
 
 - `check .` passes an ordinary folder. A README, a VCF, a table of counts or a compressed file of another format is skipped and counted, and no longer taken for a broken FASTQ or GTF. A pipe, a socket or a device in the folder is skipped without being opened, where the command waited for ever.
@@ -38,6 +41,12 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
 - `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
 - A redirect from https to plain http is refused (`InsecureRedirectError`) instead of followed.
+- An argument of `check`, `validate` or `identify` that does not exist no longer stops the others: it is `read_failed` in the report. When none exists, nothing is read and the exit code is 1.
+- `fetch` reads an accession as `get` does (`ena:srr1234567`, an address of the ENA browser) and takes a flag written after it, which was read as another accession.
+- A GENCODE release that does not exist is reported as not found, and no longer as a source that is down.
+- A second Ctrl-C ends the command when the first one is not enough.
+- A study that cannot be written says that colligo records each run in it, so the database and its folder must be writable.
+- The weekly comparison of the recorded source answers no longer reports a source that is down as one that changed.
 - Nothing in a name, in a file or in the answer of a server acts on the terminal. A character that does not print as itself is shown as an escape (`\x1b`, `\n`) in every report and message; the JSON and the files colligo writes stay exact. `get` and `fetch` refuse a source file name with a control character.
 
 ### Changed

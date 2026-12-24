@@ -212,6 +212,22 @@ func TestNoInitFunctions(t *testing.T) {
 	}
 }
 
+func TestWorkflowsRunBuiltPrograms(t *testing.T) {
+	workflows, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil || len(workflows) == 0 {
+		t.Fatalf("no workflow found (%v)", err)
+	}
+	for _, path := range workflows {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), "go run ") {
+			t.Errorf("%s uses go run, which turns every failure of the program into exit 1: build it, then run it", filepath.Base(path))
+		}
+	}
+}
+
 func TestIdentityIsPure(t *testing.T) {
 	all := load(t)
 	pkg, ok := all[module+"/identity"]

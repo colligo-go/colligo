@@ -457,19 +457,21 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | branch name, PR title and message of each commit (`.github/check-names.sh`, which also self-tests)                                            | PR            | runs today                   |
 | `gitleaks` over the history                                                                                                                   | PR and `main` | runs today                   |
 | tracked real fixture (`git ls-files testdata/real`)                                                                                           | PR and `main` | runs today                   |
-| `gofmt`, `go build`, `go vet`                                                                                                                 | PR and `main` | runs today                   |
+| `gofmt`, `go build`, `go vet`, and `go vet` for macOS and Windows, which compile and are not tested | PR and `main` | runs today |
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |
 | `go test -race -count=2 ./...`, which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
 | `Fuzz*` targets running only the corpus seed (inside `go test`)                                                                               | PR and `main` | runs today                   |
 | TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `spec/` | runs today |
-| lint beyond `vet`                                                                                                                             | PR            | planned                      |
-| `sourcetest` of all public sources                                                                                                            | PR            | planned, Slice 2 onwards     |
+| `staticcheck`, pinned by version | PR and `main` | runs today |
+| `govulncheck` over the dependencies and the standard library (`vulnerabilities` job, not required: an advisory published today is not the fault of the PR open today) | PR, `main` and weekly | runs today |
+| `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
 | `apidiff` against the last tag                                                                                                                | PR            | planned, after the first tag |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
-| fixture drift, mutant benchmark against external tools                                                                                        | weekly        | planned                      |
+| fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |
+| mutant benchmark against external tools | weekly | planned, Slice 7 |
 | performance benchmark and 5% regression gate (`TestPerformance*`)                                                                             | by hand       | never in CI                  |
 | mutation testing                                                                                                                              | quarterly     | planned                      |
 

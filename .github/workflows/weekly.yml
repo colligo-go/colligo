@@ -77,6 +77,21 @@ jobs:
           path: "*/testdata/fuzz/${{ matrix.target }}"
           if-no-files-found: ignore
 
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
   drift:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -90,11 +105,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - run: go build -o "$RUNNER_TEMP/drift" ./internal/drift/cmd/drift
+
       - name: Compare the recorded ENA responses and GENCODE MD5SUMS with today's
         id: compare
         run: |
           set +e
-          go run ./internal/drift/cmd/drift | tee "$RUNNER_TEMP/drift.txt"
+          "$RUNNER_TEMP/drift" | tee "$RUNNER_TEMP/drift.txt"
           code=${PIPESTATUS[0]}
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" -gt 1 ]; then exit "$code"; fi

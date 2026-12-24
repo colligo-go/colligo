@@ -66,10 +66,9 @@ type Secret struct{ v string }
 func (Secret) String() string          { return "[REDACTED]" }
 func (Secret) GoString() string        { return "[REDACTED]" }
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
-func (s Secret) reveal() string        { return s.v }
 ```
 
-`reveal` is unexported. Only the transport package reaches the value, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
+Nothing reads the value back yet, because no source needs a credential. The first one that does brings the accessor, reachable only from the transport package, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
 
 ### `Name`
 

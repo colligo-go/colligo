@@ -120,6 +120,28 @@ func TestDiscoverReadsAtMostTheClassificationSamplePerFile(t *testing.T) {
 	}
 }
 
+func TestSamplesheetReadsEachFileExactlyOnce(t *testing.T) {
+	dir := t.TempDir()
+	var total int64
+	for stem, prefix := range map[string]string{"a": "AAA", "b": "BBB"} {
+		data := fastqText(prefix, 40_000, "ACGTACGTACGT")
+		write(t, dir, stem+"_R1.fastq", data)
+		other := fastqText(prefix, 40_000, "TTGGCCAATTGG")
+		write(t, dir, stem+"_R2.fastq", other)
+		total += int64(len(data) + len(other))
+	}
+	sheet := parseSheet(t, dir, "sample,fastq_1,fastq_2\n"+
+		"A,a_R1.fastq,a_R2.fastq\nA,a_R1.fastq,a_R2.fastq\nB,b_R1.fastq,b_R2.fastq\nB,a_R1.fastq,b_R2.fastq\n")
+	got := leastBytesRead(t, total, func() {
+		if _, err := CheckSamplesheet(context.Background(), sheet, Options{Jobs: 4}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got < total || got > total+schedulerWakeups {
+		t.Fatalf("%d bytes read for %d bytes of distinct files listed on 4 lines", got, total)
+	}
+}
+
 func TestSamplesheetAgainstSourceReadsEveryListedFileOnce(t *testing.T) {
 	dir := t.TempDir()
 	data := fastqText("R", 40_000, "ACGTACGT")

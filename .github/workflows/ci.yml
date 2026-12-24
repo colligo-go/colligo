@@ -63,6 +63,17 @@ jobs:
 
       - run: go vet ./...
 
+      - name: The other systems still compile
+        run: |
+          for os in darwin windows; do
+            GOOS=$os go vet ./...
+          done
+
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
       - name: noleak
         run: |
           go build -o "$RUNNER_TEMP/noleak" ./internal/noleak/cmd/noleak
@@ -70,6 +81,21 @@ jobs:
 
       - name: Tests
         run: go test -race -count=2 ./...
+
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
   model:
     runs-on: ubuntu-24.04
