@@ -44,6 +44,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - An argument of `check`, `validate` or `identify` that does not exist no longer stops the others: it is `read_failed` in the report. When none exists, nothing is read and the exit code is 1.
 - `fetch` reads an accession as `get` does (`ena:srr1234567`, an address of the ENA browser) and takes a flag written after it, which was read as another accession.
 - A GENCODE release that does not exist is reported as not found, and no longer as a source that is down.
+- `fetch` of a GENCODE release whose files are not in the table of official checksums says that they are downloaded and intact and that nothing confirms the release. It counted them as not done and told to run `fetch` again, which changes nothing.
 - A second Ctrl-C ends the command when the first one is not enough.
 - A study that cannot be written says that colligo records each run in it, so the database and its folder must be writable.
 - The weekly comparison of the recorded source answers no longer reports a source that is down as one that changed.

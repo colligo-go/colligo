@@ -482,9 +482,10 @@ func worse(a, b int) int {
 }
 
 type fileDoc struct {
-	Name   secret.Name  `json:"name"`
-	Status model.Status `json:"status"`
-	Error  string       `json:"error,omitempty"`
+	Name        secret.Name  `json:"name"`
+	Status      model.Status `json:"status"`
+	Error       string       `json:"error,omitempty"`
+	unconfirmed bool
 }
 
 type assetDoc struct {
@@ -528,6 +529,8 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, f := range o.result.Files {
 			d := fileDoc{Name: f.Name, Status: f.Status}
+			var release *fetch.UnconfirmedError
+			d.unconfirmed = errors.As(f.Err, &release)
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -553,14 +556,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
-	empty, moves := false, false
+	empty, unconfirmed, moves := false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			moves = true
 			continue
 		}
-		done, held := 0, 0
+		done, held, inferred := 0, 0, 0
 		var problems []string
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
@@ -568,11 +571,16 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
+			if f.unconfirmed {
+				done++
+				inferred++
+				problem = "release not confirmed"
+			}
 				continue
 			}
 			problem := string(f.Status)
 			if f.Error != "" {
-				problem += ": " + f.Error
+				problem += ": " + strings.TrimPrefix(f.Error, f.Name.String()+": ")
 			}
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
@@ -582,6 +590,8 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
 		case done < held:
+		case inferred > 0:
+			unconfirmed = true
 			moves = true
 		case len(e.Empty) > 0:
 			empty = true
@@ -602,7 +612,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			}
 		}
 	}
-	lines = append(lines, verdict(code, empty && !moves))
+	lines = append(lines, verdict(code, stuck(empty, unconfirmed, moves)))
 	return text.Write(w, theme.NoColor(), lines)
 }
 
@@ -613,9 +623,21 @@ func nothingListed(source string) string {
 	return "file"
 }
 
-func verdict(code int, stuck bool) string {
-	if code == verifier.ExitIncomplete && stuck {
-		return "the study is incomplete: the source lists nothing to download for a run above, and running colligo fetch again will not change that"
+func stuck(empty, unconfirmed, moves bool) string {
+	switch {
+	case moves:
+		return ""
+	case empty:
+		return "the source lists nothing to download for a run above"
+	case unconfirmed:
+		return "every file is downloaded and intact, but nothing in a file above confirms its release"
+	}
+	return ""
+}
+
+func verdict(code int, stuck string) string {
+	if code == verifier.ExitIncomplete && stuck != "" {
+		return "the study is incomplete: " + stuck + ", and running colligo fetch again will not change that"
 	}
 	switch code {
 	case verifier.ExitOK:

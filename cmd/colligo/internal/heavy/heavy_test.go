@@ -247,7 +247,7 @@ func TestDebugLogsTheRequestsAndQuietKeepsTheVerdict(t *testing.T) {
 	if code != verifier.ExitOK || !strings.Contains(stderr, "msg=\"download state\"") || !strings.Contains(stderr, "journal mode delete, as asked") {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "2 of 2 files done") || lines[1] != verdict(verifier.ExitOK, false) {
+	if lines := strings.Split(strings.TrimSpace(stdout), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "2 of 2 files done") || lines[1] != verdict(verifier.ExitOK, "") {
 		t.Fatalf("quiet output %q", stdout)
 	}
 }
@@ -270,7 +270,7 @@ func TestTheLogLevelDecidesWhichWarningsFetchShows(t *testing.T) {
 func TestAnAccessionTheSourceDoesNotUnderstandIsAUsageError(t *testing.T) {
 	c := newCLI(t, publicENA)
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:not-an-accession")
-	if code != verifier.ExitUsage || !strings.Contains(stdout, verdict(verifier.ExitUsage, false)) {
+	if code != verifier.ExitUsage || !strings.Contains(stdout, verdict(verifier.ExitUsage, "")) {
 		t.Fatalf("exit %d: %s", code, stdout)
 	}
 	code, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB9999")
@@ -305,7 +305,7 @@ func TestARunWithoutFASTQBesideOneThatCanMoveStillPromisesTheResume(t *testing.T
 		enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000003", 10, 50, 'A'))})
 	c.ena.Fail("SRR0000003", "SRR0000003.fastq.gz", http.StatusNotFound)
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:ERR0000009", "ena:SRR0000003")
-	if code == verifier.ExitOK || !strings.Contains(stdout, "the source lists no FASTQ file to download") || !strings.Contains(stdout, verdict(verifier.ExitIncomplete, false)) {
+	if code == verifier.ExitOK || !strings.Contains(stdout, "the source lists no FASTQ file to download") || !strings.Contains(stdout, verdict(verifier.ExitIncomplete, "")) {
 		t.Fatalf("exit %d: a file that can still move keeps the resume\n%s", code, stdout)
 	}
 }
