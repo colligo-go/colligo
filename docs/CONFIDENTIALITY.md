@@ -188,6 +188,7 @@ No source needs a credential yet, so the keys below are refused too, as keys no 
 ### 5.6 Errors and panics
 
 - Typed errors carry `Name` and `Endpoint`, never `string`. A wrapped error prints redacted at any depth of `%w`.
+- No message repeats what came from outside: the address of a redirect (its host alone is named), the body of an error answer, a value of the configuration or a line of it that is not `key = value`, where a credential may have been pasted by mistake.
 - `recover` at the top of every worker: converts a panic into a typed error, records the type and location, **discards the original message** in a restricted study, because a panic message usually contains values.
 - `GOTRACEBACK` is forced to `none` in a restricted study, so as not to dump variable values to the output.
 

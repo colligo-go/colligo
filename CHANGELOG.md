@@ -7,6 +7,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Changed
 
 - Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`.
+- The messages about the configuration name the line, the section and the key, never the value, and the ones about a redirect name its host alone.
 - Library: an adapter declares its hosts (`source.Source` has `Hosts`), and `transport.New` takes the hosts a client may contact.
 - Library: only the packages that an adapter of a source needs stay public: `model`, `secret`, `logf`, `transport`, `source`, `source/ena`, `source/gencode` and `sourcetest`. The other 22 are in `internal/`, where no other module can import them. The command and its installation do not change.
 - `colligo attest` reads a manifest of at most 256 MiB, about 300 thousand files, and `colligo manifest export` writes none larger.

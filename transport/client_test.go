@@ -651,6 +651,61 @@ func TestARedirectDoesNotSayWhereItCameFrom(t *testing.T) {
 	}
 }
 
+func TestNoErrorShowsWhatCameFromOutside(t *testing.T) {
+	const key = "SENTINEL-KEY"
+	moved := func(to string) http.RoundTripper {
+		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := answerEveryHost(r)
+			resp.StatusCode = http.StatusFound
+			resp.Header.Set("Location", to)
+			return resp, err
+		})
+	}
+	for name, k := range map[string]struct {
+		net  http.RoundTripper
+		want string
+	}{
+		"a redirect that is no address": {moved("https://ftp.example.org/x?key=" + key + "%zz\x7f"), "redirected it to an address that cannot be read"},
+		"the answer of a refusal": {roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := answerEveryHost(r)
+			resp.StatusCode, resp.Body = http.StatusBadRequest, io.NopCloser(strings.NewReader(`{"error":"API key invalid","api-key":"`+key+`"}`))
+			return resp, err
+		}), "status 400"},
+	} {
+		logger := &recordingLogger{}
+		c := newClient(t, newFakeClock(), transport.WithMaxAttempts(1), transport.WithLogger(logger), transport.WithHTTPClient(&http.Client{Transport: k.net}))
+		_, err := c.Get(context.Background(), endpointOf(t, "https://www.example.org/x"), nil)
+		if err == nil || !strings.Contains(err.Error(), k.want) {
+			t.Errorf("%s: %v, want %q", name, err, k.want)
+		}
+		if text := fmt.Sprintf("%v %+v %#v", err, err, err) + logger.text(); strings.Contains(text, key) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
+type closing struct {
+	io.Reader
+	closed *bool
+}
+
+func (c closing) Close() error { *c.closed = true; return nil }
+
+func TestALocationThatCannotBeReadMattersOnlyInARedirect(t *testing.T) {
+	for status, fails := range map[int]bool{http.StatusOK: false, http.StatusFound: true} {
+		closed := false
+		c := newClient(t, newFakeClock(), transport.WithMaxAttempts(1), transport.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := answerEveryHost(r)
+			resp.StatusCode, resp.Body = status, closing{strings.NewReader("ok"), &closed}
+			resp.Header.Set("Location", "%zz")
+			return resp, err
+		})}))
+		if _, err := c.Get(context.Background(), endpointOf(t, "https://www.example.org/x"), nil); (err != nil) != fails || closed != fails {
+			t.Errorf("status %d: %v, body closed %v", status, err, closed)
+		}
+	}
+}
+
 func TestRateLimitDelaysRequestsToTheSameDomain(t *testing.T) {
 	srv, _ := serve(t, ok("x"))
 	clock := newFakeClock()
