@@ -87,8 +87,16 @@ func TestMateWithTwoCopiesMakesNoPairClaim(t *testing.T) {
 	for name, names := range cases {
 		rep := run(t, Options{}, names...)
 		for _, f := range rep.Files {
-			if got := pairAssertions(f); len(got) != 0 {
-				t.Errorf("%s: %s carries pair assertions %v", name, f.Name, got)
+			if got := pairAssertions(f); len(got) != 3 {
+				t.Errorf("%s: %s says %v of its pair, want the three checks skipped", name, f.Name, got)
+			}
+			for _, a := range f.Assertions {
+				if has(pairIDs, a.ID) && (!a.Skipped || a.SkippedBy != MateRepeated || a.Passed) {
+					t.Errorf("%s: %s: %+v", name, f.Name, a)
+				}
+			}
+			if f.Status != StatusVerified {
+				t.Errorf("%s: %s is %s", name, f.Name, f.Status)
 			}
 		}
 	}

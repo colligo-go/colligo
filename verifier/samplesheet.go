@@ -79,6 +79,10 @@ func CheckSamplesheetAgainstSource(ctx context.Context, sheet samplesheet.Sheet,
 
 func evaluateSheet(sheet samplesheet.Sheet, names []secret.Name, reports []*FileReport) []*FileReport {
 	run := &sheetRun{marked: map[*FileReport]bool{}}
+	byPath := map[fsaccess.Key]*FileReport{}
+	for i, name := range names {
+		byPath[fsaccess.KeyOf(name.Raw)] = reports[i]
+	}
 	var files []*FileReport
 	listed := map[*FileReport]bool{}
 	for _, row := range sheet.Rows {
@@ -89,7 +93,7 @@ func evaluateSheet(sheet samplesheet.Sheet, names []secret.Name, reports []*File
 			case ref.Remote():
 				entry.reports[slot] = remoteReport(row, ref)
 			default:
-				entry.reports[slot] = reports[indexOf(names, ref.Name())]
+				entry.reports[slot] = byPath[fsaccess.KeyOf(ref.Name().Raw)]
 			}
 		}
 		for slot := firstMate; slot <= secondMate; slot++ {
@@ -109,19 +113,16 @@ func evaluateSheet(sheet samplesheet.Sheet, names []secret.Name, reports []*File
 	return files
 }
 
-func indexOf(names []secret.Name, name secret.Name) int {
-	return slices.IndexFunc(names, func(candidate secret.Name) bool {
-		return fsaccess.SamePath(candidate.Raw, name.Raw)
-	})
-}
-
 func localNames(sheet samplesheet.Sheet) []secret.Name {
 	var names []secret.Name
+	seen := map[fsaccess.Key]bool{}
 	for _, row := range sheet.Rows {
 		for _, ref := range []samplesheet.Reference{row.Fastq1, row.Fastq2} {
-			if ref.Set() && !ref.Remote() && indexOf(names, ref.Name()) < 0 {
-				names = append(names, ref.Name())
+			if !ref.Set() || ref.Remote() || seen[fsaccess.KeyOf(ref.Name().Raw)] {
+				continue
 			}
+			seen[fsaccess.KeyOf(ref.Name().Raw)] = true
+			names = append(names, ref.Name())
 		}
 	}
 	return names

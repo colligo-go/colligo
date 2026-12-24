@@ -32,6 +32,9 @@ func (v *view) exitNote() string {
 	if v.opts.Permissive && v.worst().Rank() >= model.Blocking.Rank() && v.opts.ExitCode == verifier.ExitOK {
 		return "exit 0 (--permissive)"
 	}
+	if v.opts.ExitCode != verifier.ExitOK && v.report.ExitCode(v.opts.Permissive) == verifier.ExitOK {
+		return fmt.Sprintf("exit %d (for what is marked %s above)", v.opts.ExitCode, v.theme.Failed)
+	}
 	return fmt.Sprintf("exit %d", v.opts.ExitCode)
 }
 
@@ -69,12 +72,12 @@ func (v *view) advisoryCount() int {
 }
 
 func (v *view) hasGaps() bool {
-	if v.filesWithoutReadOrder() > 0 {
+	if len(v.pairsSkippedBy(verifier.NoReadOrder))+len(v.pairsSkippedBy(verifier.MateRepeated)) > 0 {
 		return true
 	}
 	for _, rv := range v.runs {
 		for _, a := range rv.run.Assertions {
-			if a.Skipped && (a.SkippedBy == verifier.NotDeclared || a.SkippedBy == verifier.NoFilesListed) {
+			if a.Skipped && (a.SkippedBy == verifier.NotDeclared || a.SkippedBy == verifier.NoFilesListed || a.SkippedBy == verifier.NoPair) {
 				return true
 			}
 		}

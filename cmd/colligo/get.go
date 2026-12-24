@@ -73,7 +73,11 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log := s.presentation.logger(stderr)
+	screen, bar := stderr, s.startDownloadBar(stderr)
+	if bar != nil {
+		screen = bar
+	}
+	log := s.presentation.logger(screen)
 	net, limiter, err := dataTransport(net, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -89,11 +93,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		return verifier.ExitFatal
 	}
 
-	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
-	if log != nil {
-		opts.Logger = log
-	}
-	bar := s.startDownloadBar(stderr)
+	opts := acquire.Options{Dir: dir, Jobs: s.jobs, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
 	if bar != nil {
 		opts.Progress = bar.Update
 	}
@@ -139,22 +139,14 @@ func directory(raw string) (secret.Name, error) {
 }
 
 func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	var aimdOpts []downloader.AIMDOption
-	if log != nil {
-		aimdOpts = append(aimdOpts, downloader.WithAIMDLogger(log))
-	}
-	limiter, err := downloader.NewAIMD(aimdOpts...)
+	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
 	if net != nil {
 		return net, limiter, nil
 	}
-	opts := []transport.Option{transport.WithObserver(limiter.Observe)}
-	if log != nil {
-		opts = append(opts, transport.WithLogger(log))
-	}
-	client, err := transport.New(opts...)
+	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -186,10 +178,14 @@ func getSourceFailed(ref request.SourceRef, err error, stderr io.Writer) int {
 
 func getFailed(err error, stderr io.Writer) int {
 	var low *downloader.LowSpaceError
+	var busy *acquire.BusyError
 	switch {
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(stderr, "colligo: interrupted; every file keeps the bytes already verified, and colligo get resumes from them")
 		return verifier.ExitInterrupted
+	case errors.As(err, &busy):
+		fmt.Fprintf(stderr, "colligo get: %v\nnothing was downloaded\n", err)
+		return verifier.ExitUsage
 	case errors.As(err, &low):
 		fmt.Fprintf(stderr, "colligo get: %v\nnothing was downloaded; free some space or choose another --dir\n", err)
 		return verifier.ExitFatal
@@ -226,6 +222,9 @@ func getDocument(res acquire.Result, code int) jsonout.GetDocument {
 		}
 		doc.Downloads = append(doc.Downloads, d)
 	}
+	for _, k := range res.Kept {
+		doc.Kept = append(doc.Kept, jsonout.Kept{Name: k.Name, Edited: k.Edited})
+	}
 	for _, e := range res.Excluded {
 		doc.Excluded = append(doc.Excluded, jsonout.Excluded{Run: e.Run, Reason: e.Reason})
 	}
@@ -248,6 +247,7 @@ func actionFor(f acquire.File) string {
 		recheck     *downloader.RecheckError
 		abandoned   *downloader.AbandonedError
 		full        *downloader.DiskSpaceError
+		size        *downloader.DeclaredSizeError
 	)
 	part, journal := f.Name.WithSuffix(".part"), downloader.StateFileFor(f.Name)
 	switch {
@@ -261,6 +261,8 @@ func actionFor(f acquire.File) string {
 		return fmt.Sprintf("the progress recorded in %s does not match the disk; to start over, remove %s", journal, journal)
 	case errors.As(f.Err, &recheck):
 		return fmt.Sprintf("the file on disk is not the one downloaded; to download it again, remove %s and %s", f.Name, journal)
+	case errors.As(f.Err, &size):
+		return "run colligo get again: it asks the source again what it declares"
 	case errors.As(f.Err, &full):
 		return "free some space and run colligo get again: the bytes already verified are kept"
 	case errors.As(f.Err, &abandoned) || f.Status == model.StatusAbandoned:
@@ -275,13 +277,14 @@ func resumable(f acquire.File) bool {
 		state       *downloader.StateError
 		recheck     *downloader.RecheckError
 		exists      *downloader.FinalExistsError
+		foreign     *downloader.PartExistsError
 		name        *acquire.NameError
 	)
 	switch {
 	case f.Status == model.StatusDone, f.Status == model.StatusInvalid, f.Status == model.StatusSuperseded:
 		return false
 	case errors.As(f.Err, &unsupported), errors.As(f.Err, &state), errors.As(f.Err, &recheck),
-		errors.As(f.Err, &exists), errors.As(f.Err, &name):
+		errors.As(f.Err, &exists), errors.As(f.Err, &foreign), errors.As(f.Err, &name):
 		return false
 	}
 	return true
@@ -332,6 +335,17 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 	}
 	for _, r := range res.Removed {
 		out = append(out, fmt.Sprintf("  removed %s: it described an earlier run that no longer holds", r))
+	}
+	for _, k := range res.Kept {
+		switch {
+		case k.Edited:
+			out = append(out, fmt.Sprintf("  kept %s as it is: it was edited after colligo wrote it", k.Name))
+		case res.Complete || o.Permissive:
+			out = append(out, fmt.Sprintf("  %s %s was not written: the file there now is not one colligo wrote, or was edited since", t.Apply(theme.Bad, t.Failed), k.Name))
+			out = append(out, "    "+t.Apply(theme.Dim, "→ move it away, or choose another --dir, and run colligo get again"))
+		default:
+			out = append(out, fmt.Sprintf("  kept %s: it is not one colligo wrote, or was edited since, and it may not describe these files", k.Name))
+		}
 	}
 	if !res.Complete {
 		note := "the study is incomplete, so no samplesheet.csv or colligo.lock was written; running colligo get again will not change that: see what to do above and in the report"

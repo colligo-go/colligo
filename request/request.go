@@ -195,18 +195,25 @@ func (in Inputs) validate() error {
 	return nil
 }
 
-// Merge runs the resolvers and joins their files, in order. Each resolver
-// decides about repetition inside its own input: a list or a samplesheet reads
-// a path named twice once, while a path given twice as arguments is checked
-// twice, as it always was.
+// Merge runs the resolvers and joins their files, in order. A path named
+// more than once, by one resolver or by two, is one File with every origin.
 func Merge(ctx context.Context, resolvers ...Resolver) (Request, error) {
 	var req Request
+	at := map[fsaccess.Key]int{}
 	for _, r := range resolvers {
 		found, err := r.Resolve(ctx)
 		if err != nil {
 			return Request{}, err
 		}
-		req.Files = append(req.Files, found.Files...)
+		for _, f := range found.Files {
+			key := fsaccess.KeyOf(f.Name.Raw)
+			if i, repeated := at[key]; repeated {
+				req.Files[i].Origins = append(req.Files[i].Origins, f.Origins...)
+				continue
+			}
+			at[key] = len(req.Files)
+			req.Files = append(req.Files, f)
+		}
 		req.Skipped = append(req.Skipped, found.Skipped...)
 		req.SkippedLinks = append(req.SkippedLinks, found.SkippedLinks...)
 		if found.Sheet != nil {
@@ -214,15 +221,6 @@ func Merge(ctx context.Context, resolvers ...Resolver) (Request, error) {
 		}
 	}
 	return req, nil
-}
-
-func addFile(files []File, f File) []File {
-	i := slices.IndexFunc(files, func(have File) bool { return fsaccess.SamePath(have.Name.Raw, f.Name.Raw) })
-	if i < 0 {
-		return append(files, f)
-	}
-	files[i].Origins = append(files[i].Origins, f.Origins...)
-	return files
 }
 
 func describeLines(lines []int) string {

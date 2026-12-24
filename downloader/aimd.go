@@ -209,12 +209,17 @@ func (a *AIMD) TryAcquire(domain string) (*Lease, time.Duration, bool) {
 	return &Lease{a: a, domain: domain}, 0, true
 }
 
-// Acquire waits for a connection of the domain.
+// Acquire waits for a connection of the domain. A Retry-After above
+// transport.DefaultBackoffCap is not waited for: it is a
+// transport.RetryAfterError, as it is for the request that received it.
 func (a *AIMD) Acquire(ctx context.Context, domain string) (*Lease, error) {
 	for {
 		lease, wait, ok := a.TryAcquire(domain)
 		if ok {
 			return lease, nil
+		}
+		if wait > transport.DefaultBackoffCap {
+			return nil, &transport.RetryAfterError{After: wait.Round(time.Second), Cap: transport.DefaultBackoffCap}
 		}
 		if wait > 0 {
 			if err := a.clock.Sleep(ctx, wait); err != nil {
@@ -273,7 +278,7 @@ func (a *AIMD) Observe(s transport.Signal) {
 	a.decrease(s.Domain, st, now, string(s.Kind), 0)
 	if until := now.Add(s.RetryAfter); s.RetryAfter > 0 && until.After(st.retryUntil) {
 		st.retryUntil = until
-		a.logger.Debug("aimd retry-after",
+		a.logger.Warn("the server asked to wait before another request",
 			logf.Str("domain", s.Domain),
 			logf.Duration("retry_after", s.RetryAfter))
 		a.notify(st)

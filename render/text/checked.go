@@ -110,7 +110,7 @@ func (v *view) checkedLines() []checkedLine {
 	}
 	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder); n > 0 {
 		agree := "read count, read names and read order"
-		if v.filesWithoutReadOrder() > 0 {
+		if len(v.pairsSkippedBy(verifier.NoReadOrder)) > 0 {
 			agree = "read count and read names"
 		}
 		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in "+agree, "the mates agree in "+agree))
@@ -153,8 +153,11 @@ func (v *view) notCheckedLines() []string {
 			}
 		}
 	}
-	if n := v.filesWithoutReadOrder(); n > 0 {
+	if n := len(v.pairsSkippedBy(verifier.NoReadOrder)); n > 0 {
 		lines = append(lines, fmt.Sprintf("the order of the reads in %s: not compared, the facts come from an extractor older than fastq-5", format.Plural(n, "mate", "mates")))
+	}
+	if copies := v.pairsSkippedBy(verifier.MateRepeated); len(copies) > 0 {
+		lines = append(lines, fmt.Sprintf("whether the mates match in %s: a mate is there in more than one copy, so no pair is certain; keep or name one copy of each", namesOf(copies)))
 	}
 	if extracted > 0 {
 		lines = append(lines, fmt.Sprintf("MD5 and size of %s: not the published .gz, so they cannot match its MD5", format.Plural(extracted, "extracted file", "extracted files")))
@@ -173,6 +176,8 @@ func (v *view) notCheckedLines() []string {
 				lines = append(lines, fmt.Sprintf("%s of run %s: %s does not declare it", what, rv.run.Accession, v.sourceLabel()))
 			case verifier.NoFilesListed:
 				lines = append(lines, fmt.Sprintf("%s of run %s: %s lists no file for the run", what, rv.run.Accession, v.sourceLabel()))
+			case verifier.NoPair:
+				lines = append(lines, fmt.Sprintf("%s of run %s: %s declares it paired, and its files form no confirmed pair", what, rv.run.Accession, v.sourceLabel()))
 			default:
 				lines = append(lines, fmt.Sprintf("%s of run %s: skipped, because %s failed", what, rv.run.Accession, a.SkippedBy))
 			}
@@ -181,17 +186,25 @@ func (v *view) notCheckedLines() []string {
 	return lines
 }
 
-func (v *view) filesWithoutReadOrder() int {
-	n := 0
+func (v *view) pairsSkippedBy(reason string) []string {
+	var names []string
 	for _, f := range v.report.Files {
 		for _, a := range f.Assertions {
-			if a.ID == diagnoses.PairOrder && a.Skipped && a.SkippedBy == verifier.NoReadOrder {
-				n++
+			if a.ID == diagnoses.PairOrder && a.Skipped && a.SkippedBy == reason {
+				names = append(names, baseOf(f.Name.String()))
 				break
 			}
 		}
 	}
-	return n
+	return names
+}
+
+func namesOf(names []string) string {
+	const shown = 3
+	if len(names) <= shown {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %s", strings.Join(names[:shown], ", "), format.Plural(len(names)-shown, "other file", "other files"))
 }
 
 func (v *view) sourceHint() string {

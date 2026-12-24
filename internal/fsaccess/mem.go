@@ -1,11 +1,13 @@
 package fsaccess
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Mem simulates a disk for tests, with the two levels of spec/resume.tla:
@@ -17,21 +19,28 @@ type Mem struct {
 	mu      sync.Mutex
 	names   map[string]*memNode
 	durable map[string]*memNode
+	locked  map[string]bool
 	space   Space
+	inodes  int64
 }
 
 type memNode struct {
 	cached  []byte
 	durable []byte
 	dirty   int
+	inode   int64
+	changes int64
 }
 
-func (n *memNode) touch(off int) { n.dirty = min(n.dirty, off) }
+func (n *memNode) touch(off int) {
+	n.dirty = min(n.dirty, off)
+	n.changes++
+}
 
 var _ FS = (*Mem)(nil)
 
 func NewMem() *Mem {
-	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}, space: Space{Free: 1 << 50, Total: 1 << 50}}
+	return &Mem{names: map[string]*memNode{}, durable: map[string]*memNode{}, locked: map[string]bool{}, space: Space{Free: 1 << 50, Total: 1 << 50}}
 }
 
 // SetSpace sets what Space reports from now on.
@@ -45,6 +54,11 @@ func (m *Mem) Space(Path) (Space, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.space, nil
+}
+
+func (m *Mem) newNode() *memNode {
+	m.inodes++
+	return &memNode{inode: m.inodes}
 }
 
 type memFile struct {
@@ -70,7 +84,7 @@ func (m *Mem) OpenWrite(p Path) (File, error) {
 	path := filepath.Clean(Reveal(p))
 	node, ok := m.names[path]
 	if !ok {
-		node = &memNode{}
+		node = m.newNode()
 		m.names[path] = node
 	}
 	return &memFile{m: m, node: node}, nil
@@ -137,13 +151,61 @@ func (m *Mem) Remove(p Path) error {
 	return nil
 }
 
+type memLock struct {
+	m    *Mem
+	path string
+}
+
+func (l memLock) Close() error {
+	l.m.mu.Lock()
+	defer l.m.mu.Unlock()
+	delete(l.m.locked, l.path)
+	return nil
+}
+
+func (m *Mem) Lock(p Path) (io.Closer, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path := filepath.Clean(Reveal(p))
+	if m.locked[path] {
+		return nil, ErrLocked
+	}
+	m.locked[path] = true
+	return memLock{m: m, path: path}, nil
+}
+
+// Clone is the same disk in the same state, with no lock held: what the next
+// process finds, for a test that tries more than one from there.
+func (m *Mem) Clone() *Mem {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := NewMem()
+	out.space, out.inodes = m.space, m.inodes
+	copies := map[*memNode]*memNode{}
+	copyOf := func(node *memNode) *memNode {
+		if _, ok := copies[node]; !ok {
+			same := *node
+			same.cached, same.durable = bytes.Clone(node.cached), bytes.Clone(node.durable)
+			copies[node] = &same
+		}
+		return copies[node]
+	}
+	for path, node := range m.names {
+		out.names[path] = copyOf(node)
+	}
+	for path, node := range m.durable {
+		out.durable[path] = copyOf(node)
+	}
+	return out
+}
+
 // PowerLoss keeps only what reached the durable level: every name that a
 // SyncDir did not cover disappears, and every file goes back to its last
 // Sync. Files opened before it must not be used after it.
 func (m *Mem) PowerLoss() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.names = map[string]*memNode{}
+	m.names, m.locked = map[string]*memNode{}, map[string]bool{}
 	for path, node := range m.durable {
 		node.cached = append([]byte(nil), node.durable...)
 		node.dirty = len(node.cached)
@@ -179,7 +241,8 @@ func (m *Mem) Put(p Path, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	path := filepath.Clean(Reveal(p))
-	node := &memNode{cached: append([]byte(nil), data...), durable: append([]byte(nil), data...), dirty: len(data)}
+	node := m.newNode()
+	node.cached, node.durable, node.dirty = append([]byte(nil), data...), append([]byte(nil), data...), len(data)
 	m.names[path] = node
 	m.durable[path] = node
 }
@@ -279,6 +342,12 @@ func (f *memFile) Size() (int64, error) {
 	f.m.mu.Lock()
 	defer f.m.mu.Unlock()
 	return int64(len(f.node.cached)), nil
+}
+
+func (f *memFile) Stamp() (Stamp, error) {
+	f.m.mu.Lock()
+	defer f.m.mu.Unlock()
+	return Stamp{Size: int64(len(f.node.cached)), ModTime: time.Unix(0, f.node.changes).UTC(), Inode: f.node.inode}, nil
 }
 
 func (f *memFile) Close() error {

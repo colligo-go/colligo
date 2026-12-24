@@ -87,7 +87,7 @@ func TestStatDescribesTheFileAtThePath(t *testing.T) {
 	}
 }
 
-func TestRealDirFollowsTheLinkToTheFile(t *testing.T) {
+func TestRealPathFollowsTheLinkToTheFile(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -114,21 +114,21 @@ func TestRealDirFollowsTheLinkToTheFile(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		filepath.Join(scratch, "study.db"):   scratch,
-		filepath.Join(home, "study.db"):      scratch,
-		filepath.Join(home, "new.db"):        scratch,
-		filepath.Join(home, "twice.db"):      scratch,
-		filepath.Join(home, "data/other.db"): scratch,
-		filepath.Join(home, "beside.db"):     root,
-		filepath.Join(home, "no-link.db"):    home,
+		filepath.Join(scratch, "study.db"):   filepath.Join(scratch, "study.db"),
+		filepath.Join(home, "study.db"):      filepath.Join(scratch, "study.db"),
+		filepath.Join(home, "new.db"):        filepath.Join(scratch, "new.db"),
+		filepath.Join(home, "twice.db"):      filepath.Join(scratch, "new.db"),
+		filepath.Join(home, "data/other.db"): filepath.Join(scratch, "other.db"),
+		filepath.Join(home, "beside.db"):     filepath.Join(root, "beside.db"),
+		filepath.Join(home, "no-link.db"):    filepath.Join(home, "no-link.db"),
 	} {
-		if got, err := RealDir(named(path)); err != nil || got != want {
-			t.Errorf("RealDir(%s) = %s, %v, want %s", path, got, err, want)
+		if got, err := RealPath(named(path)); err != nil || got != want {
+			t.Errorf("RealPath(%s) = %s, %v, want %s", path, got, err, want)
 		}
 	}
 	for _, path := range []string{filepath.Join(home, "loop.db"), filepath.Join(home, "no-directory", "study.db")} {
-		if _, err := RealDir(named(path)); err == nil || strings.Contains(err.Error(), root) {
-			t.Errorf("RealDir(%s) gave %v, want an error without the path", path, err)
+		if _, err := RealPath(named(path)); err == nil || strings.Contains(err.Error(), root) {
+			t.Errorf("RealPath(%s) gave %v, want an error without the path", path, err)
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -46,7 +46,9 @@ const (
 // set, is called from the goroutines that write with the bytes written so
 // far and the bytes the run had still to download when it began. Journal,
 // when set, gives the progress journal of each file; without it each file
-// has its state file beside it, as get keeps it.
+// has its state file beside it, as get keeps it. Finished, when set, is
+// called with each file that has facts as soon as it ends, from the
+// goroutine that downloaded it; its error ends the run.
 type Options struct {
 	Dir        secret.Name
 	Jobs       int
@@ -57,13 +59,31 @@ type Options struct {
 	Downloader []downloader.Option
 	Journal    func(run string, declared model.Artifact, name secret.Name) downloader.Journal
 	Place      func(run string, declared model.Artifact) secret.Name
+	Finished   func(File) error
+}
+
+func (o Options) settled() Options {
+	if o.FS == nil {
+		o.FS = fsaccess.OS{}
+	}
+	if o.Jobs <= 0 {
+		o.Jobs = defaultJobs
+	}
+	if o.Logger == nil {
+		o.Logger = silent{}
+	}
+	return o
+}
+
+func within(dir secret.Name, base string) secret.Name {
+	return secret.NewName(fsaccess.Within(dir.Raw, base))
 }
 
 // File is where one declared file stands after the run. Err is what ended
 // it in this run, nil when it is done and read again without a problem or
 // invalid with its assertions in Assertions. Facts are those of the single
 // read of a done file, or of the bytes an invalid file kept, so that the
-// report says why it failed. PairAs is the name it pairs under with its
+// report says why it failed, and Stamp the stat taken with that read. PairAs is the name it pairs under with its
 // mates, Dir/<the name the source gives it>: Name, unless Place put the
 // file elsewhere.
 type File struct {
@@ -74,6 +94,7 @@ type File struct {
 	Status     model.Status
 	Err        error
 	Facts      *facts.Result
+	Stamp      fsaccess.Stamp
 	Assertions []model.Assertion
 }
 
@@ -88,9 +109,9 @@ type Excluded struct {
 // comparison with the source found nothing blocking: only then are the
 // samplesheet and the lock written, unless the run was permissive. Written
 // names what was written, Removed the outputs of an earlier run that no
-// longer hold and were taken away. Empty lists the runs the source declares
-// without any file to download: each is blocking, so a run that holds one
-// is never complete (RELIABILITY.md M6).
+// longer hold and were taken away, Kept the ones get did not write. Empty
+// lists the runs the source declares without any file to download: each is
+// blocking, so a run that holds one is never complete (RELIABILITY.md M6).
 type Result struct {
 	Accession string
 	Files     []File
@@ -101,6 +122,7 @@ type Result struct {
 	Excluded  []Excluded
 	Written   []secret.Name
 	Removed   []secret.Name
+	Kept      []Kept
 }
 
 // NameError is a file name from the source that cannot be a file of this
@@ -129,20 +151,18 @@ type planned struct {
 // read, or ctx was cancelled, in which case the files keep their progress
 // and the Result holds what was reached.
 func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
-	if opts.FS == nil {
-		opts.FS = fsaccess.OS{}
+	opts = opts.settled()
+	release, err := Hold(opts)
+	if err != nil {
+		return Result{}, err
 	}
+	defer release()
 	out, err := Download(ctx, net, decl, opts)
 	if err != nil {
 		return out, err
 	}
 	out.Entries, out.Excluded = entries(decl, out)
-	if out.Complete || opts.Permissive {
-		err = writeOutputs(opts, &out)
-	} else {
-		err = removeStale(opts, &out)
-	}
-	return out, err
+	return out, settleOutputs(opts, &out)
 }
 
 // Download is Get without the samplesheet and the lock: every file decl
@@ -151,26 +171,17 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 // from the facts of its single read. It returns an error only when nothing
 // could be judged, as Get does.
 func Download(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
-	if opts.FS == nil {
-		opts.FS = fsaccess.OS{}
-	}
-	if opts.Jobs <= 0 {
-		opts.Jobs = defaultJobs
-	}
-	logger := opts.Logger
-	if logger == nil {
-		logger = silent{}
-	}
+	opts = opts.settled()
 	plan := planFiles(decl, opts)
 	need, err := stillToWrite(opts.FS, plan)
 	if err != nil {
 		return Result{}, err
 	}
-	guard := downloader.NewSpaceGuard(opts.FS, secret.NewName(fsaccess.Within(opts.Dir.Raw, SamplesheetName)), need, logger)
+	guard := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
 	if err := guard.Check(); err != nil {
 		return Result{}, err
 	}
-	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(logger), downloader.WithSpaceGuard(guard)}
+	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(guard)}
 	if opts.Progress != nil {
 		var done atomic.Int64
 		own = append(own, downloader.WithProgress(func(n int64) { opts.Progress(done.Add(n), need) }))
@@ -190,21 +201,24 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 		g.Go(func() error {
 			res, err := d.Get(ctx, p.request, journalFor(opts, p.file))
 			p.file.Status, p.file.Err, p.file.Assertions = res.Status, err, res.Assertions
-			if (res.Status == model.StatusDone || res.Status == model.StatusInvalid) && err == nil {
-				result := res.Facts
-				p.file.Facts = &result
+			opts.Logger.Debug("file finished", logf.Name("file", p.file.Name), logf.Str("status", string(res.Status)), logf.Err(err))
+			if (res.Status != model.StatusDone && res.Status != model.StatusInvalid) || err != nil {
+				return nil
 			}
-			logger.Debug("file finished", logf.Name("file", p.file.Name), logf.Str("status", string(res.Status)), logf.Err(err))
-			return nil
+			p.file.Facts, p.file.Stamp = &res.Facts, res.Stamp
+			if opts.Finished == nil {
+				return nil
+			}
+			return opts.Finished(p.file)
 		})
 	}
-	_ = g.Wait()
+	unrecorded := g.Wait()
 
 	var files []File
 	for _, p := range plan {
 		files = append(files, p.file)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errors.Join(ctx.Err(), unrecorded); err != nil {
 		return Result{Accession: decl.Accession, Files: files}, err
 	}
 	return Judge(files, decl), nil
@@ -238,7 +252,7 @@ func planFiles(decl verifier.Declaration, opts Options) []planned {
 	for _, s := range decl.Samples {
 		for _, a := range s.Artifacts {
 			base := a.Name.String()
-			beside := secret.NewName(fsaccess.Within(opts.Dir.Raw, base))
+			beside := within(opts.Dir, base)
 			name := beside
 			if opts.Place != nil {
 				name = opts.Place(s.Accession, a)
@@ -265,7 +279,7 @@ func unsafeName(base string) string {
 		return fmt.Sprintf("is longer than %d bytes", maxNameBytes)
 	case !utf8.ValidString(base):
 		return "is not UTF-8"
-	case base == SamplesheetName || base == manifest.LockFileName:
+	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName || base == recordName:
 		return "is the name of a file get writes"
 	}
 	for _, own := range []string{".part", ".colligo.json", ".colligo.json.tmp", ".tmp"} {
@@ -303,29 +317,14 @@ func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {
 		if there {
 			continue
 		}
-		have, err := sizeOf(fsys, p.file.Name.WithSuffix(".part"))
+		part := p.file.Name.WithSuffix(".part")
+		have, err := fsaccess.SizeOf(fsys, part.Raw)
 		if err != nil {
-			return 0, err
+			return 0, &downloader.DiskError{Name: part, Op: "stat", Err: err}
 		}
 		need += max(p.file.Declared.Size-have, 0)
 	}
 	return need, nil
-}
-
-func sizeOf(fsys fsaccess.FS, name secret.Name) (int64, error) {
-	f, err := fsys.Open(name.Raw)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, &downloader.DiskError{Name: name, Op: "open", Err: err}
-	}
-	defer f.Close()
-	size, err := f.Size()
-	if err != nil {
-		return 0, &downloader.DiskError{Name: name, Op: "stat", Err: err}
-	}
-	return size, nil
 }
 
 func report(files []File, decl verifier.Declaration) verifier.Report {
@@ -482,7 +481,14 @@ func entryOf(run string, files []File) (*samplesheet.Entry, string) {
 	return entry, fmt.Sprintf("its pair is in the samplesheet, but %s is not: an nf-core/rnaseq line takes one file or one pair (the file is downloaded and in colligo.lock)", strings.Join(left, ", "))
 }
 
-func writeOutputs(opts Options, r *Result) error {
+func settleOutputs(opts Options, r *Result) error {
+	out, err := openOutputs(opts, r)
+	if err != nil {
+		return err
+	}
+	if !r.Complete && !opts.Permissive {
+		return errors.Join(out.remove(SamplesheetName), out.remove(manifest.LockFileName))
+	}
 	reports := fileReports(r.Report)
 	var locked []manifest.LockEntry
 	for _, f := range r.Files {
@@ -499,47 +505,21 @@ func writeOutputs(opts Options, r *Result) error {
 	if err := manifest.WriteLock(&lock, locked); err != nil {
 		return err
 	}
-	for _, out := range []struct {
-		base string
-		data []byte
-		keep bool
+	for _, output := range []struct {
+		base  string
+		data  []byte
+		holds bool
 	}{{SamplesheetName, sheet.Bytes(), len(r.Entries) > 0}, {manifest.LockFileName, lock.Bytes(), len(locked) > 0}} {
-		name := secret.NewName(fsaccess.Within(opts.Dir.Raw, out.base))
-		if !out.keep {
-			if err := removeIfThere(opts.FS, name, r); err != nil {
+		if !output.holds {
+			if err := out.remove(output.base); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := writeAtomically(opts.FS, name, out.data); err != nil {
-			return err
-		}
-		r.Written = append(r.Written, name)
-	}
-	return nil
-}
-
-func removeStale(opts Options, r *Result) error {
-	for _, base := range []string{SamplesheetName, manifest.LockFileName} {
-		if err := removeIfThere(opts.FS, secret.NewName(fsaccess.Within(opts.Dir.Raw, base)), r); err != nil {
+		if err := out.write(output.base, output.data); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-func removeIfThere(fsys fsaccess.FS, name secret.Name, r *Result) error {
-	there, err := fsys.Exists(name.Raw)
-	if err != nil {
-		return &downloader.DiskError{Name: name, Op: "stat", Err: err}
-	}
-	if !there {
-		return nil
-	}
-	if err := fsys.Remove(name.Raw); err != nil {
-		return &downloader.DiskError{Name: name, Op: "remove", Err: err}
-	}
-	r.Removed = append(r.Removed, name)
 	return nil
 }
 
@@ -604,12 +584,13 @@ func (f File) Severity() model.Severity {
 }
 
 // ExitCode follows RELIABILITY.md §1 over the files and the comparison with
-// the source: 2 for anything fatal, 3 for anything blocking or for a
-// source that declares no file for a run, 0 otherwise.
-// permissive turns 3 into 0 and never touches 2.
+// the source: 2 for anything fatal, 3 for anything blocking, for a source
+// that declares no file for a run or for an output that was not written, 0
+// otherwise. permissive turns 3 into 0 and never touches 2.
 func (r Result) ExitCode(permissive bool) int {
 	code := r.Report.ExitCode(permissive)
-	if (len(r.Files) == 0 || len(r.Empty) > 0) && !permissive && code == verifier.ExitOK {
+	missing := slices.ContainsFunc(r.Kept, func(k Kept) bool { return !k.Edited })
+	if (len(r.Files) == 0 || len(r.Empty) > 0 || missing) && !permissive && code == verifier.ExitOK {
 		code = verifier.ExitIncomplete
 	}
 	for _, f := range r.Files {

@@ -35,6 +35,13 @@ func Resolve(name func(FSAccess) string, rel string) string {
 	return filepath.Join(filepath.Dir(Reveal(name)), rel)
 }
 
+// Below returns the path of name moved into the directory sub beside it,
+// ready for secret.NewName.
+func Below(name func(FSAccess) string, sub string) string {
+	path := Reveal(name)
+	return filepath.Join(filepath.Dir(path), sub, filepath.Base(path))
+}
+
 // Within returns the file base placed inside the directory dir, ready for
 // secret.NewName.
 func Within(dir func(FSAccess) string, base string) string {
@@ -47,28 +54,28 @@ func Absolute(name func(FSAccess) string) (string, error) {
 	return abs, sanitize(err)
 }
 
-// RealDir returns the directory that holds the file name leads to once
-// symbolic links are followed, ready for secret.NewName. For a file that
-// does not exist it is the directory where creating name would put it.
-func RealDir(name func(FSAccess) string) (string, error) {
+// RealPath returns the path of the file name leads to once symbolic links
+// are followed, ready for secret.NewName. For a file that does not exist it
+// is the path creating name would give it.
+func RealPath(name func(FSAccess) string) (string, error) {
 	path := Reveal(name)
 	file, err := filepath.EvalSymlinks(path)
 	if !errors.Is(err, fs.ErrNotExist) {
-		return filepath.Dir(file), sanitize(err)
+		return file, sanitize(err)
 	}
-	parent, _ := filepath.Split(path)
+	parent, base := filepath.Split(path)
 	dir, err := filepath.EvalSymlinks(parent)
 	if err != nil {
 		return "", sanitize(err)
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
-		return dir, nil
+		return filepath.Join(dir, base), nil
 	}
 	if !filepath.IsAbs(target) {
 		target = dir + string(filepath.Separator) + target
 	}
-	return RealDir(func(FSAccess) string { return target })
+	return RealPath(func(FSAccess) string { return target })
 }
 
 // Rel returns target relative to the directory dir, ready to be stored; a
@@ -84,10 +91,20 @@ func Rel(dir, target func(FSAccess) string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-// SamePath reports whether two names are the same path once cleaned. It
-// says nothing about the content: two paths to one file can differ.
-func SamePath(a, b func(FSAccess) string) bool {
-	return filepath.Clean(Reveal(a)) == filepath.Clean(Reveal(b))
+// Key stands for a path in a map without printing it: two names have the
+// same Key when they are the same absolute path. Two links to one file have
+// two keys.
+type Key struct{ path string }
+
+func (Key) String() string   { return "path key" }
+func (Key) GoString() string { return "path key" }
+
+func KeyOf(name func(FSAccess) string) Key {
+	raw := Reveal(name)
+	if abs, err := filepath.Abs(raw); err == nil {
+		return Key{abs}
+	}
+	return Key{filepath.Clean(raw)}
 }
 
 func Open(name func(FSAccess) string) (*os.File, error) {

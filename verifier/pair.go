@@ -67,6 +67,8 @@ func matesAgree(a, b mate) bool {
 
 const orderDigits = 12
 
+var pairIDs = []string{diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder}
+
 const (
 	collapsedMateBases = 4
 	collapsedMateRatio = 0.05
@@ -122,12 +124,18 @@ func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 // only when the counts and the ends agree, so that one cause gives one
 // diagnosis. Facts taken by an extractor older than fastq-5 carry no
 // read_order: the order is then skipped with NoReadOrder, never passed, and
-// the pair is not confirmed. A pair whose reads do not match is blocking
-// on both files. A mate whose other half is not among reports gets the
-// advisory pair_missing, but only when reports holds more than one file.
+// the pair is not confirmed. When a mate is there in two copies no pair is
+// certain, and every check of it is skipped with MateRepeated. A pair whose
+// reads do not match is blocking on both files. A mate whose other half is
+// not among reports gets the advisory pair_missing, but only when reports
+// holds more than one file.
 func EvaluatePairs(reports []*FileReport) {
-	type slot [3]*FileReport
-	groups := map[string]*slot{}
+	type group struct {
+		mates    [3]*FileReport
+		all      []*FileReport
+		repeated bool
+	}
+	groups := map[string]*group{}
 	var order []string
 	for _, r := range reports {
 		stem, n, ok := format.PairKey(r.pairName())
@@ -136,36 +144,35 @@ func EvaluatePairs(reports []*FileReport) {
 		}
 		g, seen := groups[stem]
 		if !seen {
-			g = &slot{}
+			g = &group{}
 			groups[stem] = g
 			order = append(order, stem)
 		}
-		if g[n] != nil {
-			g[n] = nil
-			g[0] = r
-			continue
-		}
-		g[n] = r
+		g.repeated = g.repeated || g.mates[n] != nil
+		g.mates[n] = r
+		g.all = append(g.all, r)
 	}
 	for _, stem := range order {
 		g := groups[stem]
-		if g[0] != nil {
+		if g.repeated {
+			for _, r := range g.all {
+				r.Assertions = append(r.Assertions, skipped(pairIDs, MateRepeated)...)
+				r.finalize()
+			}
 			continue
 		}
-		if (g[1] == nil) != (g[2] == nil) {
-			flagMissingMate(reports, g[1], g[2])
+		first, second := g.mates[1], g.mates[2]
+		if first == nil || second == nil {
+			flagMissingMate(reports, first, second)
 			continue
 		}
-		if g[1] == nil {
-			continue
-		}
-		m1, ok1 := pairable(g[1])
-		m2, ok2 := pairable(g[2])
+		m1, ok1 := pairable(first)
+		m2, ok2 := pairable(second)
 		if !ok1 || !ok2 {
 			continue
 		}
 		as := comparePair(m1, m2, "", "")
-		for _, r := range []*FileReport{g[1], g[2]} {
+		for _, r := range []*FileReport{first, second} {
 			r.Assertions = append(r.Assertions, as...)
 			r.finalize()
 		}

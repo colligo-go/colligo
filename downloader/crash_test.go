@@ -1,9 +1,7 @@
 package downloader
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
 	"math/rand"
 	"os"
 	"sort"
@@ -11,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/crashtest"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -95,53 +94,11 @@ func checkModelInvariants(t *testing.T, r *rig, label string) {
 	if err != nil {
 		t.Fatalf("%s: the journal cannot be read after the crash: %v", label, err)
 	}
-	final, finalThere := r.final()
-	part, partThere := r.part()
-	status := st.Status()
-
-	if finalThere {
-		if status != model.StatusValidating && status != model.StatusDone {
-			t.Fatalf("%s: FinalNameOnlyAfterAssertions: final name with the journal in %s", label, status)
-		}
-		if !bytes.Equal(final, r.origin.content) {
-			t.Fatalf("%s: FinalFileIsSourceContent: the final file is not the source", label)
-		}
-	}
-
-	surviving, survivor := part, partThere
-	if !partThere && finalThere {
-		surviving, survivor = final, true
-	}
-	for g := range st.Groups {
-		if !st.verified(g) {
-			continue
-		}
-		start, end := int64(g)*facts.GroupSize, min(int64(g+1)*facts.GroupSize, st.Size)
-		if !survivor || int64(len(surviving)) < end {
-			t.Fatalf("%s: VerifiedGroupsMatchDisk: group %d verified, but the file on disk is shorter", label, g)
-		}
-		h := facts.NewGroupHasher(g, len(st.Groups) == 1)
-		_, _ = h.Write(surviving[start:end])
-		cv := h.Sum()
-		if hex.EncodeToString(cv[:]) != st.Groups[g] {
-			t.Fatalf("%s: VerifiedGroupsMatchDisk: group %d verified, but its bytes on disk differ", label, g)
-		}
-	}
-
-	switch status {
-	case model.StatusVerifying, model.StatusValidating, model.StatusDone:
-		if !st.allVerified() {
-			t.Fatalf("%s: DiaryClaimsSustained: %s with groups still pending", label, status)
-		}
-	}
-	switch status {
-	case model.StatusValidating, model.StatusDone:
-		if !survivor || !bytes.Equal(surviving, r.origin.content) {
-			t.Fatalf("%s: DiaryClaimsSustained: %s but the file on disk does not match the checksum", label, status)
-		}
-	}
-	if status == model.StatusDone && !finalThere {
-		t.Fatalf("%s: DiaryClaimsSustained: done without the final name", label)
+	file := crashtest.File{Status: st.Status(), Size: st.Size, Groups: st.Groups, Source: r.origin.content}
+	file.Final, _ = r.final()
+	file.Part, _ = r.part()
+	if err := file.Broken(); err != nil {
+		t.Fatalf("%s: %v", label, err)
 	}
 }
 

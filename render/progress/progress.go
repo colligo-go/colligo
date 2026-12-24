@@ -53,10 +53,23 @@ func (b *Bar) Update(done, total int64) {
 	b.drawn = true
 }
 
+// Write erases the bar and writes p in its place, so a log line written
+// while the bar is there starts on a clean line. The next Update redraws it.
+func (b *Bar) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.erase()
+	return b.w.Write(p)
+}
+
 // Finish erases the bar, so the report starts on a clean line.
 func (b *Bar) Finish() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.erase()
+}
+
+func (b *Bar) erase() {
 	if b.drawn {
 		fmt.Fprint(b.w, "\r\x1b[2K")
 		b.drawn = false

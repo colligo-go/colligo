@@ -1,4 +1,4 @@
-package store
+package fsaccess
 
 import (
 	"os"

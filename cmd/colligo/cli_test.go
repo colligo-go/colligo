@@ -122,10 +122,33 @@ func TestExpectedHashIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-func TestSameFileTwiceIsReportedTwiceWithoutPairClaims(t *testing.T) {
-	p := put(t, t.TempDir(), "s_R1.fastq", fastq("S", 10))
-	code, out, _ := invoke("check", p, p)
-	if code != 0 || strings.Count(out, "✓ verified") != 2 || strings.Contains(out, "pair_") {
+func TestAPathGivenTwiceIsCheckedOnceAndItsPairIsStillCompared(t *testing.T) {
+	dir := t.TempDir()
+	r1, r2 := put(t, dir, "s_R1.fastq", fastq("S", 10)), put(t, dir, "s_R2.fastq", fastq("S", 7))
+	for _, args := range [][]string{{"check", r1, r1, r2}, {"check", dir, r1}, {"check", filepath.Join(dir, ".", "s_R1.fastq"), r2, r1}} {
+		code, out, _ := invoke(args...)
+		if code != verifier.ExitIncomplete || !strings.Contains(out, "pair_count") {
+			t.Errorf("%v: exit %d\n%s", args[1:], code, out)
+		}
+	}
+	code, out, _ := invoke("check", "--json", r1, r1)
+	var doc struct {
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != verifier.ExitOK || len(doc.Files) != 1 {
+		t.Errorf("one file given twice: exit %d, %d files (%v)", code, len(doc.Files), err)
+	}
+}
+
+func TestAMateInTwoCopiesIsAGapTheReportNames(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "s_R1.fastq", fastq("S", 10))
+	put(t, dir, "s_R1.fq", fastq("S", 10))
+	put(t, dir, "s_R2.fastq", fastq("S", 7))
+	code, out, _ := invoke("check", dir)
+	if code != verifier.ExitOK || !strings.Contains(out, "with gaps: see Not checked") || !strings.Contains(out, "whether the mates match in s_R1.fastq, s_R1.fq, s_R2.fastq") {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 }

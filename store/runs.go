@@ -64,15 +64,24 @@ type Run struct {
 	w  *writer
 }
 
-// BeginRun writes the tool_runs row of this execution and starts its writer.
+const stepStatus = "status"
+
+// BeginRun writes the tool_runs row of this execution and starts its
+// writer. Any step but status first takes the study for this process until
+// End or Close, and fails with BusyError while another one holds it.
 func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
+	if meta.Step != stepStatus {
+		if err := s.hold(ctx); err != nil {
+			return nil, errors.Join(err, s.release())
+		}
+	}
 	id, err := s.insertRun(ctx, meta)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, s.release())
 	}
 	w, err := newWriter(ctx, s, id)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, s.release())
 	}
 	s.active = w
 	return &Run{s: s, id: id, w: w}, nil
@@ -85,31 +94,34 @@ func (r *Run) write(ctx context.Context, u urgency, op operation) error {
 }
 
 // End shuts the run down in the order of SPEC §8: it stops accepting
-// events, drains the ones already sent and commits them, then writes
-// ended_at and exit_code in a durable commit. Cancel the work first: an
-// event sent after End is ErrClosed.
+// events, drains the ones already sent and commits them, writes ended_at
+// and exit_code in a durable commit, and releases the study. Cancel the
+// work first: an event sent after End is ErrClosed.
 func (r *Run) End(code int) error {
 	drained := r.w.close()
 	if errors.Is(drained, ErrClosed) {
 		return ErrClosed
 	}
-	ctx := context.Background()
 	r.s.active = nil
 	defer r.w.conn.Close()
+	return errors.Join(drained, r.commitEnd(context.Background(), code), r.s.release())
+}
+
+func (r *Run) commitEnd(ctx context.Context, code int) error {
 	tx, err := r.w.conn.BeginTx(ctx, nil)
 	if err != nil {
-		return errors.Join(drained, &WriteError{Err: err})
+		return &WriteError{Err: err}
 	}
 	if err := endRun(ctx, tx, r.id, code, r.s.timestamp()); err != nil {
-		return errors.Join(drained, &WriteError{Err: err}, tx.Rollback())
+		return errors.Join(&WriteError{Err: err}, tx.Rollback())
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.Join(drained, &WriteError{Err: err})
+		return &WriteError{Err: err}
 	}
-	if err := r.s.makeDurable(ctx, r.w.conn); err != nil {
-		return errors.Join(drained, &WriteError{Err: err})
+	if err := r.s.makeDurable(); err != nil {
+		return &WriteError{Err: err}
 	}
-	return drained
+	return nil
 }
 
 func (r Run) String() string   { return fmt.Sprintf("run %d", r.id) }

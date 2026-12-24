@@ -4,6 +4,27 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- One colligo process at a time in a directory and on a study. `get` and `fetch` lock each directory they download into, and `fetch` and `verify` lock the study, from the start to the end of the run. A second one ends at once with exit 1 and says why. The lock goes away with the process, so a killed run blocks nobody. Where the filesystem has no locks, a warning says to run one colligo at a time.
+- `status` during a `fetch` or a `verify` says it is still running, instead of reporting it as killed; its JSON has `interrupted.running`.
+- The crash harness of TESTING §6.1 for `fetch`: it halts a fetch at the operations on its files and goes on from every commit of the study database made until then, as a killed process and as a power loss, checks the invariants of `spec/resume.tla` for every file, and requires the next `fetch` to complete the study.
+
+### Fixed
+
+- `get` no longer replaces or removes a `samplesheet.csv` or `colligo.lock` it did not write, or that was edited since. It keeps the file and says so (`kept` in the JSON). An edit of the file it would write now changes nothing else; any other file there means the samplesheet of this accession was not written, which is exit 3. `.colligo-outputs.json` holds the hashes of what `get` wrote.
+- `get` and `fetch` no longer cut a `.part` that another program left under the name they need: the file is not downloaded, exit 3, and the message says to move it away.
+- A file the source replaces while `fetch` downloads it no longer stops every later `fetch` of its accession, and of the others in the same command. The next `fetch` records the new file in its place and downloads it into a directory of its own. A study already in that state recovers on its next `fetch`.
+- A program that keeps the study database open for reading for more than 5 seconds (Scribo, a database browser) no longer stops `fetch`. A commit that must survive a power loss now syncs the write-ahead log instead of waiting for a checkpoint, and costs a third of the time.
+- A study opened through a symbolic link takes the lock of the file the link leads to.
+- A server that asks for a long wait (a `Retry-After` above 5 minutes) no longer leaves the other downloads from it standing still without a word: every file of that server ends with the message, and a new run resumes them.
+- Warnings are shown without `--debug`: a request or download that will be retried, a disk above 95%, a wait asked by the server. `--quiet` hides them, and `COLLIGO_LOG_LEVEL` now sets the level of `fetch` (only `debug` had an effect).
+- A file served with another size than the source declares is `failed`, and a new `get` or `fetch` asks the source again. It was `superseded`, which no new run would try.
+- `fetch` records each file (its facts, its root, its baseline) as soon as the file ends, and no longer after the last one of the accession, so an interrupted `fetch` leaves the files already done verified. The baseline is the `stat` of the read that verified the bytes.
+- A check that did not judge a pair says so. When a mate is there in two copies (`s_R1.fastq` beside `s_R1.fastq.gz`), and when a run declared `PAIRED` has no confirmed pair, the checks are in the report as skipped, listed under "Not checked", and the verdict says it has gaps.
+- A path named more than once, by two arguments or by a folder and an argument, is one file and is checked once.
+- `check --files-from` and `check --samplesheet` no longer slow down with the square of the number of files.
+
 ### Changed
 
 - CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.

@@ -14,10 +14,10 @@ type Logger struct {
 	out *slog.Logger
 }
 
-// NewLogger returns a Logger that writes every level, debug included, to w.
-// A nil *Logger is valid and writes nothing.
-func NewLogger(w io.Writer) *Logger {
-	return &Logger{out: slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+// NewLogger returns a Logger that writes to w what is at least as severe as
+// least. A nil *Logger is valid and writes nothing.
+func NewLogger(w io.Writer, least slog.Level) *Logger {
+	return &Logger{out: slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: least}))}
 }
 
 func (l *Logger) Debug(msg string, fields ...Field) { l.write(slog.LevelDebug, msg, fields) }

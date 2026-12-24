@@ -573,10 +573,7 @@ func TestAKilledFetchResumesWithTheSourceChecksum(t *testing.T) {
 		t.Skip("runs a child process")
 	}
 	s := newStudy(t)
-	data := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000009", 120000, 100, 9))
-	if len(data) < 3*8<<20/2 {
-		t.Fatalf("the file has %d bytes: it must span more than one group", len(data))
-	}
+	data := enafake.Large(t, "SRR0000009", 2)
 	s.ena.AddRun("PRJEB0009", "SRR0000009", "SINGLE", enafake.File{Base: "SRR0000009.fastq.gz", Data: data})
 
 	child := exec.Command(os.Args[0], "-test.run=^TestFetchChildProcess$", "-test.v")

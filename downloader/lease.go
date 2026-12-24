@@ -7,13 +7,19 @@ import (
 	"syscall"
 
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/transport"
 )
 
 func (d *Downloader) lease(ctx context.Context, url secret.Endpoint) (*Lease, error) {
 	if d.limiter == nil {
 		return nil, nil
 	}
-	return d.limiter.Acquire(ctx, d.domainOf(url))
+	lease, err := d.limiter.Acquire(ctx, d.domainOf(url))
+	var later *transport.RetryAfterError
+	if errors.As(err, &later) {
+		later.Endpoint = url
+	}
+	return lease, err
 }
 
 func (l *Lease) count(r io.Reader) io.Reader {

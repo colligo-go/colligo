@@ -57,6 +57,17 @@ func (e *OpenError) Unwrap() error { return e.Err }
 
 func (*OpenError) Severity() model.Severity { return model.Fatal }
 
+// BusyError is a study another colligo process holds: nothing was written.
+type BusyError struct {
+	Name secret.Name
+}
+
+func (e *BusyError) Error() string {
+	return fmt.Sprintf("database %s: another colligo process is working on this study; run this again when it ends", e.Name)
+}
+
+func (*BusyError) Severity() model.Severity { return model.Blocking }
+
 // SchemaError is a database whose schema this version cannot use: a
 // migration newer than the ones it knows, or a study classification other
 // than the one the configuration declares.

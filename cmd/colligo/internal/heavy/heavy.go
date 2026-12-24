@@ -77,7 +77,8 @@ file done the exit code is not 0.
 
 exit codes:
   0  every file is done and nothing blocking is pending
-  1  usage or configuration error: nothing was attempted
+  1  usage or configuration error, or another colligo process is working on
+     the study: nothing was attempted
   2  fatal: a file, the disk or the database failed
   3  blocking: a file is not done, or a release is not confirmed
   4  interrupted: every file keeps its progress; run fetch again
@@ -135,10 +136,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var log *logf.Logger
-	if cfg.LogLevel == "debug" {
-		log = logf.NewLogger(stderr)
-	}
+	log := logf.NewLogger(stderr, cfg.LogLevel)
 	net, limiter, err := dataTransport(net, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -150,12 +148,6 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return codeOf(err)
 	}
 	defer st.Close()
-	for _, w := range st.Warnings() {
-		fmt.Fprintf(stderr, "colligo: %s\n", w)
-	}
-	if in := st.Interrupted(); in != nil {
-		fmt.Fprintln(stderr, interruption(in, s))
-	}
 	hash, err := cfg.Hash()
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -164,12 +156,10 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	run, err := st.BeginRun(ctx, store.RunMeta{Step: "fetch", ArgvShape: argvShape(fs), ConfigHash: hash})
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
-		return verifier.ExitFatal
+		return codeOf(err)
 	}
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
-	if log != nil {
-		opts.Logger = log
-	}
+	announce(st, s, stderr)
+	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter)}}
 	var results []outcome
 	code := verifier.ExitOK
 	for _, t := range targets {
@@ -193,6 +183,15 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	return code
 }
 
+func announce(st *store.Store, s *fetchSettings, stderr io.Writer) {
+	for _, w := range st.Warnings() {
+		fmt.Fprintf(stderr, "colligo: %s\n", w)
+	}
+	if in := st.Interrupted(); in != nil {
+		fmt.Fprintln(stderr, interruption(in, s))
+	}
+}
+
 func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	cfg := config.Default()
 	if s.configFile != "" {
@@ -205,7 +204,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if err := cfg.ApplyEnv(config.Getenv); err != nil {
 		return cfg, err
 	}
-	flags := config.Flags{JournalMode: s.journalMode, Debug: s.debug}
+	flags := config.Flags{JournalMode: s.journalMode, Quiet: s.quiet, Debug: s.debug}
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
@@ -302,7 +301,8 @@ func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
 
 func codeOf(err error) int {
 	var openErr *store.OpenError
-	if errors.As(err, &openErr) && strings.Contains(openErr.Reason, "refused") {
+	var busy *store.BusyError
+	if errors.As(err, &busy) || (errors.As(err, &openErr) && strings.Contains(openErr.Reason, "refused")) {
 		return verifier.ExitUsage
 	}
 	return verifier.ExitFatal
@@ -337,6 +337,9 @@ func resumeToken(e store.ExperimentRef) string {
 }
 
 func interruption(in *store.Interruption, s *fetchSettings) string {
+	if in.Running {
+		return fmt.Sprintf("colligo: the %s started at %s is still running; this is what it has recorded so far", in.Step, in.StartedAt)
+	}
 	how := "was killed before it ended"
 	if in.Cancelled {
 		how = "was interrupted"
@@ -396,22 +399,14 @@ func shellQuote(v string) string {
 }
 
 func dataTransport(net transport.Transport, log *logf.Logger) (transport.Transport, *downloader.AIMD, error) {
-	var aimdOpts []downloader.AIMDOption
-	if log != nil {
-		aimdOpts = append(aimdOpts, downloader.WithAIMDLogger(log))
-	}
-	limiter, err := downloader.NewAIMD(aimdOpts...)
+	limiter, err := downloader.NewAIMD(downloader.WithAIMDLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
 	if net != nil {
 		return net, limiter, nil
 	}
-	opts := []transport.Option{transport.WithObserver(limiter.Observe)}
-	if log != nil {
-		opts = append(opts, transport.WithLogger(log))
-	}
-	client, err := transport.New(opts...)
+	client, err := transport.New(transport.WithObserver(limiter.Observe), transport.WithLogger(log))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -427,9 +422,12 @@ type outcome struct {
 func (o outcome) code(permissive bool) int {
 	var failed *fetch.SourceFailedError
 	var bad *model.SourceError
+	var busy *acquire.BusyError
 	switch {
 	case errors.Is(o.err, context.Canceled):
 		return verifier.ExitInterrupted
+	case errors.As(o.err, &busy):
+		return verifier.ExitUsage
 	case errors.As(o.err, &failed) && errors.As(o.err, &bad) && bad.Kind == model.SourceInvalidAccession:
 		return verifier.ExitUsage
 	case o.err != nil:
@@ -606,7 +604,7 @@ func verdict(code int, stuck bool) string {
 	case verifier.ExitInterrupted:
 		return "interrupted: every file keeps the bytes already verified, and colligo fetch resumes from them"
 	case verifier.ExitUsage:
-		return "an accession was not understood: nothing was downloaded for it"
+		return "nothing was downloaded for an accession above: see why there"
 	}
 	return "a fatal failure: see above"
 }

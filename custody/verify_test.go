@@ -58,7 +58,7 @@ func buildFixture(t *testing.T) (string, error) {
 		enafake.File{Base: "SRR0000001_1.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000001", 40, 50, 'A'))},
 		enafake.File{Base: "SRR0000001_2.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000001", 40, 50, 'C'))})
 	src.AddRun("PRJEB0001", "SRR0000003", "SINGLE",
-		enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, enafake.RandomFASTQ("SRR0000003", 120_000, 150, 3))})
+		enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Large(t, "SRR0000003", 3)})
 	net, err := transport.New(
 		transport.WithHTTPClient(src.HTTPClient()),
 		transport.WithDefaultRate(1000),

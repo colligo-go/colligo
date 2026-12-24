@@ -2,6 +2,7 @@ package fsaccess
 
 import (
 	"errors"
+	"io"
 	"path/filepath"
 	"sync"
 )
@@ -105,6 +106,8 @@ func (f *Faulty) Exists(p Path) (bool, error) { return f.inner.Exists(p) }
 
 func (f *Faulty) Space(p Path) (Space, error) { return f.inner.Space(p) }
 
+func (f *Faulty) Lock(p Path) (io.Closer, error) { return f.inner.Lock(p) }
+
 func (f *Faulty) Rename(from, to Path) error {
 	if err := f.check(OpRename, baseOf(to), 0, 0); err != nil {
 		return err
@@ -178,5 +181,6 @@ func (f *faultyFile) Truncate(size int64) error {
 	return f.inner.Truncate(size)
 }
 
-func (f *faultyFile) Size() (int64, error) { return f.inner.Size() }
-func (f *faultyFile) Close() error         { return f.inner.Close() }
+func (f *faultyFile) Size() (int64, error)  { return f.inner.Size() }
+func (f *faultyFile) Stamp() (Stamp, error) { return f.inner.Stamp() }
+func (f *faultyFile) Close() error          { return f.inner.Close() }

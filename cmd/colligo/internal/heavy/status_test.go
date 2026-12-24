@@ -216,13 +216,38 @@ func TestASwapIsSupersededInFetchAndListedApartByStatus(t *testing.T) {
 	}
 }
 
+func TestAFileReplacedDuringItsDownloadLeavesNoAccessionStuck(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.ena.AddRun("PRJEB0002", "SRR0000003", "SINGLE",
+		enafake.File{Base: "SRR0000003.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000003", 20, 60, 'G'))})
+	c.fetched()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE files SET status = 'superseded' WHERE path LIKE '%_2.fastq.gz'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ := c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "~ ena/PRJEB0001/SRR0000001_2.fastq.gz  superseded: the source replaced it before its download ended; colligo fetch downloads the new one beside it") || !strings.Contains(stdout, "INCOMPLETE") {
+		t.Errorf("status before the next fetch: exit %d\n%s", code, stdout)
+	}
+	code, stdout, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001", "ena:PRJEB0002")
+	if code != verifier.ExitOK || !strings.Contains(stdout, "(PRJEB0001): 2 of 2 files done") || !strings.Contains(stdout, "(PRJEB0002): 1 of 1 files done") {
+		t.Fatalf("the next fetch, with another accession: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 func TestTheJSONOfAnInterruptionCountsStaleFilesApart(t *testing.T) {
 	r := custody.Report{Interrupted: &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotDone: 1, NotVerified: 2, Stale: 3}}
 	out, err := json.Marshal(statusDocument(r, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"not_done":1,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
+	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"running":false,"not_done":1,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
 		t.Fatalf("%s: want %s", out, want)
 	}
 }

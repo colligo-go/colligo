@@ -171,6 +171,33 @@ func TestDoneWhoseBytesChangedIsARecheckError(t *testing.T) {
 	}
 }
 
+func TestDoneWhoseFileChangesDuringTheReadIsNotJudged(t *testing.T) {
+	r := newRig(t, smallContent())
+	r.expectDone(r.get())
+	var once sync.Once
+	r.rule = func(op fsaccess.Op) error {
+		if op.Kind == fsaccess.OpRead && op.Base == "reads.fastq" {
+			once.Do(func() {
+				f, err := r.mem.OpenWrite(r.req.Name.Raw)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer f.Close()
+				if _, err := f.WriteAt(r.origin.content[:1], 0); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		return nil
+	}
+	res, err := r.get()
+	var disk *DiskError
+	if !errors.As(err, &disk) || !strings.Contains(err.Error(), "changed while it was read") || res.Facts.Size != 0 {
+		t.Fatalf("facts of %d bytes, error %v", res.Facts.Size, err)
+	}
+}
+
 func TestDoneWhoseFileIsGoneIsDownloadedAgainUnderANewJournal(t *testing.T) {
 	r := newRig(t, smallContent())
 	r.expectDone(r.get())

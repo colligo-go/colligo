@@ -339,6 +339,20 @@ func TestMatesWithoutReadOrderAreAGapAndNotAClaim(t *testing.T) {
 	}
 }
 
+func TestARunDeclaredPairedWithoutAPairIsAGap(t *testing.T) {
+	r := studyReport()
+	r.Source.Runs = r.Source.Runs[:1]
+	r.Source.Runs[0].Assertions = append(r.Source.Runs[0].Assertions,
+		model.Assertion{ID: diagnoses.LayoutMismatch, Severity: model.Advisory, Skipped: true, SkippedBy: verifier.NoPair, Declared: "PAIRED", Observed: "no pair"})
+	out := render(t, r, options(0))
+	if verdict := strings.SplitN(out, "\n", 2)[0]; !strings.HasPrefix(verdict, "! VERIFIED  SRR1 matches ENA") || !strings.Contains(verdict, "with gaps") {
+		t.Errorf("verdict %q", verdict)
+	}
+	if !strings.Contains(out, "of run SRR1: ENA declares it paired, and its files form no confirmed pair") {
+		t.Errorf("Not checked does not say why:\n%s", out)
+	}
+}
+
 func runWithoutFiles(accession string) *verifier.RunReport {
 	return &verifier.RunReport{Accession: accession, Layout: "SINGLE", Status: "public", Assertions: []model.Assertion{
 		{ID: diagnoses.CountMismatch, Severity: model.Blocking, Skipped: true, SkippedBy: verifier.NoFilesListed},

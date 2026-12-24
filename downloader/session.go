@@ -28,12 +28,17 @@ type session struct {
 	part      secret.Name
 	validator string
 	dirSynced bool
-	facts     *facts.Result
+	read      *reading
 	result    Result
 	lastErr   error
 	cause     error
 	reviving  bool
 	attemptAt int64
+}
+
+type reading struct {
+	facts facts.Result
+	stamp fsaccess.Stamp
 }
 
 func (s *session) run(ctx context.Context) (Result, error) {
@@ -122,7 +127,18 @@ func (s *session) enqueue(ctx context.Context) error {
 }
 
 func (s *session) begin(ctx context.Context) error {
-	if err := s.moveTo(ctx, model.StatusDownloading, Lazy, nil); err != nil {
+	durability := Lazy
+	if s.state.Status() == model.StatusQueued {
+		size, err := fsaccess.SizeOf(s.d.fs, s.part.Raw)
+		if err != nil {
+			return &DiskError{Name: s.part, Op: "stat", Err: err}
+		}
+		if size > 0 {
+			return &PartExistsError{Name: s.part}
+		}
+		durability = Durable
+	}
+	if err := s.moveTo(ctx, model.StatusDownloading, durability, nil); err != nil {
 		return err
 	}
 	return s.download(ctx)
@@ -173,7 +189,7 @@ func (s *session) failedWith(cause error) func(*State) {
 }
 
 func (s *session) download(ctx context.Context) error {
-	s.facts = nil
+	s.read = nil
 	s.dirSynced = false
 	part, err := s.d.fs.OpenWrite(s.part.Raw)
 	if err != nil {
@@ -297,12 +313,14 @@ func (s *session) fetch(ctx context.Context, part fsaccess.File) (err error) {
 	if err == nil {
 		err = w.finish()
 	}
-	if err != nil {
+	if err != nil || start > 0 {
 		return err
 	}
-	if start == 0 {
-		s.facts = &res
+	stamp, err := part.Stamp()
+	if err != nil {
+		return &DiskError{Name: s.part, Op: "stat", Err: err}
 	}
+	s.read = &reading{facts: res, stamp: stamp}
 	return nil
 }
 
@@ -352,7 +370,10 @@ func (s *session) fail(ctx context.Context, err error) error {
 		return errors.Join(err, s.saveSafeOffset(ctx))
 	case superseded(err):
 		s.cause = err
-		return s.moveTo(ctx, model.StatusSuperseded, Lazy, s.withValidator)
+		return s.moveTo(ctx, model.StatusSuperseded, Lazy, func(st *State) {
+			s.withValidator(st)
+			st.LastError = err.Error()
+		})
 	case errors.As(err, &unsupported):
 		s.lastErr = err
 		s.d.logger.Warn("the server does not resume downloads; the file is abandoned and its .part kept", logf.Name("file", s.req.Name), logf.Err(err))
@@ -369,8 +390,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 func superseded(err error) bool {
 	var swapped *transport.SupersededError
 	var resized *SizeChangedError
-	var declared *DeclaredSizeError
-	return errors.As(err, &swapped) || errors.As(err, &resized) || errors.As(err, &declared)
+	return errors.As(err, &swapped) || errors.As(err, &resized)
 }
 
 func permanent(err error) bool {
@@ -382,40 +402,54 @@ func permanent(err error) bool {
 		retryAfter  *transport.RetryAfterError
 		endpoint    *transport.UnsupportedEndpointError
 		unknown     *SizeUnknownError
+		declared    *DeclaredSizeError
 		exhausted   *transport.RetryExhaustedError
 	)
 	if errors.As(err, &exhausted) {
 		return false
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
-		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown)
+		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared)
 }
 
-func (s *session) factsOf(ctx context.Context, name secret.Name) (facts.Result, error) {
-	if s.facts != nil {
-		return *s.facts, nil
+var errChanged = errors.New("it changed while it was read")
+
+func (s *session) readOf(ctx context.Context, name secret.Name) (reading, error) {
+	if s.read != nil {
+		return *s.read, nil
 	}
 	f, err := s.d.fs.Open(name.Raw)
 	if err != nil {
-		return facts.Result{}, &DiskError{Name: name, Op: "open", Err: err}
+		return reading{}, &DiskError{Name: name, Op: "open", Err: err}
 	}
 	defer f.Close()
-	size, err := f.Size()
+	before, err := f.Stamp()
 	if err != nil {
-		return facts.Result{}, &DiskError{Name: name, Op: "stat", Err: err}
+		return reading{}, &DiskError{Name: name, Op: "stat", Err: err}
 	}
-	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, size), facts.Options{Format: contentFormat(s.req.Format), Hashes: true})
+	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: contentFormat(s.req.Format), Hashes: true})
 	if err != nil {
 		if ctx.Err() != nil {
-			return facts.Result{}, ctx.Err()
+			return reading{}, ctx.Err()
 		}
-		return facts.Result{}, &DiskError{Name: name, Op: "read", Err: err}
+		return reading{}, &DiskError{Name: name, Op: "read", Err: err}
 	}
-	return res, nil
+	after, err := f.Stamp()
+	if err != nil {
+		return reading{}, &DiskError{Name: name, Op: "stat", Err: err}
+	}
+	if before != after {
+		return reading{}, &DiskError{Name: name, Op: "read", Err: errChanged}
+	}
+	return reading{facts: res, stamp: after}, nil
+}
+
+func (s *session) judge(r reading) {
+	s.result = Result{Facts: r.facts, Stamp: r.stamp, Assertions: verifier.Evaluate(s.req.Name, r.facts, s.req.Expected, s.req.Format, true)}
 }
 
 func (s *session) verify(ctx context.Context) error {
-	res, err := s.factsOf(ctx, s.part)
+	read, err := s.readOf(ctx, s.part)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s.sendBack(ctx, err)
 	}
@@ -426,19 +460,19 @@ func (s *session) verify(ctx context.Context) error {
 	if err != nil {
 		return &StateError{Name: s.req.Name, Status: model.StatusVerifying, Reason: err.Error()}
 	}
-	cause := checksumMismatch(s.part, res, s.req.Expected)
-	if res.Size != s.state.Size || facts.RootFromGroups(cvs) != res.Root {
+	cause := checksumMismatch(s.part, read.facts, s.req.Expected)
+	if read.facts.Size != s.state.Size || facts.RootFromGroups(cvs) != read.facts.Root {
 		cause = &RootMismatchError{Name: s.part}
 	}
 	if cause == nil {
-		s.facts = &res
+		s.read = &read
 		return s.moveTo(ctx, model.StatusValidating, Durable, nil)
 	}
 	return s.sendBack(ctx, cause)
 }
 
 func (s *session) sendBack(ctx context.Context, cause error) error {
-	s.facts = nil
+	s.read = nil
 	s.lastErr = cause
 	s.d.logger.Warn("download failed verification", logf.Name("file", s.req.Name), logf.Err(cause))
 	return s.moveTo(ctx, model.StatusFailed, Durable, func(st *State) {
@@ -474,11 +508,11 @@ func (s *session) validate(ctx context.Context) error {
 	switch {
 	case partThere:
 	case finalThere:
-		target, s.facts = s.req.Name, nil
+		target, s.read = s.req.Name, nil
 	default:
 		return &StateError{Name: s.req.Name, Status: model.StatusValidating, Reason: "has neither its .part nor its final name"}
 	}
-	res, err := s.factsOf(ctx, target)
+	read, err := s.readOf(ctx, target)
 	if err != nil {
 		return err
 	}
@@ -486,10 +520,9 @@ func (s *session) validate(ctx context.Context) error {
 	if err != nil {
 		return &StateError{Name: s.req.Name, Status: model.StatusValidating, Reason: err.Error()}
 	}
-	diverging := divergingGroups(cvs, res.Groups)
-	assertions := verifier.Evaluate(s.req.Name, res, s.req.Expected, s.req.Format, true)
-	s.result = Result{Facts: res, Assertions: assertions}
-	if len(diverging) > 0 || blocking(assertions) {
+	diverging := divergingGroups(cvs, read.facts.Groups)
+	s.judge(read)
+	if len(diverging) > 0 || blocking(s.result.Assertions) {
 		return s.moveTo(ctx, model.StatusInvalid, Durable, func(st *State) {
 			for _, g := range diverging {
 				st.Groups[g] = ""
@@ -643,11 +676,12 @@ func (s *session) recheck(ctx context.Context) (Result, error) {
 		s.state, s.validator = NewState(), ""
 		return s.run(ctx)
 	}
-	res, err := s.factsOf(ctx, s.req.Name)
+	read, err := s.readOf(ctx, s.req.Name)
 	if err != nil {
 		return s.outcome(), err
 	}
-	s.result = Result{Facts: res, Assertions: verifier.Evaluate(s.req.Name, res, s.req.Expected, s.req.Format, true)}
+	res := read.facts
+	s.judge(read)
 	cvs, err := s.state.cvs()
 	if err != nil {
 		return s.outcome(), &StateError{Name: s.req.Name, Status: model.StatusDone, Reason: err.Error()}
@@ -694,12 +728,12 @@ func (s *session) reexamine(ctx context.Context) (Result, error) {
 		s.state, s.validator = NewState(), ""
 		return s.run(ctx)
 	}
-	res, err := s.factsOf(ctx, target)
+	read, err := s.readOf(ctx, target)
 	if err != nil {
 		return s.outcome(), err
 	}
-	s.result = Result{Facts: res, Assertions: verifier.Evaluate(s.req.Name, res, s.req.Expected, s.req.Format, true)}
-	s.log("file recorded as invalid read again", logf.Int("bytes", res.Size))
+	s.judge(read)
+	s.log("file recorded as invalid read again", logf.Int("bytes", read.facts.Size))
 	if !blocking(s.result.Assertions) {
 		return s.outcome(), &StateError{Name: s.req.Name, Status: model.StatusInvalid, Reason: "is recorded, but the bytes kept for it pass every check now"}
 	}

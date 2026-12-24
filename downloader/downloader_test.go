@@ -247,6 +247,9 @@ func TestNewValidatorOnResumeIsSupersededAndNothingIsWritten(t *testing.T) {
 	if int64(len(part)) != facts.GroupSize {
 		t.Fatalf("the .part holds %d bytes", len(part))
 	}
+	if why := r.durableState().LastError; !strings.Contains(why, "the source replaced the file") {
+		t.Fatalf("the journal gives as the reason %q", why)
+	}
 	again, err := r.get()
 	if again.Status != model.StatusSuperseded || err != nil {
 		t.Fatalf("a superseded file was downloaded again: %s %v", again.Status, err)
@@ -268,7 +271,7 @@ func TestSizeChangedUnderTheSameValidatorIsSuperseded(t *testing.T) {
 	}
 }
 
-func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T) {
+func TestServedSizeOtherThanTheDeclaredOneFailsBeforeAnyByteAndIsAskedForAgain(t *testing.T) {
 	r := newRig(t, smallContent())
 	served := int64(len(r.origin.content))
 	declared := served + 313
@@ -278,7 +281,7 @@ func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T
 	if !errors.As(err, &size) || size.Declared != declared || size.Served != served || size.Severity() != model.Blocking {
 		t.Fatalf("error %v", err)
 	}
-	if res.Status != model.StatusSuperseded || r.durableState().Status() != model.StatusSuperseded {
+	if res.Status != model.StatusFailed || r.durableState().Status() != model.StatusFailed {
 		t.Fatalf("status %s, journal %s", res.Status, r.durableState().Status())
 	}
 	if part, _ := r.part(); len(part) != 0 {
@@ -287,10 +290,8 @@ func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T
 	if n := r.origin.requestCount(); n != 1 {
 		t.Fatalf("%d requests for a file the source does not describe", n)
 	}
-
-	same := newRig(t, smallContent())
-	same.req.Expected.Size = &served
-	same.expectDone(same.get())
+	r.req.Expected.Size = &served
+	r.expectDone(r.get())
 }
 
 func TestThrottlingIsRetriedUntilDone(t *testing.T) {
@@ -386,6 +387,51 @@ func TestFinalPathAlreadyThereIsNeverTouched(t *testing.T) {
 	}
 	if r.origin.requestCount() != 0 {
 		t.Fatal("a request was made for a file already in place")
+	}
+}
+
+func TestAPartialFileOfAnotherProgramIsNeverCut(t *testing.T) {
+	r := newRig(t, smallContent())
+	foreign := bytes.Repeat([]byte("half of another download\n"), 100)
+	part := r.req.Name.WithSuffix(".part")
+	r.mem.Put(part.Raw, foreign)
+	for _, run := range []string{"first run", "second run"} {
+		res, err := r.get()
+		var exists *PartExistsError
+		if !errors.As(err, &exists) || res.Status != model.StatusQueued || exists.Severity() != model.Blocking {
+			t.Fatalf("%s: status %s error %v", run, res.Status, err)
+		}
+	}
+	if got, _ := r.part(); !bytes.Equal(got, foreign) {
+		t.Fatalf("the partial file changed: %d bytes of %d", len(got), len(foreign))
+	}
+	if r.origin.requestCount() != 0 {
+		t.Fatal("a request was made for a file that cannot be written")
+	}
+	if err := r.mem.Remove(part.Raw); err != nil {
+		t.Fatal(err)
+	}
+	r.expectDone(r.get())
+}
+
+type spyJournal struct {
+	Journal
+	seen map[model.Status]Durability
+}
+
+func (j spyJournal) Commit(ctx context.Context, st State, d Durability) error {
+	if _, again := j.seen[st.Status()]; !again {
+		j.seen[st.Status()] = d
+	}
+	return j.Journal.Commit(ctx, st, d)
+}
+
+func TestAPartIsCreatedOnlyAfterADurableCommitSaysSo(t *testing.T) {
+	r := newRig(t, smallContent())
+	spy := spyJournal{Journal: r.journal(), seen: map[model.Status]Durability{}}
+	r.expectDone(r.downloader().Get(context.Background(), r.req, spy))
+	if d, ok := spy.seen[model.StatusDownloading]; !ok || d != Durable {
+		t.Fatalf("the first commit of downloading was durable: %v (seen %v): after a power loss its own .part would look like another program's", d == Durable, ok)
 	}
 }
 

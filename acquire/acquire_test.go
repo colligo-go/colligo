@@ -218,7 +218,7 @@ func TestSecondRunReadsEveryFileAgainAndRequestsNone(t *testing.T) {
 	}
 }
 
-func TestSourceThatSwappedAFileStopsThatFileAndKeepsItsPart(t *testing.T) {
+func TestAFileServedWithAnotherSizeThanDeclaredStopsAlone(t *testing.T) {
 	s := newStudy(t)
 	s.pairedRun("SRR0000001", 20)
 	decl := s.declaration("PRJEB0001")
@@ -228,11 +228,11 @@ func TestSourceThatSwappedAFileStopsThatFileAndKeepsItsPart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var size *downloader.DeclaredSizeError
-	if res.Files[1].Status != model.StatusSuperseded || !errors.As(res.Files[1].Err, &size) || res.ExitCode(false) != verifier.ExitIncomplete {
+	if res.Files[1].Status != model.StatusFailed || !errors.As(res.Files[1].Err, &size) || res.ExitCode(false) != verifier.ExitIncomplete {
 		t.Fatalf("status %s, error %v, exit %d", res.Files[1].Status, res.Files[1].Err, res.ExitCode(false))
 	}
 	if _, ok := s.file(SamplesheetName); ok {
-		t.Fatal("a samplesheet was written with a superseded file")
+		t.Fatal("a samplesheet was written with a file that did not arrive")
 	}
 }
 
@@ -264,6 +264,8 @@ func TestUnsafeAndRepeatedNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 	cases := map[string]string{
 		"..":                     "is not a file name",
 		"samplesheet.csv":        "the name of a file get writes",
+		".colligo-mutex":         "the name of a file get writes",
+		".colligo-outputs.json":  "the name of a file get writes",
 		"x.fastq.gz.part":        "progress",
 		strings.Repeat("a", 256): "longer than 255",
 		"bad\xffname":            "not UTF-8",
@@ -442,7 +444,7 @@ func TestInvalidFileNeverEntersTheLock(t *testing.T) {
 			{Name: diverged, Status: verifier.StatusVerified, BLAKE3: root},
 		}},
 	}
-	if err := writeOutputs(Options{Dir: secret.NewName("/study"), FS: mem}, &r); err != nil {
+	if err := settleOutputs(Options{Dir: secret.NewName("/study"), FS: mem, Permissive: true}, &r); err != nil {
 		t.Fatal(err)
 	}
 	lock, _ := mem.View(fsaccess.Path(secret.NewName("/study/colligo.lock").Raw))
@@ -522,6 +524,18 @@ func TestInterruptedGetWritesNothingAndSaysSo(t *testing.T) {
 	}
 	if _, ok := s.mem.Content(fsaccess.Path(secret.NewName("/study/samplesheet.csv").Raw)); ok {
 		t.Fatal("an interrupted get wrote a samplesheet")
+	}
+}
+
+func TestAFileThatCannotBeRecordedEndsTheRun(t *testing.T) {
+	s := newStudy(t)
+	s.pairedRun("SRR0000001", 10)
+	noRoom := errors.New("no room for its record")
+	res, err := Get(context.Background(), s.net, s.declaration("PRJEB0001"), Options{
+		Dir: secret.NewName("/study"), FS: s.mem, Finished: func(File) error { return noRoom },
+	})
+	if !errors.Is(err, noRoom) || res.Complete || len(res.Written) != 0 {
+		t.Fatalf("complete %v, wrote %v, error %v", res.Complete, res.Written, err)
 	}
 }
 

@@ -306,10 +306,7 @@ func TestAKilledDownloadOfASwappedFileResumesInItsDirectory(t *testing.T) {
 	if res, err := s.run(s.enaRequest("SRR0000009")); err != nil || !res.Complete {
 		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
 	}
-	fresh := enafake.Gzip(t, enafake.RandomFASTQ("SRR0000009", 120000, 100, 9))
-	if len(fresh) < 3*8<<20/2 {
-		t.Fatalf("the file has %d bytes: it must span more than one group", len(fresh))
-	}
+	fresh := enafake.Large(t, "SRR0000009", 2)
 	s.ena.Swap("SRR0000009", base, fresh)
 
 	child := exec.Command(os.Args[0], "-test.run=^TestSupersedeChildProcess$", "-test.v")

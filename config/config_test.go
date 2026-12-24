@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -244,17 +245,20 @@ func TestPrecedenceIsDefaultsThenTOMLThenEnvironmentThenFlags(t *testing.T) {
 	if err := cfg.ApplyEnv(func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/env/study.db" || cfg.LogLevel != "warn" || len(cfg.SyncDirs) != 2 {
+	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/env/study.db" || cfg.LogLevel != slog.LevelWarn || len(cfg.SyncDirs) != 2 {
 		t.Fatalf("env over toml %+v", cfg)
 	}
 	if err := cfg.ApplyFlags(Flags{DB: secret.NewName("/flag/study.db"), JournalMode: "delete", Jobs: 2, Debug: true}); err != nil {
 		t.Fatal(err)
 	}
-	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.LogLevel != "debug" {
+	if fsaccess.Reveal(cfg.Study.DB.Raw) != "/flag/study.db" || cfg.JournalMode != "delete" || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("flags over env %+v", cfg)
 	}
-	if err := cfg.ApplyFlags(Flags{}); err != nil || cfg.Download.Workers != 2 {
+	if err := cfg.ApplyFlags(Flags{}); err != nil || cfg.Download.Workers != 2 || cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("an empty flag set changed the configuration: %v", err)
+	}
+	if err := cfg.ApplyFlags(Flags{Quiet: true}); err != nil || cfg.LogLevel != slog.LevelError {
+		t.Fatalf("--quiet over COLLIGO_LOG_LEVEL gave %s (%v)", cfg.LogLevel, err)
 	}
 	wd, _ := os.Getwd()
 	relative := Default()
@@ -302,7 +306,7 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	}
 	same := []func(*Config){
 		func(c *Config) { c.Study.DB = secret.NewName("/elsewhere/liver.db") },
-		func(c *Config) { c.LogLevel = "debug" },
+		func(c *Config) { c.LogLevel = slog.LevelDebug },
 		func(c *Config) { c.SyncDirs = []secret.Name{secret.NewName("/Dropbox")} },
 		func(c *Config) { s := c.Sources["geo"]; s.CredentialEnv = "OTHER_KEY"; c.Sources["geo"] = s },
 		func(c *Config) { s := c.Sources["geo"]; s.Email = "other@example.org"; c.Sources["geo"] = s },
