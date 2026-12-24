@@ -1,0 +1,1 @@
+colligo lock: <dir>/a.fastq is outside <dir>/elsewhere, and files are named relative to one folder; give --root a folder that holds them all

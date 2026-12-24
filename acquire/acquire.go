@@ -20,8 +20,8 @@ import (
 	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/lockfile"
 	"github.com/colligo-go/colligo/logf"
-	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/samplesheet"
 	"github.com/colligo-go/colligo/secret"
@@ -256,7 +256,7 @@ func unsafeName(base string) string {
 		return "is not UTF-8"
 	case strings.ContainsFunc(base, unicode.IsControl):
 		return "holds a control character"
-	case base == SamplesheetName || base == manifest.LockFileName || base == fsaccess.LockFileName || base == recordName:
+	case base == SamplesheetName || base == lockfile.FileName || base == fsaccess.LockFileName || base == recordName:
 		return "is the name of a file get writes"
 	}
 	for _, own := range []string{".part", ".colligo.json", ".colligo.json.tmp", ".tmp"} {
@@ -464,29 +464,29 @@ func settleOutputs(opts Options, r *Result) error {
 		return err
 	}
 	if !r.Complete && !opts.Permissive {
-		return errors.Join(out.remove(SamplesheetName), out.remove(manifest.LockFileName))
+		return errors.Join(out.remove(SamplesheetName), out.remove(lockfile.FileName))
 	}
 	reports := fileReports(r.Report)
-	var locked []manifest.LockEntry
+	var locked []lockfile.Entry
 	for _, f := range r.Files {
 		rep := reports[f.Name.String()]
 		if f.Status != model.StatusDone || f.Facts == nil || rep == nil || rep.Status == verifier.StatusInvalid {
 			continue
 		}
-		locked = append(locked, manifest.LockEntryFor(f.Declared.Name, rep))
+		locked = append(locked, verifier.LockEntry(f.Declared.Name, *f.Facts, nil))
 	}
 	var sheet, lock bytes.Buffer
 	if err := samplesheet.WriteRnaseq(&sheet, r.Entries); err != nil {
 		return err
 	}
-	if err := manifest.WriteLock(&lock, locked); err != nil {
+	if err := lockfile.Write(&lock, locked); err != nil {
 		return err
 	}
 	for _, output := range []struct {
 		base  string
 		data  []byte
 		holds bool
-	}{{SamplesheetName, sheet.Bytes(), len(r.Entries) > 0}, {manifest.LockFileName, lock.Bytes(), len(locked) > 0}} {
+	}{{SamplesheetName, sheet.Bytes(), len(r.Entries) > 0}, {lockfile.FileName, lock.Bytes(), len(locked) > 0}} {
 		if !output.holds {
 			if err := out.remove(output.base); err != nil {
 				return err
@@ -500,40 +500,11 @@ func settleOutputs(opts Options, r *Result) error {
 	return nil
 }
 
-func writeAtomically(fsys fsaccess.FS, name secret.Name, data []byte) (err error) {
-	temp := name.WithSuffix(".tmp")
-	f, err := fsys.OpenWrite(temp.Raw)
-	if err != nil {
-		return &downloader.DiskError{Name: temp, Op: "open", Err: err}
-	}
-	defer func() {
-		if closeErr := f.Close(); err == nil && closeErr != nil {
-			err = &downloader.DiskError{Name: temp, Op: "close", Err: closeErr}
-		}
-	}()
-	if err := f.Truncate(0); err != nil {
-		return &downloader.DiskError{Name: temp, Op: "truncate", Err: err}
-	}
-	if n, err := f.WriteAt(data, 0); err != nil || n != len(data) {
-		return &downloader.DiskError{Name: temp, Op: "write", Err: errors.Join(err, errShort(n, len(data)))}
-	}
-	if err := f.Sync(); err != nil {
-		return &downloader.DiskError{Name: temp, Op: "fsync", Err: err}
-	}
-	if err := fsys.Replace(temp.Raw, name.Raw); err != nil {
-		return &downloader.DiskError{Name: name, Op: "rename", Err: err}
-	}
-	if err := fsys.SyncDir(name.Raw); err != nil {
-		return &downloader.DiskError{Name: name, Op: "sync the directory of", Err: err}
+func writeAtomically(fsys fsaccess.FS, name secret.Name, data []byte) error {
+	if err := fsaccess.WriteAtomically(fsys, name.Raw, data); err != nil {
+		return &downloader.DiskError{Name: name, Op: "write", Err: err}
 	}
 	return nil
-}
-
-func errShort(n, want int) error {
-	if n == want {
-		return nil
-	}
-	return fmt.Errorf("wrote %d of %d bytes", n, want)
 }
 
 type silent struct{}

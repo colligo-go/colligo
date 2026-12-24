@@ -2,7 +2,9 @@ package facts
 
 import (
 	"bytes"
+	"math"
 	"math/rand"
+	"slices"
 	"testing"
 
 	"lukechampine.com/blake3"
@@ -75,6 +77,64 @@ func TestGroupsTileTheFile(t *testing.T) {
 		last := size - (len(groups)-1)*GroupSize
 		if size > 0 && (last <= 0 || last > GroupSize) {
 			t.Fatalf("size %d: last group %d bytes", size, last)
+		}
+	}
+}
+
+func TestTheGroupsOfAnOutboardAreTheOnesOfTheFile(t *testing.T) {
+	rng := rand.New(rand.NewSource(4))
+	for _, size := range treeSizes() {
+		data := make([]byte, size)
+		rng.Read(data)
+		root, groups := buildTree(data, 1<<20).sum()
+		outboard := Outboard(int64(size), groups)
+		got, err := GroupsFromOutboard(root, int64(size), outboard)
+		if err != nil || !slices.Equal(got, groups) {
+			t.Fatalf("size %d: %d groups, want %d (%v)", size, len(got), len(groups), err)
+		}
+	}
+}
+
+func TestAnAlteredOutboardPointsAtNoGroup(t *testing.T) {
+	data := make([]byte, 5*GroupSize+9)
+	rand.New(rand.NewSource(5)).Read(data)
+	root, groups := buildTree(data, 1<<20).sum()
+	size := int64(len(data))
+	outboard := Outboard(size, groups)
+	for i := range outboard {
+		altered := bytes.Clone(outboard)
+		altered[i] ^= 0x10
+		if got, err := GroupsFromOutboard(root, size, altered); err == nil {
+			t.Fatalf("byte %d of %d altered, and it gave %d groups", i, len(outboard), len(got))
+		}
+	}
+	other := root
+	other[0] ^= 1
+	for name, c := range map[string]struct {
+		root     [32]byte
+		size     int64
+		outboard []byte
+	}{
+		"nothing":            {root, size, nil},
+		"cut":                {root, size, outboard[:len(outboard)-64]},
+		"cut within a node":  {root, size, outboard[:len(outboard)-1]},
+		"longer":             {root, size, append(bytes.Clone(outboard), make([]byte, 64)...)},
+		"with a tail":        {root, size, append(bytes.Clone(outboard), 0)},
+		"of another size":    {root, size - 1, outboard},
+		"of a negative size": {root, -1, outboard},
+		"of a huge size":     {root, math.MaxInt64, outboard},
+		"of another root":    {other, size, outboard},
+	} {
+		if _, err := GroupsFromOutboard(c.root, c.size, c.outboard); err == nil {
+			t.Errorf("%s: an outboard was read", name)
+		}
+	}
+}
+
+func TestGroupsAreNamedAsAPersonReadsThem(t *testing.T) {
+	for want, groups := range map[string][]int{"group 2 of 9": {2}, "groups 2 and 5 of 9": {2, 5}, "groups 0, 2 and 5 of 9": {0, 2, 5}} {
+		if got := GroupList(groups, 9); got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

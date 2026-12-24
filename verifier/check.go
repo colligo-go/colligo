@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
-	"os"
-	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -14,6 +11,7 @@ import (
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/format"
+	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -23,6 +21,12 @@ type Options struct {
 	Format    string
 	Expected  Expected
 	Structure bool
+	// Identity, when set, names a FASTA or a GTF by its content in the same
+	// read, in the Identity of its report.
+	Identity *identity.Table
+	// Unread accepts a file of no format colligo reads, when its name does
+	// not promise one: only its hashes are taken.
+	Unread bool
 	// Quick reads the magic bytes, the tail and a sample of the start. Its
 	// result is never verified.
 	Quick bool
@@ -53,43 +57,25 @@ func CheckFile(ctx context.Context, name secret.Name, opts Options) (*FileReport
 		return unreadable(rep, err), nil
 	}
 	defer f.Close()
-	return checkSource(ctx, rep, f, opts)
-}
-
-type readSource interface {
-	io.Reader
-	Stat() (os.FileInfo, error)
+	return checkSource(ctx, rep, countingSource{readSource: f, progress: opts.Progress}, opts)
 }
 
 func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Options) (*FileReport, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return unreadable(rep, statFailure(err)), nil
-	}
-	before := stateOf(info)
-	var reader io.Reader = f
-	if opts.Progress != nil {
-		reader = countingSource{readSource: f, progress: opts.Progress}
-	}
-	res, err := facts.Compute(ctx, reader, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return unreadable(rep, readFailure(err)), nil
-	}
-	observed, err := observedChange(rep.Name, f, before)
-	if err != nil {
-		return unreadable(rep, err), nil
-	}
-	if observed != "" {
+	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure, Identify: opts.Identity != nil})
+	var changed *changedError
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &changed):
 		rep.Result = res
 		rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
 		rep.Assertions = append(
-			[]model.Assertion{newAssertion(diagnoses.ChangedDuringRead, false, diagnoses.Values{Declared: "unchanged", Observed: observed})},
+			[]model.Assertion{newAssertion(diagnoses.ChangedDuringRead, false, diagnoses.Values{Declared: "unchanged", Observed: changed.observed})},
 			skipped(evaluatedIDs(), diagnoses.ChangedDuringRead)...)
 		rep.finalize()
 		return rep, nil
+	case err != nil:
+		return unreadable(rep, err), nil
 	}
 	return reportFromFacts(rep, res, opts.Expected, opts), nil
 }
@@ -103,31 +89,20 @@ func reportFromFacts(rep *FileReport, res facts.Result, exp Expected, opts Optio
 	if !opts.Structure {
 		rep.BLAKE3, rep.MD5, rep.SHA256 = res.RootHex(), res.MD5Hex(), res.SHA256Hex()
 	}
-	rep.Assertions = Evaluate(rep.Name, res, exp, opts.Format, !opts.Structure)
+	if opts.Identity != nil {
+		rep.Identity = resolveIdentity(&Identification{Name: rep.Name, Content: res.Content, Size: res.Size}, res, *opts.Identity)
+	}
+	declared := opts.Format
+	if opts.Unread && declared == "" {
+		declared = unreadContent(rep.Name, res)
+	}
+	rep.Assertions = Evaluate(rep.Name, res, exp, declared, !opts.Structure)
+	if exp.Lock != nil {
+		rep.Assertions = append(rep.Assertions, lockedFields(*exp.Lock, LockEntry(rep.Name, res, rep.Identity), failedAtOrAbove(rep.Assertions, model.Blocking))...)
+	}
 	rep.publishCounts()
 	rep.finalize()
 	return rep
-}
-
-func observedChange(name secret.Name, f readSource, before fileState) (string, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return "", statFailure(err)
-	}
-	opened := stateOf(info)
-	observed := ""
-	if changed := before.differences(opened); len(changed) > 0 {
-		observed = strings.Join(changed, ", ") + " changed"
-	}
-	switch pathInfo, err := fsaccess.Stat(name.Raw); {
-	case errors.Is(err, fs.ErrNotExist):
-		observed = "removed"
-	case err != nil:
-		return "", err
-	case !opened.sameFile(stateOf(pathInfo)):
-		observed = "replaced"
-	}
-	return observed, nil
 }
 
 func evaluatedIDs() []string {
@@ -137,6 +112,7 @@ func evaluatedIDs() []string {
 		case diagnoses.ReadFailed, diagnoses.ChangedDuringRead,
 			diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads, diagnoses.PairSameMate, diagnoses.PairMissing, diagnoses.MateCollapsed,
 			diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
+			diagnoses.LockMismatch, diagnoses.LockFieldMismatch,
 			diagnoses.SourceStatus, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 			diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed,
 			diagnoses.InputPartial, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive:
@@ -160,7 +136,7 @@ func checkFiles(ctx context.Context, names []secret.Name, opts Options, expected
 	}
 	reports := make([]*FileReport, len(names))
 	if !opts.Quick {
-		opts.Progress.expect(names)
+		opts.Progress.Expect(names)
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(jobs)

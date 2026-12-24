@@ -31,7 +31,7 @@ colligo/
 ├── downloader/       worker pools, retry, rate limit, resume
 ├── acquire/          the downloads of one accession, judged against its declaration; `get` and `fetch` share it
 ├── fetch/            `colligo fetch`: metadata, downloads and facts into the study database
-├── custody/          `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time
+├── custody/          `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time; the lock and the manifest of what a study holds (§13)
 ├── config/           the configuration of the heavy door, a strict subset of TOML (§14)
 ├── adopt/            `colligo adopt`: takes files already on disk under custody (§6)
 ├── verifier/         the assertions of a file, of a pair and of a source declaration, from the facts of one read
@@ -43,7 +43,8 @@ colligo/
 ├── compat/           comparison of coordinate systems by Sequence Collections
 ├── upstream/         re-query of metadata at the source and comparison with the stored one
 ├── validator/        two-phase metadata validation
-├── manifest/         export and attestation of a portable manifest
+├── lockfile/         reads and writes `colligo.lock`, the lock of an analysis (§13)
+├── manifest/         the portable manifest of a study, its attestation, and the certificate of a file (§13)
 ├── exporter/         TSV/JSON/CSV with custody
 ├── checksum/         known vectors of BLAKE3, MD5 and SHA-256, run before any hash
 ├── logf/             typed log fields; no `string` field for path, URL or credential
@@ -58,11 +59,11 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, and the test helpers enafake, journaltest and crashtest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify` and `colligo status`, §16), `adopt` (`colligo adopt`, §6), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `lockfile` and `manifest` (§13), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify`, `colligo status`, and what `colligo lock` and `colligo manifest export` take from a study, §16), `adopt` (`colligo adopt`, §6), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
-**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
+**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet`, `lockfile`, `manifest` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
-**Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
+**Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get`, `lock` of loose files, `attest` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `lockfile`, `manifest`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
 
 ---
 
@@ -486,7 +487,7 @@ Without `url`, there is no resume — there is nowhere to resume from. Reverific
 
 **The format.** `--format` or the column `format`, else the name, else what the content shows. One that no extractor reads (`sra`, `bam`, `vcf`, any label) keeps the hashes and the groups, and every output says that the content was not checked: `format_unknown` is skipped by `no_extractor`. A label Colligo recognises by its magic (`sra`, `bam`, `cram`, `sam`, `zip`) on another content is `format_declared`, `blocking`. `files.format_confidence` is `declared` for a format that was given and `inferred` otherwise.
 
-`colligo adopt --manifest list.csv` adopts in batch from a CSV with the columns `path` and `sample`, and optionally `format` and `md5`; another column is refused, and a relative path is relative to the folder of the list. The library is the `adopt` package (`Check`, `Adopt`, `ReadList`); the command is in §16. The outboard file of each one waits for `manifest export`.
+`colligo adopt --manifest list.csv` adopts in batch from a CSV with the columns `path` and `sample`, and optionally `format` and `md5`; another column is refused, and a relative path is relative to the folder of the list. The library is the `adopt` package (`Check`, `Adopt`, `ReadList`); the command is in §16. The outboard file of each one is written by `manifest export` (§13).
 
 ---
 
@@ -821,19 +822,36 @@ Order of cost, from largest to smallest: network, decompression, parser, hash, d
 
 ## 13. Manifest and attestation
 
-`colligo manifest export --out m.json` produces JSON with:
+`colligo manifest export --out m.json` writes what a study holds, for who receives a copy of its files. It is JSON with:
 
-- `schema_version`, `study_id`, `classification`, `redacted`, `created_at`
+- `schema_version` (`manifest.SchemaVersion`, 1), `study_id`, `classification`, `redacted`, `created_at`
 - `tool`: version, git SHA
-- `files[]`: `id`, `name` or `opaque_id`, `size`, `format`, `group_size`, `blake3_root`, `outboard` (reference to the outboard file that accompanies the manifest), `md5`, `sha256`, `reads`, `bases`, `custody_state`, `last_verified_at`
-- `derived[]`: `id`, `builder`, `builder_version`, `params_hash`, `parents[]`
-- `references[]`: `assembly`, `release`, `release_confidence`, `chromosome_naming`, `seqcol_digest`, `coord_digest`, `asset_kind`
+- `files[]`: `id`, `name`, `source`, `experiment`, `sample`, `url`, `size`, `format`, `group_size`, `blake3_root`, `outboard`, `md5`, `sha256`, `reads`, `bases`, `custody_state`, `last_verified_at`
+- `derived[]`: `id`, `builder`, `builder_version`, `params_hash`, `parents[]`; empty until a study records derived files
+- `references[]`: `file_id`, `asset_kind`, `assembly`, `release`, `release_confidence`; `chromosome_naming`, `seqcol_digest` and `coord_digest` enter with `compat` (Slice 6)
 
 It never contains: salt, credential, URL of a restricted study, real name of a restricted study.
 
-`colligo attest --manifest m.json --root dir` compares the local collection against the manifest and reports, per file: missing, size divergent, diverging groups with indexes, or conforming. The verification is slice against root: whoever attests does not need to trust whoever produced the manifest beyond the root. Readable output and `--json`. Exit code 0 if everything conforms, 3 if not.
+**What it says of a file.** `name` is relative to one folder, the folder of the study or the one of `--root`, with `/` between its parts. The content is what the last read of the file found, taken from the facts and the groups the study keeps: `manifest export` reads no file again, and refuses to write groups that do not lead to the root of the file. A file no longer trusted keeps its content, and `custody_state` (§16, "`status`") says how far the study trusted it at `created_at`. A file the study never read has only its names and its custody. A superseded file is left out: the one in its place is there. A name that is not UTF-8 cannot be in a JSON document, and is an error that names it.
 
-Attestation works with a redacted manifest, because hashes are not sensitive.
+**The outboard.** A file of more than one group has `outboard`: the name, relative to the manifest, of a file with the inner nodes of its BLAKE3 tree in the Bao format, down to groups of 8 MiB (§7). They are in the folder `<manifest>.outboard`, each named after its root (`<root>.obao13`), 64 bytes for each group but one: 8 kB for a file of 1 GB. They are written before the manifest, and those of an earlier export stay. A file of one group has none, since its root is the group.
+
+**The attestation.** `colligo attest --manifest m.json --root dir` compares the files of a folder with the manifest. A file that has the size the manifest gives is read once, for its root and its groups alone. Its `state` is:
+
+| State            | When                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `conforming`     | its bytes lead to the root of the manifest                                                               |
+| `diverging`      | they do not; `diverging_groups` holds the index of each 8 MiB group that differs, counted from 0         |
+| `size_divergent` | it has another size, and was not read                                                                    |
+| `missing`        | no file has its name                                                                                     |
+| `unreadable`     | it cannot be read, is not a regular file, or changed during the read                                     |
+| `not_attestable` | the study never read it, so the manifest has no root for it                                              |
+
+Whoever attests needs to trust nothing of the manifest but the roots. The nodes of an outboard are checked against the root before they are used, so a damaged or a forged outboard never points at the wrong group: the file is `diverging`, without its groups, and the reason says why. Exit code 0 if every file conforms, 3 if one does not or if the manifest lists none. Files of the folder that the manifest does not list are not looked for, and the report says so.
+
+A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, or when a root, a size or a group size is not one it can use (`manifest.FormatError`, exit 1).
+
+A redacted manifest comes with the restricted mode (Slice 6). Hashes are not sensitive, so it will be attested in the same way, once there is a list of which file each opaque name stands for; until then `attest` refuses one.
 
 ### Certificate
 
@@ -847,11 +865,11 @@ The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` 
 
 ### Lockfile
 
-`colligo lock` generates `colligo.lock`: the manifest reduced to what an analysis needs to pin, in text, sorted and stable, made to be versioned in the analysis repository — the `go.sum` of data.
+`colligo lock` writes `colligo.lock`: the manifest reduced to what an analysis needs to pin, in text, sorted and stable, made to be versioned in the analysis repository — the `go.sum` of data.
 
 One logical line per entry: relative name, `blake3_root`, size, format, and the confirmed identities (`release`, `seqcol_digest`, `coord_digest`, `reads`, `bases`). No timestamps, so that the diff between two commits shows only what actually changed.
 
-The format, written by `manifest.WriteLock`, which `get` uses today and `colligo lock` will reuse:
+The format, written by `lockfile.Write` for `colligo lock` and for `get`, and read by `lockfile.Read`:
 
 ```
 colligo-lock 1
@@ -859,7 +877,11 @@ SRR0000001_1.fastq.gz blake3=<64 hex> size=1843 format=fastq/gzip reads=30 bases
 "a name with spaces.gtf" blake3=<64 hex> size=512 format=gtf release=gencode-44 coord=<digest>
 ```
 
-The first line is `colligo-lock` and the version (`manifest.LockSchemaVersion`, 1). Then one line per file, sorted by name (byte order): the name relative to the lock, then `blake3=` and `size=`, always, then `format=` (`<content>/<container>`, the content alone for a plain file, the container alone when the content is unknown), `reads=`, `bases=`, `release=`, `seqcol=` and `coord=`, in that order and each only when known. A name that holds a space, a quote, a backslash, `=` or a control character is written quoted, as Go's `strconv.Quote` does; a field value that would need quoting is refused, as are a name that appears twice and an entry without a 64-character root. `manifest.LockEntryFor` takes an entry from a `verifier.FileReport`. A file that is `invalid` never enters a lock.
+The first line is `colligo-lock` and the version (`lockfile.SchemaVersion`, 1). Then one line per file, sorted by name (byte order): the name relative to the folder of the lock, or to the one of `--root`, then `blake3=` and `size=`, always, then `format=` (`<content>/<container>`, the content alone for a plain file, the container alone when the content is unknown), `reads=`, `bases=`, `release=`, `seqcol=` and `coord=`, in that order and each only when known. A name that holds a space, a quote, a backslash, `=` or a control character is written quoted, as Go's `strconv.Quote` does; a field value that would need quoting is refused, as are a name that appears twice and an entry without a 64-character root. `verifier.LockEntry` takes an entry from a file that was read in full. `release=` enters only when an official checksum confirms it (`gencode-44`), never because a header says so, and `coord=` with `compat` (Slice 6). A file that is `invalid` never enters a lock.
+
+**Reading a lock** is strict: a line that is not understood may pin a file nobody would check, so nothing of the lock is used and the command is a usage error with the number of the line (`lockfile.FormatError`). That holds for another version, a field this colligo does not know, a name that is absolute, leads outside its folder or is there twice, a line without `blake3=` or `size=`, a merge conflict left in the file, and a last line without its line break, which is how a file that was cut ends.
+
+**Writing over a lock.** The new lock takes the place of the old one whole or not at all, and is not written when nothing changed. Colligo says how many lines were added, changed or are no longer there. A file there that does not start as a lock is not replaced, and is a usage error; a lock that is broken after its first line is replaced, since writing it again is how it is mended.
 
 `colligo check --lock colligo.lock` at the start of the pipeline checks the local collection against the lock and fails closed. It does not require a database: it is the light door. The diff of the lock between two versions of the analysis shows exactly which entry changed — a release from 44 to 45, a replaced file.
 
@@ -960,7 +982,7 @@ After a file is `done`, `fetch` writes its row of `reference_assets`: the kind, 
 
 ## 16. CLI
 
-Implemented today: `check`, `validate`, `get` (see "`get`" below), `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--debug`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--files-from` (for `check`, `validate` and `identify`) and `--source` (ENA only, with paths or with `--samplesheet`). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
+Implemented today, of the light door: `check`, `validate`, `get`, `lock`, `attest`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--debug`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--lock` with `--root`, `--files-from` (for `check`, `validate`, `lock` and `identify`) and `--source` (ENA only, with paths or with `--samplesheet`). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
 
 `--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
 
@@ -981,8 +1003,9 @@ Implemented today: `check`, `validate`, `get` (see "`get`" below), `identify` (F
 | `--debug`               | 3     | logs each metadata request to stderr; never a response body (implemented, see "Debug log")                                       |
 | `explain`               | 2     | the long explanation of a diagnosis of the `diagnoses/` catalogue, offline (see "Text output")                                   |
 | `get`                   | 3     | accession → download with overlapped verification → `samplesheet.csv` + `colligo.lock`; no database (implemented, see below)     |
-| `lock`                  | 4     | generates `colligo.lock` from loose files or from a study                                                                        |
-| `check --lock`          | 4     | checks the collection against a `colligo.lock`                                                                                   |
+| `lock`                  | 4     | pins loose files, or those of a study, in a `colligo.lock` (implemented, see "`lock`" below)                                     |
+| `check --lock`          | 4     | checks the files a `colligo.lock` pins and fails closed (implemented, see "`lock`" below)                                        |
+| `attest`                | 4     | compares the files of a folder with the manifest that came with them (implemented, see "`attest`" below)                         |
 | `compat`                | 6     | compares coordinate systems between FASTA, `.fai`, BAM, VCF, GTF, BED                                                            |
 | `verify` (no database)  | —     | standalone with `--expected` or a checksums file; today `check --expected` and `check --cross-check` cover the use; `verify` without a study database exits 1 and says so |
 | `check --cross-extract` | —     | runs the Go and an external extractor on the same file and compares the facts; only with an external extractor present           |
@@ -1012,7 +1035,7 @@ Implemented today: `check`, `validate`, `get` (see "`get`" below), `identify` (F
 - **With a samplesheet.** `check --samplesheet <file.csv> --source ena[:<accession>]` takes the files and their pairs from the samplesheet and what is declared from the source. The accession is deduced from the local files the samplesheet lists, as from path arguments; a remote entry takes no part in the link. Each listed file is linked to a declared file by name or by MD5 exactly as above, and every samplesheet check (`pair_*`, `sheet_*`, `read_failed`) runs as without `--source`. The run is compared only when its files passed those checks, so a swapped line skips the bases of both runs, naming the pair assertion that failed, and the verdict names the samplesheet when no run's own comparison failed. A file the samplesheet lists and the source does not is `source_file_unlisted`; a declared file the samplesheet leaves out is `source_file_missing`. No assertion of its own was added: a line that joins the files of two runs already fails `pair_count`, `pair_ids` or `pair_order`, because every header form measured carries the run accession or the instrument coordinates (`VALIDATION.md`, "Mate IDs"); only IDs renumbered by a tool (`seqtk rename`, `rename.sh`) would pass, and then nothing in the content tells the runs apart: each run still has all its files, so its bases match.
 - **Exit code.** The worst severity over the files, the runs and the response, as for `check`.
 
-The `--json` output of `check` and `validate` is an object with `schema_version` (today 2), `files[]` (`path`, `status`, `container`, `content`, `size`, `reads`, `bases`, `blake3_root`, `md5`, `sha256`, `assertions[]`), `skipped`, `skipped_directory_links`, `source` and `exit_code`. Each assertion carries `id` (from the `diagnoses/` catalogue), `mode`, `severity`, `passed`, `skipped`, `skipped_by`, `declared` and `observed`, and, when it failed, `observation`, `probable_cause` and `suggested_action`. `source` is present only with `--source`: `id`, `accession`, `accession_from` (`link`, `deduced` or `normalized`, absent when the accession was typed as it is used; see "Input"), `assertions[]` (the issues of the response) and `runs[]`, each with `accession`, `layout`, `status`, `declared` (`read_count`, `base_count`, `null` when not declared), `files[]` (`name` as the source lists it, `local` the file that stands for it or `null`, `linked_by` `"name"` or `"md5"` when `local` is set, `md5`, `size`) and `assertions[]`. A new field requires bumping `schema_version`; version 2 added `source`, and `linked_by`, `accession_from`, and the `reads` and `bases` of each file, added before version 2 was released, are part of it. `reads` and `bases` are what the single read counted in a FASTQ, plain or compressed, that was read whole and is structurally valid; they are absent, never 0, for `--quick`, for FASTA and GTF, for a file that is unreadable, invalid or that changed during the read.
+The `--json` output of `check` and `validate` is an object with `schema_version` (today 2), `files[]` (`path`, `status`, `container`, `content`, `size`, `reads`, `bases`, `blake3_root`, `md5`, `sha256`, `assertions[]`), `skipped`, `skipped_directory_links`, `source` and `exit_code`. Each assertion carries `id` (from the `diagnoses/` catalogue), `mode`, `severity`, `passed`, `skipped`, `skipped_by`, `declared` and `observed`, and, when it failed, `observation`, `probable_cause` and `suggested_action`. `--lock` adds no field: what it found is in the assertions `lock_mismatch` and `lock_field_mismatch` of each file. `source` is present only with `--source`: `id`, `accession`, `accession_from` (`link`, `deduced` or `normalized`, absent when the accession was typed as it is used; see "Input"), `assertions[]` (the issues of the response) and `runs[]`, each with `accession`, `layout`, `status`, `declared` (`read_count`, `base_count`, `null` when not declared), `files[]` (`name` as the source lists it, `local` the file that stands for it or `null`, `linked_by` `"name"` or `"md5"` when `local` is set, `md5`, `size`) and `assertions[]`. A new field requires bumping `schema_version`; version 2 added `source`, and `linked_by`, `accession_from`, and the `reads` and `bases` of each file, added before version 2 was released, are part of it. `reads` and `bases` are what the single read counted in a FASTQ, plain or compressed, that was read whole and is structurally valid; they are absent, never 0, for `--quick`, for FASTA and GTF, for a file that is unreadable, invalid or that changed during the read.
 
 ### `get`
 
@@ -1033,6 +1056,49 @@ The `--json` output of `check` and `validate` is an object with `schema_version`
 - **Exit codes.** `RELIABILITY.md` §1, over the files and the comparison: 0 when the study is complete and nothing was found; 1 for a usage error (no accession, more than one, an accession the ENA pattern refuses, `--jobs` below 1), with nothing requested, and for a directory another colligo process is writing in (§5), with nothing downloaded; 2 when anything is `fatal` (a file changed on disk, a checksum that does not match, a journal that does not match the disk, a failure of the source or of the disk before the start, too little free space); 3 when anything is `blocking` (a file not `done`, a run that does not match the source, a run for which the source lists no file, a samplesheet or lock that could not be written over a file of the user); 4 when interrupted, with every file keeping its verified bytes. `--permissive` turns 3 into 0 and never touches 2.
 
 The `--json` document of `get` (`render/json.GetSchemaVersion`, 1) is an object with `schema_version`, `accession`, `complete`, `downloads[]` (`run`, `name`, `status`, `error`, `action`), `samplesheet` and `lock` (the paths written, absent when not written), `removed[]`, `kept[]` (`name`, `edited`), `excluded[]` (`run`, `reason`), `files[]` and `source` as in `check`, and `exit_code`.
+
+### `lock`
+
+`colligo lock [flags] <path>...` pins files in a `colligo.lock` (§13), and `colligo check --lock` checks them later. With `--config` or `--db` it pins the files of a study: that is the heavy door, and `main.go` sends it there.
+
+**Loose files.** Each file is read once and goes through what `check` does to it; the ones that pass enter the lock, with the release that an official checksum confirms (`identity`). An argument may be a file of a format colligo does not read (a BAM, a VCF, an SRA archive): it is pinned by its bytes, and the report says that its content was not checked. In a folder the files are the ones `check` takes. The lock itself is never one of them.
+
+- **Flags.** `--out` (default `colligo.lock`), `--root` (the folder the names are relative to, by default the one of the lock), `--recursive`, `--files-from`, `--jobs`, `--permissive`, `--json`, `--quiet`, `--verbose`, `--color` and `--debug`.
+- **Before the read.** Without a path, with a file outside the root, or with another file under the name of the lock, it is a usage error and nothing is read.
+- **Output.** The report of `check`, then one line with what became of the lock: `wrote colligo.lock: 4 files (0 added, 1 changed, 0 no longer there)`, or `already pins 4 files: nothing changed`. `--json` is the document of `check`, and the line goes to stderr. With a file that does not pass, the lock is not written; `--permissive` pins the others.
+- **Exit codes** are those of `check`.
+
+**The files of a study.** `colligo lock --config colligo.toml` takes what the last read of each file found and reads none again; `--db`, `--journal-mode` and `COLLIGO_DB_PATH` are as for `fetch`. The lock is, byte for byte, the one of the same files given as paths, but for `release=`, which here comes from the study (`reference_assets`, `confirmed` only), and `seqcol=`, which a study does not record until Slice 6. A file can be pinned while nothing tells it from the content of its last read: it is under custody, at its path, with the `stat` of its baseline and without an open `blocking` or `fatal` row of `discrepancies`. A read older than the window still counts, with a line that says how many are. With a file that cannot be pinned the lock is not written, and the file is named with its custody and the reason; `--permissive` pins the others. The run is a row of `tool_runs` with `step` `lock`. `--json` writes `{schema_version: 1, lock, files, stale, changes: {new, added, removed, changed}, left_out[]: {path, custody, reason}, exit_code}`; `changes` is `null` when the lock was not written.
+
+| Exit | When                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- |
+| 0    | the lock pins every file of the study                                                                                      |
+| 1    | usage or configuration, no study database, or another colligo process working on the study (§5)                             |
+| 2    | fatal: a file is gone or no longer matches what was verified, even when `--permissive` pins the others; the database failed |
+| 3    | blocking: a file cannot be pinned, the study holds none, or the clock is behind the last event of the study (M13)           |
+| 4    | interrupted                                                                                                                |
+
+**`check --lock <file>`** reads each file the lock pins once, in the folder of the lock or in `--root`, and checks it as `check` does and against its line:
+
+- Other bytes are `lock_mismatch`, `fatal` (`RELIABILITY.md` M1): the file is not the pinned one. A file that is not there is `read_failed`, `fatal`.
+- The bytes are the pinned ones and the lock says of them what the content does not (`reads=21` where there are 20, another release than the one an official checksum confirms): `lock_field_mismatch`, `blocking`. Something the lock says and this colligo cannot tell from the content (`coord=`, a `release=` that its table does not have) is the same assertion with `skipped: true` and `skipped_by: "not_derived"`: it is listed under "Not checked", and the verdict says it has gaps.
+- `--permissive`, `--quick`, `--expected`, `--format`, `--samplesheet`, `--files-from`, `--source`, `--recursive` and paths do not go with it and are usage errors: a file that is not the pinned one always fails, and the lock says which files to read. `--json`, `--jobs`, `--cross-check` and `--certificate` work as in `check`.
+- A file of the folder that the lock does not list is not looked for, and the report says so.
+
+### `attest`
+
+`colligo attest --manifest <manifest.json> [--root <dir>]` compares the files of a folder with the manifest that came with them (§13): no database, no configuration and no network. The library is `manifest.Attest`.
+
+- **Flags.** `--root` (the folder of the manifest by default), `--jobs`, `--json`, `--quiet`, `--verbose` and `--color`. A path argument is a usage error: the manifest says which files to read.
+- **Output.** A verdict (`✓ CONFORMS  3 files of the study demo are what its manifest lists  exit 0`, `✗ DOES NOT CONFORM`, `✗ NOTHING ATTESTED` for a manifest without files), a line per file that does not conform with its state and the reason (`✗ aligned.bam  diverging: groups 0 and 2 of 4 differ`), the ones that do with `--verbose`, checked and not checked, and a footer with the count of each state, the bytes read and the date of the manifest. Under "Not checked" are the files the manifest does not list and, when there are such, how many files that conform the study itself did not hold as `verified` when it wrote the manifest. `--json` writes `{schema_version: 1, manifest, root, study_id, created_at, files[]: {id, name, state, diverging_groups, reason, custody_state}, exit_code}`.
+
+| Exit | When                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| 0    | every file the manifest lists conforms                                                          |
+| 1    | usage, a manifest that is not there or cannot be used, or a `--root` that is not a folder       |
+| 2    | fatal: colligo itself failed (`RELIABILITY.md` M9)                                              |
+| 3    | a file is `diverging`, `size_divergent`, `missing`, `unreadable` or `not_attestable`, or there is none |
+| 4    | interrupted                                                                                     |
 
 ### `identify`
 
@@ -1151,8 +1217,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `verify`        | 3, 4  | with a database: funnel of §7 and `--scrub` (implemented, see "`verify`" below)                                       |
 | `status`        | 3     | state of the study (implemented, see "`status`" below); `--require-complete` (Slice 5) exits 3 if incomplete             |
 | `adopt`         | 4     | takes files already on disk under custody (implemented, see "`adopt`" below)                                          |
-| `manifest`      | 4     | exports a portable manifest                                                                                             |
-| `attest`        | 4     | compares the collection against a manifest                                                                              |
+| `manifest`      | 4     | `manifest export` writes the portable manifest of a study (implemented, see "`manifest export`" below)                  |
 | `recheck`       | 5     | `--upstream`: re-queries the source and compares with the stored one                                                    |
 | `doctor`        | 7     | environment diagnosis                                                                                                   |
 | `redact-report` | 7     | bug report safe to publish                                                                                              |
@@ -1249,6 +1314,23 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 - **The funnel.** For each experiment and each sample recorded, the files declared (every row that is not `superseded`), downloaded or adopted (`done` or `adopted`) and verified (custody `verified`); a sample the source declared without any file has the line `0 → 0 → 0`. An experiment is complete when it holds at least one file, every file is `done` or `adopted`, the files that `fetch` holds are as many as `expected_file_count`, the count the source declared at the last fetch, and no sample is without a file (`RELIABILITY.md` M6). An adopted file never stands for one the source declared, and an experiment that only `adopt` made is never complete: no one declared how many files it has. A sample whose only rows are `superseded` is not without a file: the source declared one.
 - **Output.** A line per experiment (`ena:PRJEB0001  complete: 24 files (24 declared by the source) → 24 downloaded → 23 verified`), which ends with `; 1 sample without any file the source lists to download: ERR1` when there are such samples, and one per sample; the count of each custody state; a line per file that is `invalid`, `stale` or `unverified`, in this order, with its reason; one line for the files that are `adopted`; a line per content that files of two or more samples share (`RELIABILITY.md` M19), references left out; a line per `superseded` file with the path of the file that superseded it (session 3.7); the open rows of `discrepancies` by severity, each `fatal` and `blocking` one with its field, file and observation; the interruption of M7 with the command that resumes it; and a verdict: `✓ COMPLETE AND VERIFIED`, `COMPLETE` with how many files are verified and how many adopted, `INCOMPLETE` with the reason (`not every declared file is downloaded`, or, when no experiment lacks that, `not every adopted file is under custody`, `no source has declared how many files the experiment has`, or `a sample has no file the source lists to download`), or `✗ FATAL`. `--json` writes `{schema_version: 1, at, window, complete, experiments[]: {experiment, source, id, expected_files, adopted, declared, downloaded, verified, complete, samples[]: {accession, declared, downloaded, verified}, samples_without_files[]}, custody: {verified, adopted, stale, unverified, invalid}, files[]: {path, experiment, sample, origin, status, custody, reason, last_verified_at}, superseded[]: {path, experiment, sample, superseded_by}, duplicates[]: {blake3_root, files[]: {path, experiment, sample}}, open_discrepancies: {fatal, blocking, advisory}, discrepancies[]: {severity, field, step, experiment, path, declared, observed}, interrupted: {step, started_at, cancelled, running, not_done, not_adopted, not_verified, stale} or null, exit_code}`. `running` is true when that run has not ended and still holds the lock of the study (§5): the text then says it is still running, and gives no command to resume it. `not_done` counts the files a `fetch` moves, `not_adopted` the ones an `adopt` did not read, and `stale` the files no command repairs, which the message says to remove so that `fetch` downloads them again, unless they were adopted (`RELIABILITY.md` M7).
 - **Exit codes.** 0 unless something is fatal; 1 for usage, configuration or no database; 2 for an open `fatal` row of `discrepancies` or a file under custody gone from its path; 4 interrupted. An incomplete study, a `stale` or `unverified` file, and an open `blocking` row are 0: `--require-complete`, which exits 3, is Slice 5.
+
+### `manifest export`
+
+`colligo manifest export --out <manifest.json> [flags]` writes the manifest of the study and its outboards (§13). The library is `custody.Export`; the command is `cmd/colligo/internal/heavy`. It takes the `stat` of each file under custody and reads no content.
+
+- **Configuration.** `--config`, `--db`, `--journal-mode` and `COLLIGO_DB_PATH` as for `fetch`. `--out` is required. `--root` is the folder the names are relative to, by default the folder of the study. No argument.
+- **Before it starts.** A file under the name of `--out` that is not a manifest of colligo is not replaced, and is a usage error.
+- **The run.** One row of `tool_runs` with `step` `manifest`, and the lock of the study (§5), so the manifest is of one state of the study.
+- **Output.** `colligo manifest export: 3 files of the study demo: 2 verified, 1 adopted`, a line per file that is `invalid`, `stale` or `unverified` with its reason, and a verdict, which names the folder of the outboards when there is one. `--quiet` keeps the verdict. There is no `--json`: the manifest is the document.
+
+| Exit | When                                                                                                                                   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | the manifest was written, whatever the custody of its files                                                                            |
+| 1    | usage or configuration, no study database, a file outside `--root`, or another colligo process working on the study (§5)                |
+| 2    | fatal: the disk or the database failed, or what the study kept of a file does not lead to its root                                     |
+| 3    | blocking: the study holds no file, or the clock is behind the last event of the study (M13)                                            |
+| 4    | interrupted                                                                                                                            |
 
 ---
 

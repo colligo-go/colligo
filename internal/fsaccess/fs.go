@@ -2,6 +2,7 @@ package fsaccess
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -181,6 +182,42 @@ func renameIfAbsent(from, to string) error {
 		return err
 	}
 	return os.Rename(from, to)
+}
+
+// WriteAtomically puts data at p through a file beside it, so that a crash
+// leaves there what was before or all of data, and it returns once both the
+// bytes and the name are on the disk.
+func WriteAtomically(fsys FS, p Path, data []byte) (err error) {
+	temp := func(a FSAccess) string { return p(a) + ".tmp" }
+	f, err := fsys.OpenWrite(temp)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if n, err := f.WriteAt(data, 0); err != nil || n != len(data) {
+		return errors.Join(err, shortWrite(n, len(data)))
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := fsys.Replace(temp, p); err != nil {
+		return err
+	}
+	return fsys.SyncDir(p)
+}
+
+func shortWrite(n, want int) error {
+	if n == want {
+		return nil
+	}
+	return fmt.Errorf("wrote %d of %d bytes", n, want)
 }
 
 // SizeOf is the size of the file at p, 0 when there is none.

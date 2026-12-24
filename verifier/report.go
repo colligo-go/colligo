@@ -30,8 +30,8 @@ const (
 const SchemaVersion = 2
 
 // FileReport is the outcome of one file. PairAs, when set, is the name the
-// file pairs under in place of Name: a file kept in a directory of its own
-// pairs as if it were beside its mates.
+// file pairs under in place of Name, for a file kept in a directory of its
+// own. Identity is set when Options asked for it.
 type FileReport struct {
 	Name       secret.Name       `json:"path"`
 	Status     string            `json:"status"`
@@ -46,6 +46,7 @@ type FileReport struct {
 	Assertions []model.Assertion `json:"assertions"`
 	Result     facts.Result      `json:"-"`
 	PairAs     secret.Name       `json:"-"`
+	Identity   *Identification   `json:"-"`
 
 	passStatus string
 }
@@ -109,6 +110,7 @@ type Report struct {
 	Source          *SourceReport `json:"source,omitempty"`
 	Quick           bool          `json:"-"`
 	FromSamplesheet bool          `json:"-"`
+	FromLock        bool          `json:"-"`
 	Elapsed         time.Duration `json:"-"`
 }
 

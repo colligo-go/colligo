@@ -20,15 +20,14 @@ func TestAFailedWriteOfAnOutputLeavesTheOldOneOrTheNewOneWhole(t *testing.T) {
 		kind fsaccess.OpKind
 		base string
 		err  error
-		op   string
 	}{
-		{fsaccess.OpOpenWrite, "samplesheet.csv.tmp", syscall.EACCES, "open"},
-		{fsaccess.OpTruncate, "samplesheet.csv.tmp", syscall.EIO, "truncate"},
-		{fsaccess.OpWrite, "samplesheet.csv.tmp", syscall.ENOSPC, "write"},
-		{fsaccess.OpWrite, "samplesheet.csv.tmp", fsaccess.ErrShortWrite, "write"},
-		{fsaccess.OpSync, "samplesheet.csv.tmp", syscall.EIO, "fsync"},
-		{fsaccess.OpReplace, "samplesheet.csv", syscall.EXDEV, "rename"},
-		{fsaccess.OpSyncDir, "samplesheet.csv", syscall.EIO, "sync the directory of"},
+		{fsaccess.OpOpenWrite, "samplesheet.csv.tmp", syscall.EACCES},
+		{fsaccess.OpTruncate, "samplesheet.csv.tmp", syscall.EIO},
+		{fsaccess.OpWrite, "samplesheet.csv.tmp", syscall.ENOSPC},
+		{fsaccess.OpWrite, "samplesheet.csv.tmp", fsaccess.ErrShortWrite},
+		{fsaccess.OpSync, "samplesheet.csv.tmp", syscall.EIO},
+		{fsaccess.OpReplace, "samplesheet.csv", syscall.EXDEV},
+		{fsaccess.OpSyncDir, "samplesheet.csv", syscall.EIO},
 	}
 	for _, c := range cases {
 		t.Run(string(c.kind)+" "+c.err.Error(), func(t *testing.T) {
@@ -42,10 +41,11 @@ func TestAFailedWriteOfAnOutputLeavesTheOldOneOrTheNewOneWhole(t *testing.T) {
 			})
 			err := writeAtomically(faulty, name, []byte(next))
 			var disk *downloader.DiskError
-			if !errors.As(err, &disk) || disk.Op != c.op {
-				t.Fatalf("got %v, want a DiskError of %s", err, c.op)
+			short := errors.Is(c.err, fsaccess.ErrShortWrite)
+			if !errors.As(err, &disk) || disk.Name != name || errors.Is(err, c.err) == short {
+				t.Fatalf("got %v, want a DiskError of the samplesheet for %v", err, c.err)
 			}
-			if errors.Is(c.err, fsaccess.ErrShortWrite) && !strings.Contains(err.Error(), fmt.Sprintf("wrote %d of %d bytes", len(next)/2, len(next))) {
+			if short && !strings.Contains(err.Error(), fmt.Sprintf("wrote %d of %d bytes", len(next)/2, len(next))) {
 				t.Fatalf("a short write must say how much was written: %v", err)
 			}
 			for _, moment := range []string{"after the failure", "after a power loss"} {

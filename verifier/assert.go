@@ -11,10 +11,13 @@ import (
 	"github.com/colligo-go/colligo/diagnoses"
 	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/format"
+	"github.com/colligo-go/colligo/lockfile"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
 
+// Expected is what a file is held to. Lock is its line of a colligo.lock,
+// which is compared before anything else.
 type Expected struct {
 	MD5    string
 	SHA256 string
@@ -22,6 +25,7 @@ type Expected struct {
 	Size   *int64
 	Reads  *int64
 	Bases  *int64
+	Lock   *lockfile.Entry
 }
 
 func AssertionIDs() []string {
@@ -32,6 +36,7 @@ func AssertionIDs() []string {
 		diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads, diagnoses.PairSameMate, diagnoses.PairMissing, diagnoses.MateCollapsed,
 		diagnoses.ExtensionMismatch, diagnoses.TrailingBlankLines,
 		diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
+		diagnoses.LockMismatch, diagnoses.LockFieldMismatch,
 		diagnoses.SourceStatus, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 		diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed,
 	}
@@ -89,6 +94,9 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 	var out []model.Assertion
 	if strings.HasSuffix(name.String(), partialSuffix) {
 		out = append(out, newAssertion(diagnoses.InputPartial, false, diagnoses.Values{Declared: "a finished download", Observed: partialSuffix}))
+	}
+	if exp.Lock != nil {
+		out = append(out, lockedBytes(*exp.Lock, res))
 	}
 	stages := []stage{
 		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
@@ -193,7 +201,7 @@ func structureFacts(res facts.Result) (container, content *structureFact) {
 
 func wholeFileConfirmedBy(as []model.Assertion) string {
 	for _, a := range as {
-		if a.Passed && !a.Skipped && (a.ID == diagnoses.ChecksumMismatch || a.ID == diagnoses.SizeMismatch) {
+		if a.Passed && !a.Skipped && (a.ID == diagnoses.ChecksumMismatch || a.ID == diagnoses.SizeMismatch || a.ID == diagnoses.LockMismatch) {
 			return a.ID
 		}
 	}
@@ -206,6 +214,8 @@ func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
 	case present:
 	case confirmedBy == diagnoses.ChecksumMismatch:
 		observed, passed = "absent; the whole file matches its checksum", true
+	case confirmedBy == diagnoses.LockMismatch:
+		observed, passed = "absent; the file is the one the lock pins", true
 	case confirmedBy == diagnoses.SizeMismatch:
 		observed, passed = "absent; the file has the declared size", true
 	default:

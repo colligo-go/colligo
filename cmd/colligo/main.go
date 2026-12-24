@@ -29,10 +29,15 @@ commands:
   check      facts and assertions of loose files or a directory;
              --files-from reads the paths from a list;
              --samplesheet checks an nf-core samplesheet against the content;
-             --source ena compares them with what ENA declares
+             --source ena compares them with what ENA declares;
+             --lock checks the files a colligo.lock pins
   validate   structural validation of the format only
   get        download the FASTQ files of an ENA accession, verified, with
              an nf-core samplesheet.csv and a colligo.lock
+  lock       pin the files of an analysis, or of a study, in a colligo.lock
+             to keep in version control beside it
+  attest     compare the files of a folder with the manifest that came with
+             them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
   fetch      download ENA runs and GENCODE releases into a study database,
@@ -43,6 +48,7 @@ commands:
              was verified; a stat is never taken for a read
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
+  manifest   export what a study holds, for who receives a copy of its files
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.
@@ -79,6 +85,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return verifier.ExitFatal
 		}
 		return runIdentify(args[1:], stdout, stderr, table)
+	case "lock":
+		if givesStudy(args[1:]) {
+			break
+		}
+		table, err := identity.Embedded()
+		if err != nil {
+			fmt.Fprintf(stderr, "colligo: %v\nthe embedded table is unusable; nothing was pinned\n", err)
+			return verifier.ExitFatal
+		}
+		return runLock(args[1:], stdout, stderr, table)
+	case "attest":
+		return runAttest(args[1:], stdout, stderr)
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
 	case "version", "--version":
@@ -109,6 +127,8 @@ type settings struct {
 	samplesheet string
 	source      string
 	filesFrom   string
+	lock        string
+	root        string
 }
 
 func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.FlagSet, *settings) {
@@ -128,6 +148,8 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 		fs.BoolVar(&s.certificate, "certificate", false, "write <file>.colligo-cert.json next to each file")
 		fs.Var(&s.expected, "expected", "key=value declaration: md5, sha256, blake3, size, reads, bases (one file only)")
 		fs.StringVar(&s.samplesheet, "samplesheet", "", "check an nf-core samplesheet (CSV) against the content of the files it lists")
+		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
+		fs.StringVar(&s.root, "root", "", "folder where the files of --lock are, when it is not the folder of the lock")
 		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study), an ENA address, or ena alone to deduce the accession of one run from the file names")
 	}
 	return fs, s
@@ -189,6 +211,14 @@ func (s *settings) inputs(paths []string, stdin io.Reader) (request.Inputs, erro
 		sheet := secret.NewName(s.samplesheet)
 		in.Samplesheet = &sheet
 	}
+	if s.lock != "" {
+		lock := secret.NewName(s.lock)
+		in.Lock = &lock
+	}
+	if s.root != "" {
+		root := secret.NewName(s.root)
+		in.Root = &root
+	}
 	if err := addList(&in, s.filesFrom, stdin); err != nil {
 		return request.Inputs{}, err
 	}
@@ -212,6 +242,14 @@ func addList(in *request.Inputs, filesFrom string, stdin io.Reader) error {
 
 func (s *settings) incompatible(pathCount int) error {
 	switch {
+	case s.lock != "" && s.permissive:
+		return fmt.Errorf("--permissive does not apply to --lock: a file that is not the pinned one always fails")
+	case s.lock != "" && s.quick:
+		return fmt.Errorf("--quick does not apply to --lock: only a full read tells whether a file is the pinned one")
+	case s.lock != "" && len(s.expected) > 0:
+		return fmt.Errorf("--expected does not apply to --lock: the lock says what each file must be")
+	case s.lock != "" && s.format != "":
+		return fmt.Errorf("--format does not apply to --lock: the lock says what each file must be")
 	case s.samplesheet != "" && s.quick:
 		return fmt.Errorf("--quick does not apply to --samplesheet: every listed file is read in full")
 	case s.samplesheet != "" && len(s.expected) > 0:
@@ -237,9 +275,17 @@ func checkRequest(ctx context.Context, req request.Request, expected verifier.Ex
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was checked\n", err)
 		return verifier.ExitFatal
 	}
+	opts := verifier.Options{Format: s.format, Expected: expected, Structure: command == "validate", Quick: s.quick, Jobs: s.jobs}
+	if s.lock != "" {
+		table, err := identity.Embedded()
+		if err != nil {
+			return failed(err, stderr)
+		}
+		opts.Identity = &table
+	}
 	counter, finish := s.presentation.startProgress(stderr)
 	defer finish()
-	opts := verifier.Options{Format: s.format, Expected: expected, Structure: command == "validate", Quick: s.quick, Jobs: s.jobs, Progress: counter}
+	opts.Progress = counter
 	report, err := verifier.Check(ctx, req, fetcher(net, s.presentation.logger(stderr)), opts)
 	finish()
 	if err != nil {

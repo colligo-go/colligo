@@ -104,6 +104,13 @@ func TestJoinOnTheZeroEndpointIsZero(t *testing.T) {
 	}
 }
 
+func TestNoAddressIsTheZeroEndpoint(t *testing.T) {
+	e, err := NewEndpoint("")
+	if err != nil || e != (Endpoint{}) {
+		t.Errorf("no address became a value of its own (%v)", err)
+	}
+}
+
 func TestEndpointRevealKeepsTheQueryThatStringDrops(t *testing.T) {
 	e, err := NewEndpoint("https://example.org/a?api_key=SENTINEL")
 	if err != nil {

@@ -13,6 +13,9 @@ type Endpoint struct {
 }
 
 func NewEndpoint(raw string) (Endpoint, error) {
+	if raw == "" {
+		return Endpoint{}, nil
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return Endpoint{}, err

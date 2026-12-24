@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -30,9 +28,9 @@ const (
 	OriginAdopted = "adopted"
 )
 
-// FileRecord is a file of the study as the store holds it. Name is the
-// absolute path, Path the one relative to the study root. Baseline is nil
-// and LastVerifiedAt empty for a file no read has verified.
+// FileRecord is a file of the study as the store holds it: Name is absolute and
+// Path relative to the study root. An adopted file has no URL, and one that no
+// read has verified no Baseline and no LastVerifiedAt.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -43,6 +41,7 @@ type FileRecord struct {
 	Format         string
 	Name           secret.Name
 	Path           secret.Name
+	URL            secret.Endpoint
 	Status         model.Status
 	Expected       Declared
 	Root           string
@@ -53,7 +52,7 @@ type FileRecord struct {
 
 // Files returns every file of the study, by experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), f.path, f.status,
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
 		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes
 		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
@@ -69,11 +68,14 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			path, md5, sha256, root, at, mt  sql.NullString
 			supersedes                       sql.NullString
 			size, reads, bases, vsize, inode sql.NullInt64
-			status                           string
+			status, url                      string
 		)
-		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &path, &status, &size, &md5, &sha256, &reads, &bases,
+		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
 			&root, &at, &vsize, &mt, &inode, &supersedes); err != nil {
 			return nil, err
+		}
+		if f.URL, err = secret.NewEndpoint(url); err != nil {
+			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)
 		}
 		f.Status = model.Status(status)
 		f.Path = secret.NewName(path.String)
@@ -151,24 +153,6 @@ func (r *Run) MarkStale(ctx context.Context, id FileID, diverging []int, f Findi
 		}
 		return addDiscrepancy(ctx, tx, run, id, model.Assertion{ID: f.Field, Declared: f.Declared, Observed: f.Observed, Severity: model.Fatal}, at)
 	})
-}
-
-// GroupList names group indices as a person reads them: "groups 2, 5 and
-// 7 of 9", counting from 0 as file_groups does.
-func GroupList(groups []int, total int) string {
-	parts := make([]string, len(groups))
-	for i, g := range groups {
-		parts[i] = strconv.Itoa(g)
-	}
-	word := "groups "
-	if len(groups) == 1 {
-		word = "group "
-	}
-	list := strings.Join(parts, ", ")
-	if n := len(parts); n > 1 {
-		list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
-	}
-	return fmt.Sprintf("%s%s of %d", word, list, total)
 }
 
 // SaveFinding records a check that a read by verify failed. It stays open

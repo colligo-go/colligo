@@ -421,13 +421,13 @@ func Compare(f store.FileRecord, groups []string, size int64, read facts.Result)
 	case read.Size != size:
 		where := "the groups verified when it was " + verified + " still match, so bytes were added after them"
 		if len(diverging) > 0 {
-			where = store.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)
+			where = facts.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)
 		}
 		return &store.Finding{Field: "groups_diverged", Declared: fmt.Sprintf("%d bytes", size),
 			Observed: fmt.Sprintf("its size is %d bytes instead of %d, and %s", read.Size, size, where)}, diverging
 	case len(diverging) > 0:
 		return &store.Finding{Field: "groups_diverged", Declared: "the chaining values of file_groups",
-			Observed: store.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)}, diverging
+			Observed: facts.GroupList(diverging, len(groups)) + noLongerMatch(diverging, verified)}, diverging
 	case f.Root != "" && read.RootHex() != f.Root:
 		return &store.Finding{Field: "root_mismatch", Declared: f.Root, Observed: "its BLAKE3 root is " + read.RootHex() + ", not the root the study records"}, nil
 	}

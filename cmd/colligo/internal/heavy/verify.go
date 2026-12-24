@@ -89,7 +89,7 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "colligo verify: it reads the study and takes no path (%s); for loose files use colligo check --expected <md5> <file>\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "colligo verify: it reads the study and takes no path (%s); for loose files use colligo check --expected <md5> <file>\n", secret.NewName(fs.Arg(0)))
 		return verifier.ExitUsage
 	case deep && trust || deep && scrub || trust && scrub:
 		fmt.Fprintln(stderr, "colligo verify: --deep reads every file, --scrub reads some and --trust-mtime reads none: give one")

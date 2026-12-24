@@ -34,6 +34,9 @@ type Options struct {
 	// MD5 computes the MD5 of the file without the rest of Hashes, for the
 	// comparison with the checksums a source publishes.
 	MD5 bool
+	// Tree computes the BLAKE3 root and its groups without the rest of Hashes,
+	// for the comparison with a root that is already known.
+	Tree bool
 	// Sinks receive every byte of the read, in order, each in its own
 	// goroutine beside the hashes and extractors: the .part writer of a
 	// download is one. An error from a sink ends the read and is returned.
@@ -106,8 +109,11 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 
 	var consumers []consumer
+	if opts.Hashes || opts.Tree {
+		consumers = append(consumers, sink(&tree))
+	}
 	if opts.Hashes {
-		consumers = append(consumers, sink(&tree), sink(shah))
+		consumers = append(consumers, sink(shah))
 	}
 	if opts.Hashes || opts.MD5 {
 		consumers = append(consumers, sink(md5h))
@@ -131,8 +137,10 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	if opts.Hashes || opts.MD5 {
 		copy(res.MD5[:], md5h.Sum(nil))
 	}
-	if opts.Hashes {
+	if opts.Hashes || opts.Tree {
 		res.Root, res.Groups = tree.sum()
+	}
+	if opts.Hashes {
 		copy(res.SHA256[:], shah.Sum(nil))
 		digests, err := digestsFact(res)
 		if err != nil {

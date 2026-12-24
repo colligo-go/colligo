@@ -39,6 +39,15 @@ colligo verify --config colligo.toml --scrub           # for every night: the fi
 colligo status --config colligo.toml                   # declared, downloaded and verified, per sample
 ```
 
+`colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ.
+
+```
+colligo lock data/*.fastq.gz refs/*.gtf.gz             # or --config colligo.toml, for the files of a study
+colligo check --lock colligo.lock
+colligo manifest export --config colligo.toml --out study.json
+colligo attest --manifest study.json --root copy/
+```
+
 Colligo helps to read what you type, and says so: an accession taken from a link or deduced from the file names is shown in the report (`Input: accession DRR021374, deduced from the file names`), two runs in one folder are a usage error that lists both instead of a guess, and `colligo check` with no path suggests `colligo check .` instead of checking another folder in silence. A file that is a common mistake (an SRA archive, a BAM, a ZIP, a spreadsheet given as a samplesheet) is named, with what to do. An unknown flag gets "did you mean", and `-h` of each command shows examples and the exit codes.
 
 A failure is stated as a failure, in the first line, with its exit code. This is what `colligo check --source ena:DRR021374 .` prints when read 2 was shortened, a file that is still valid FASTQ:

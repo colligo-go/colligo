@@ -25,6 +25,7 @@ const exitCodes = `exit codes:
 type helpText struct {
 	does     string
 	examples []string
+	exits    string
 }
 
 var helpTexts = map[string]helpText{
@@ -37,6 +38,7 @@ var helpTexts = map[string]helpText{
 			"colligo check --files-from files.txt     check the files listed one per line",
 			"find . -name '*.fastq.gz' | colligo check --files-from -",
 			"colligo check --samplesheet samples.csv  check an nf-core samplesheet against the files it lists",
+			"colligo check --lock colligo.lock        check that the files are the ones an analysis pinned",
 		},
 	},
 	"validate": {
@@ -63,6 +65,30 @@ var helpTexts = map[string]helpText{
 			"colligo check --samplesheet samplesheet.csv --source ena:PRJEB12345   check what get wrote, later",
 		},
 	},
+	"lock": {
+		does: "Reads each file once, checks it as colligo check does, and pins it in colligo.lock: its size and BLAKE3, and the format, the counts and\nthe confirmed release of its content. Kept in version control beside the analysis, the lock says exactly which file changed and when.\nWithout every file valid it writes nothing, unless --permissive. With --config or --db it takes the files of a study.",
+		examples: []string{
+			"colligo lock data/*.fastq.gz refs/*.gtf.gz   pin these files in colligo.lock",
+			"colligo lock --recursive data                every data file of a folder",
+			"colligo lock --root /scratch/run7 --out colligo.lock /scratch/run7/*.bam",
+			"colligo lock --config colligo.toml           the files of a study, without reading them again",
+			"colligo check --lock colligo.lock            later, or at the start of a pipeline",
+		},
+	},
+	"attest": {
+		does: "Compares the files of a folder with a manifest that colligo manifest export wrote: every file it lists is read once, and its bytes must be\nthe ones the study held. A file that differs is told by the 8 MiB groups that do, when the folder <manifest>.outboard came along.\nIt needs no study and trusts nothing of the manifest but the BLAKE3 roots: take it from who holds the data.",
+		examples: []string{
+			"colligo attest --manifest study.json              the files are in the folder of the manifest",
+			"colligo attest --manifest study.json --root data  the files are in data/",
+			"colligo attest --manifest study.json --json",
+		},
+		exits: `exit codes:
+  0  every file the manifest lists is there, with the bytes it gives
+  1  usage error, or a manifest that cannot be used: nothing was read
+  2  fatal: colligo itself failed
+  3  blocking: a file is missing, cannot be read or has other bytes
+  4  interrupted`,
+	},
 	"explain": {
 		does: "Prints the long explanation of a diagnosis id from a report: what it means, why it happens and what to do. It works offline.",
 		examples: []string{
@@ -82,7 +108,11 @@ func printHelp(w io.Writer, command string, fs *flag.FlagSet) {
 			fmt.Fprintf(&b, "  %s\n", e)
 		}
 	}
-	b.WriteString("\n" + exitCodes + "\n\nflags:\n")
+	exits := exitCodes
+	if text.exits != "" {
+		exits = text.exits
+	}
+	b.WriteString("\n" + exits + "\n\nflags:\n")
 	io.WriteString(w, b.String())
 	fs.SetOutput(w)
 	fs.PrintDefaults()
@@ -95,6 +125,9 @@ func argumentsOf(command string) string {
 	}
 	if command == "get" {
 		return "<accession>"
+	}
+	if command == "attest" {
+		return "--manifest <manifest.json>"
 	}
 	return "<path>..."
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/downloader"
 	"github.com/colligo-go/colligo/internal/fsaccess"
-	"github.com/colligo-go/colligo/manifest"
+	"github.com/colligo-go/colligo/lockfile"
 	"github.com/colligo-go/colligo/model"
 	rformat "github.com/colligo-go/colligo/render/format"
 	jsonout "github.com/colligo-go/colligo/render/json"
@@ -197,7 +197,7 @@ func getDocument(res acquire.Result, code int) jsonout.GetDocument {
 		switch {
 		case strings.HasSuffix(w.String(), acquire.SamplesheetName):
 			doc.Samplesheet = &written
-		case strings.HasSuffix(w.String(), manifest.LockFileName):
+		case strings.HasSuffix(w.String(), lockfile.FileName):
 			doc.Lock = &written
 		}
 	}

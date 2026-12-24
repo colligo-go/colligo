@@ -30,19 +30,14 @@ const (
 var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
 
 // FileCustody is the custody of one file of the study. Gone says a file
-// under custody is no longer at its path.
+// under custody is no longer at its path, and Current that nothing tells it
+// from the content of its last read, however old that is.
 type FileCustody struct {
-	ID             store.FileID
-	Source         string
-	Experiment     string
-	Sample         string
-	Origin         string
-	Path           secret.Name
-	Status         model.Status
-	Custody        Custody
-	Reason         string
-	LastVerifiedAt string
-	Gone           bool
+	store.FileRecord
+	Custody Custody
+	Reason  string
+	Gone    bool
+	Current bool
 }
 
 // SupersededFile is a file the source swapped under the same URL
@@ -208,9 +203,13 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
-		c := FileCustody{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Origin: f.Origin, Path: f.Path, Status: f.Status, LastVerifiedAt: f.LastVerifiedAt}
+		c := FileCustody{FileRecord: f}
 		finding, found := findings[f.ID]
-		c.Custody, c.Reason, c.Gone = classify(f, finding, found, report.At, opts.Window)
+		c.Custody, c.Reason, c.Gone = notCurrent(f, finding, found)
+		if c.Custody == "" {
+			c.Current = true
+			c.Custody, c.Reason = byAge(f, report.At, opts.Window)
+		}
 		report.Files = append(report.Files, c)
 	}
 	report.Experiments = summarize(experiments, report.Files, holding)
@@ -241,7 +240,7 @@ func Duplicates(files []store.FileRecord) []Duplicate {
 	})
 }
 
-func classify(f store.FileRecord, finding store.OpenDiscrepancy, found bool, at time.Time, window time.Duration) (Custody, string, bool) {
+func notCurrent(f store.FileRecord, finding store.OpenDiscrepancy, found bool) (Custody, string, bool) {
 	adopted := f.Origin == store.OriginAdopted
 	verified, back := "downloaded", "removing it lets fetch download it again"
 	if adopted {
@@ -272,21 +271,25 @@ func classify(f store.FileRecord, finding store.OpenDiscrepancy, found bool, at 
 	case current != *f.Baseline:
 		return CustodyStale, "its stat changed since its last read; colligo verify reads it", false
 	}
+	return "", "", false
+}
+
+func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
 	last, err := store.ParseTime(f.LastVerifiedAt)
 	if err != nil {
-		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt), false
+		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt)
 	}
 	age := at.Sub(last)
 	if age < 0 {
-		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt), false
+		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt)
 	}
 	if age > window {
-		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window)), false
+		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window))
 	}
 	if f.Status == model.StatusAdopted {
-		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with", false
+		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
 	}
-	return CustodyVerified, "", false
+	return CustodyVerified, ""
 }
 
 func roundAge(d time.Duration) string {

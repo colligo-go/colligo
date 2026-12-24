@@ -74,7 +74,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", secret.NewName(fs.Arg(0)))
 		return verifier.ExitUsage
 	}
 	cfg, err := settle(s, fs)
@@ -302,16 +302,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	for _, mark := range []struct {
-		c    custody.Custody
-		sign string
-	}{{custody.CustodyInvalid, "✗"}, {custody.CustodyStale, "!"}, {custody.CustodyUnverified, "·"}} {
-		for _, f := range r.Files {
-			if f.Custody == mark.c {
-				lines = append(lines, fmt.Sprintf("  %s %s  %s: %s", mark.sign, f.Path, f.Custody, f.Reason))
-			}
-		}
-	}
+	lines = append(lines, doubtedLines(r.Files)...)
 	if n := counts[custody.CustodyAdopted]; n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
@@ -351,6 +342,21 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 	}
 	lines = append(lines, statusVerdict(r, code))
 	return text.Write(w, theme.NoColor(), lines)
+}
+
+func doubtedLines(files []custody.FileCustody) []string {
+	var lines []string
+	for _, mark := range []struct {
+		c    custody.Custody
+		sign string
+	}{{custody.CustodyInvalid, "✗"}, {custody.CustodyStale, "!"}, {custody.CustodyUnverified, "·"}} {
+		for _, f := range files {
+			if f.Custody == mark.c {
+				lines = append(lines, fmt.Sprintf("  %s %s  %s: %s", mark.sign, f.Path, f.Custody, f.Reason))
+			}
+		}
+	}
+	return lines
 }
 
 func statusVerdict(r custody.Report, code int) string {

@@ -1,0 +1,297 @@
+{
+  "schema_version": 2,
+  "files": [
+    {
+      "path": "<dir>/aligned.bam",
+      "status": "verified",
+      "container": "gzip",
+      "content": "bam",
+      "size": 27,
+      "blake3_root": "64a21d793f090f0915dc614477a9e5aaf6104639a97f1d52a3a5916726fb993c",
+      "md5": "64954279d9cd6667f678b00d16476810",
+      "sha256": "397c26ca660b6d0b3b883543e86063e3b257b252e954adc0c2c2410c6d101484",
+      "assertions": [
+        {
+          "id": "lock_mismatch",
+          "mode": "M1",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "blake3=64a21d793f090f0915dc614477a9e5aaf6104639a97f1d52a3a5916726fb993c size=27",
+          "observed": "blake3=64a21d793f090f0915dc614477a9e5aaf6104639a97f1d52a3a5916726fb993c size=27"
+        },
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "no_extractor",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "lock_field_mismatch",
+          "mode": "M1",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "format=gzip",
+          "observed": "format=gzip"
+        }
+      ]
+    },
+    {
+      "path": "<dir>/annotation.gtf",
+      "status": "verified",
+      "container": "none",
+      "content": "gtf",
+      "size": 297,
+      "blake3_root": "5dfd16d640dbec654afdda6d03f28fa90e75b7fe10e6c15bfb039b3cc955ccdc",
+      "md5": "b003c2c204d25bd8752b2e89c8fd5d83",
+      "sha256": "828e98c054943ed530f9b5ef6cd4a693299e5639680b0a6624d719967f946458",
+      "assertions": [
+        {
+          "id": "lock_mismatch",
+          "mode": "M1",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "blake3=5dfd16d640dbec654afdda6d03f28fa90e75b7fe10e6c15bfb039b3cc955ccdc size=297",
+          "observed": "blake3=5dfd16d640dbec654afdda6d03f28fa90e75b7fe10e6c15bfb039b3cc955ccdc size=297"
+        },
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "gtf"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "gtf",
+          "observed": "gtf"
+        },
+        {
+          "id": "lock_field_mismatch",
+          "mode": "M1",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "format=gtf",
+          "observed": "format=gtf"
+        }
+      ]
+    },
+    {
+      "path": "<dir>/sample_R1.fastq",
+      "status": "invalid",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01",
+      "md5": "cfdc92bfde6b1939697630f8fcb6c7e4",
+      "sha256": "928a05cba80f9b59a8f9235fd13cda3b2134627219f7fa854180ffd2edda0ebd",
+      "assertions": [
+        {
+          "id": "lock_mismatch",
+          "mode": "M1",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "blake3=aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01 size=631",
+          "observed": "blake3=aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01 size=631"
+        },
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "lock_field_mismatch",
+          "mode": "M1",
+          "severity": "blocking",
+          "passed": false,
+          "declared": "reads=21",
+          "observed": "reads=20",
+          "observation": "The bytes are the ones colligo.lock pins, but the lock says reads=21 and the content says reads=20.",
+          "probable_cause": "The lock was edited by hand, two versions of it were merged line by line, or another version of colligo wrote it.",
+          "suggested_action": "Run colligo lock again on the same files, and read what changed in the lock before keeping it."
+        },
+        {
+          "id": "lock_field_mismatch",
+          "mode": "M1",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "not_derived",
+          "declared": "coord=0123",
+          "observed": ""
+        }
+      ]
+    },
+    {
+      "path": "<dir>/sample_R2.fastq",
+      "status": "verified",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "667bd37c162b11f8d7337f3a42a491455799563b1011b08c1280d6689d7c0a5a",
+      "md5": "74559fac1c7b01ce83db6bb8b276b8dc",
+      "sha256": "d0f9799a78d6e8638441e4564d52df8cb6c1c1fa2ccec1e4b21cbc6644a70beb",
+      "assertions": [
+        {
+          "id": "lock_mismatch",
+          "mode": "M1",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "blake3=667bd37c162b11f8d7337f3a42a491455799563b1011b08c1280d6689d7c0a5a size=631",
+          "observed": "blake3=667bd37c162b11f8d7337f3a42a491455799563b1011b08c1280d6689d7c0a5a size=631"
+        },
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "lock_field_mismatch",
+          "mode": "M1",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "format=fastq reads=20 bases=200",
+          "observed": "format=fastq reads=20 bases=200"
+        }
+      ]
+    }
+  ],
+  "exit_code": 3
+}

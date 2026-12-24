@@ -1,0 +1,10 @@
+✓ CONFORMS  3 files of the study demo are what its manifest lists  exit 0
+
+Checked
+  ✓ the bytes of 3 files are the ones the manifest gives
+
+Not checked
+  – files the manifest does not list: colligo does not look for them
+  – what the study itself did not hold as verified when it wrote the manifest: 1 stale, 1 adopted
+
+3 files: 3 conforming · 25.2 MB read · manifest of 2026-12-24T09:00:00Z · <time>

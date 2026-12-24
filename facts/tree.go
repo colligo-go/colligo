@@ -3,7 +3,10 @@ package facts
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math/bits"
+	"strconv"
+	"strings"
 
 	"lukechampine.com/blake3/guts"
 )
@@ -150,6 +153,58 @@ func Outboard(size int64, groups [][32]byte) []byte {
 	}
 	emit(cvs)
 	return out
+}
+
+var errOutboard = errors.New("the outboard does not lead to the root")
+
+// GroupsFromOutboard returns the chaining value of each group of the file of
+// size bytes whose root is root. Every node is checked from the root down, so
+// one that was altered is an error and never points at a group.
+func GroupsFromOutboard(root [32]byte, size int64, outboard []byte) ([][32]byte, error) {
+	if size < 0 || int64(len(outboard)-8)/64 != int64(GroupCount(size)-1) || len(outboard)%64 != 8 || binary.LittleEndian.Uint64(outboard) != uint64(size) {
+		return nil, fmt.Errorf("the outboard is not of a file of %d bytes", size)
+	}
+	nodes := outboard[8:]
+	groups := make([][32]byte, 0, GroupCount(size))
+	var descend func(node [32]byte, n int, flags uint32) error
+	descend = func(node [32]byte, n int, flags uint32) error {
+		if n == 1 {
+			groups = append(groups, node)
+			return nil
+		}
+		left, right := [32]byte(nodes[:32]), [32]byte(nodes[32:64])
+		nodes = nodes[64:]
+		if cvBytes(guts.ChainingValue(guts.ParentNode(bytesCV(left), bytesCV(right), &guts.IV, flags))) != node {
+			return errOutboard
+		}
+		mid := 1 << (bits.Len(uint(n-1)) - 1)
+		if err := descend(left, mid, 0); err != nil {
+			return err
+		}
+		return descend(right, n-mid, 0)
+	}
+	if err := descend(root, GroupCount(size), guts.FlagRoot); err != nil {
+		return nil, err
+	}
+	return groups, nil
+}
+
+// GroupList names group indices as a person reads them: "groups 2, 5 and
+// 7 of 9", counting from 0.
+func GroupList(groups []int, total int) string {
+	parts := make([]string, len(groups))
+	for i, g := range groups {
+		parts[i] = strconv.Itoa(g)
+	}
+	word := "groups "
+	if len(groups) == 1 {
+		word = "group "
+	}
+	list := strings.Join(parts, ", ")
+	if n := len(parts); n > 1 {
+		list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
+	}
+	return fmt.Sprintf("%s%s of %d", word, list, total)
 }
 
 // GroupCount is the number of 8 MiB groups of a file of size bytes. An

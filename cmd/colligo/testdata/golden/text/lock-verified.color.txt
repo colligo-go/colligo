@@ -1,0 +1,20 @@
+[32m✓ VERIFIED[0m  lock: 4 files are the ones it pins  [2mexit 0[0m
+
+[2mFile[0m             [2mReads[0m  [2mBases[0m  [2mBases/read[0m  [2mResult[0m
+aligned.bam          -      -           -  [32m✓ verified[0m
+annotation.gtf       -      -           -  [32m✓ verified[0m
+sample_R1.fastq     20    200        10.0  [32m✓ verified[0m
+sample_R2.fastq     20    200        10.0  [32m✓ verified[0m
+
+[1mChecked[0m
+  [32m✓[0m the bytes of 4 files are the ones the lock pins
+  [32m✓[0m what the lock says of 4 files is what the content says
+  [32m✓[0m format and structure of 3 files
+  [32m✓[0m the mates among 2 files agree in read count, read names and read order, and hold different reads
+
+[1mNot checked[0m
+  [2m–[0m comparison with a source: not made; Colligo queries the network only when asked
+  [2m–[0m files the lock does not list: colligo does not look for them
+  [2m–[0m the content of 1 file: colligo does not read the format, so only the hashes are taken
+
+[2m4 files: 4 verified · 1.6 kB · <time>[0m

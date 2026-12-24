@@ -65,6 +65,8 @@ A reference file acquired without a determinable `release` gets `confidence = in
 
 The declaration is confirmed by the content whenever possible (`colligo identify`): Sequence Collection digest for FASTA, `##description` header for GENCODE GTF, hash against official checksums for Ensembl. Confirmed by the content → `confidence = confirmed`. Content that contradicts the declaration → `fatal`.
 
+**An analysis pins its files** (`colligo lock`, `SPEC.md` §13). The annotation that gave a result is often replaced by the next release under the same name, and both pass every check of content. `colligo.lock`, kept in version control with the analysis, has the bytes of each file and the release that an official checksum confirmed, and `colligo check --lock` holds the files to it: other bytes are `lock_mismatch`, `fatal`; the pinned bytes with a line that says what the content does not are `lock_field_mismatch`, `blocking`, since the line was edited or merged by hand. What the lock says and this version cannot tell from the content is listed as not checked, never passed over. A lock with a line that is not understood is refused whole, because that line may pin a file nobody would check. Tests: `TestTradingOneReleaseForAnotherChangesOneLineOfTheLock` (`cmd/colligo`), `verifier/lock_test.go`, `lockfile/`.
+
 ### M2 — The source swapped the file
 
 Same URL, different content. GEO re-uploads supplementary files; the Ensembl FTP reorganises releases.

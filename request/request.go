@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/lockfile"
 	"github.com/colligo-go/colligo/samplesheet"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -22,6 +23,7 @@ const (
 	FromFolder
 	FromListLine
 	FromSheetLine
+	FromLock
 )
 
 // Origin says where a file came from. Line is 1-based and only set for the
@@ -39,6 +41,8 @@ func (o Origin) String() string {
 		return fmt.Sprintf("list line %d", o.Line)
 	case FromSheetLine:
 		return fmt.Sprintf("samplesheet line %d", o.Line)
+	case FromLock:
+		return "lock"
 	}
 	return "argument"
 }
@@ -79,12 +83,13 @@ type SourceRef struct {
 }
 
 // Request is everything a check needs and nothing about which form of input
-// produced it. Sheet is set only by a samplesheet: it carries the pairs the
-// sheet declares, which the names alone do not say.
+// produced it. Sheet carries the pairs a samplesheet declares, which the names
+// alone do not say, and Lock what a lock pins of each of Files, in order.
 type Request struct {
 	Files        []File
 	Source       *SourceRef
 	Sheet        *samplesheet.Sheet
+	Lock         []lockfile.Entry
 	Skipped      []string
 	SkippedLinks []string
 }
@@ -115,6 +120,7 @@ type Found struct {
 	Skipped      []string
 	SkippedLinks []string
 	Sheet        *samplesheet.Sheet
+	Lock         []lockfile.Entry
 }
 
 // Resolver turns one form of input into files.
@@ -131,6 +137,8 @@ type Inputs struct {
 	ListStdin   io.Reader
 	Samplesheet *secret.Name
 	Source      string
+	Lock        *secret.Name
+	Root        *secret.Name
 }
 
 // Resolve checks that the forms given make sense together, runs each one and
@@ -145,6 +153,8 @@ func Resolve(ctx context.Context, in Inputs) (Request, error) {
 	}
 	var resolvers []Resolver
 	switch {
+	case in.Lock != nil:
+		resolvers = append(resolvers, LockedFiles{Name: *in.Lock, Root: in.Root})
 	case in.Samplesheet != nil:
 		resolvers = append(resolvers, SheetFile{Name: *in.Samplesheet})
 	default:
@@ -173,11 +183,23 @@ func Resolve(ctx context.Context, in Inputs) (Request, error) {
 }
 
 func (in Inputs) givesAnything() bool {
-	return len(in.Paths) > 0 || in.ListFile != nil || in.ListStdin != nil || in.Samplesheet != nil
+	return len(in.Paths) > 0 || in.ListFile != nil || in.ListStdin != nil || in.Samplesheet != nil || in.Lock != nil
 }
 
 func (in Inputs) validate() error {
 	switch {
+	case in.Root != nil && in.Lock == nil:
+		return usage("--root says where the files of --lock are, and it was given without --lock")
+	case in.Lock != nil && len(in.Paths) > 0:
+		return usage("the lock lists the files; no other path is accepted with --lock")
+	case in.Lock != nil && (in.ListFile != nil || in.ListStdin != nil):
+		return usage("--lock and --files-from cannot be combined: each one says which files to read")
+	case in.Lock != nil && in.Samplesheet != nil:
+		return usage("--lock and --samplesheet cannot be combined: each one says which files to read")
+	case in.Lock != nil && in.Source != "":
+		return usage("--lock and --source cannot be combined: check the files against each one in a command of its own")
+	case in.Lock != nil && in.Recursive:
+		return usage("--recursive does not apply: the lock lists the files")
 	case in.Samplesheet != nil && len(in.Paths) > 0:
 		return usage("--samplesheet lists the files; no other path is accepted")
 	case in.Samplesheet != nil && (in.ListFile != nil || in.ListStdin != nil):
@@ -215,6 +237,9 @@ func Merge(ctx context.Context, resolvers ...Resolver) (Request, error) {
 		req.SkippedLinks = append(req.SkippedLinks, found.SkippedLinks...)
 		if found.Sheet != nil {
 			req.Sheet = found.Sheet
+		}
+		if found.Lock != nil {
+			req.Lock = found.Lock
 		}
 	}
 	return req, nil

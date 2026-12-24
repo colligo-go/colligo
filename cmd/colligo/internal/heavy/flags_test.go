@@ -60,6 +60,14 @@ func TestNoPathOfAStudyActsOnTheTerminal(t *testing.T) {
 		{c.fetch, []string{"--" + act}},
 		{c.verify, []string{"--" + act}},
 		{c.status, []string{"--" + act}},
+		{c.lock, []string{"--db", db}},
+		{c.manifest, []string{"--db", db, "--out", filepath.Join(c.dir, act, "m.json")}},
+		{c.lock, []string{"--" + act}},
+		{c.manifest, []string{"--" + act}},
+		{c.verify, []string{act}},
+		{c.status, []string{act}},
+		{c.lock, []string{act}},
+		{c.manifest, []string{"--out", "m.json", act}},
 	} {
 		_, stdout, stderr := step.run(step.args...)
 		if stdout+stderr == "" {

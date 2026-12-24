@@ -1,0 +1,32 @@
+✗ FAILED  lock: 1 of 4 files failed a check  exit 3
+
+✗ lock_field_mismatch · blocking · M1
+  Problem  The bytes are the ones colligo.lock pins, but the lock says reads=21 and the content says reads=20.
+           in sample_R1.fastq
+  Likely   (hypothesis) The lock was edited by hand, two versions of it were merged line by line, or another version of colligo wrote it.
+  Do       Run colligo lock again on the same files, and read what changed in the lock before keeping it.
+
+File             Reads  Bases  Bases/read  Result
+aligned.bam          -      -           -  ✓ verified
+annotation.gtf       -      -           -  ✓ verified
+sample_R1.fastq     20    200        10.0  ✗ invalid
+sample_R2.fastq     20    200        10.0  ✓ verified
+
+Checked
+  ✓ the bytes of 4 files are the ones the lock pins
+  ✗ what the lock says against what the content says: 3 of 4 files pass
+  ✓ format and structure of 3 files
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+  – files the lock does not list: colligo does not look for them
+  – the content of 1 file: colligo does not read the format, so only the hashes are taken
+  – coord of 1 file: the lock says it, and this colligo cannot tell it from the content
+
+What to do
+  1. Run colligo lock again on the same files, and read what changed in the lock before keeping it.
+
+4 files: 3 verified, 1 invalid · 1.6 kB · <time>
+
+Explain
+  colligo explain lock_field_mismatch

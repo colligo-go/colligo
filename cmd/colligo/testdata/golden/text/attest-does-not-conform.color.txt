@@ -1,0 +1,15 @@
+[31m✗ DOES NOT CONFORM[0m  [1m4 of 5 files of the study demo are not what its manifest lists[0m  [2mexit 3[0m
+
+  [31m✗[0m reads/sample_R1.fastq  size divergent: it has 599 bytes, and the manifest gives it 631; it was not read
+  [31m✗[0m aligned.bam  diverging: groups 0 and 2 of 4 differ
+  [31m✗[0m gone.fastq  missing: no file has this name
+  [31m✗[0m late.fastq  not attestable: the study never read it (unverified), so the manifest cannot say what it holds
+
+[1mChecked[0m
+  [31m✗[0m the bytes against the ones the manifest gives: 1 of 2 files pass
+
+[1mNot checked[0m
+  [2m–[0m files the manifest does not list: colligo does not look for them
+  [2m–[0m what the study itself did not hold as verified when it wrote the manifest: 1 stale
+
+[2m5 files: 1 conforming, 1 diverging, 1 size divergent, 1 missing, 1 not attestable · 25.2 MB read · manifest of 2026-12-24T09:00:00Z · <time>[0m

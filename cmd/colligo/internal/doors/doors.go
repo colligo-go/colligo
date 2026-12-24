@@ -5,14 +5,18 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"github.com/colligo-go/colligo/downloader"
+	"github.com/colligo-go/colligo/lockfile"
 	"github.com/colligo-go/colligo/logf"
+	"github.com/colligo-go/colligo/render/format"
 	"github.com/colligo-go/colligo/request"
+	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -39,6 +43,19 @@ func Network(net transport.Transport, log *logf.Logger, opts ...transport.Option
 		return nil, nil, err
 	}
 	return client, limiter, nil
+}
+
+// LockWritten says what became of a lock, and what it no longer pins.
+func LockWritten(lock secret.Name, files int, changes lockfile.Changes) string {
+	count := format.Plural(files, "file", "files")
+	if changes == (lockfile.Changes{}) {
+		return fmt.Sprintf("%s already pins %s: nothing changed", lock, count)
+	}
+	said := fmt.Sprintf("wrote %s: %s", lock, count)
+	if changes.New {
+		return said
+	}
+	return fmt.Sprintf("%s (%d added, %d changed, %d no longer there)", said, changes.Added, changes.Changed, changes.Removed)
 }
 
 // Accession reads an ENA accession as a person gives it: PRJEB12345,

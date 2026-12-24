@@ -47,6 +47,7 @@ func TestAFormWithoutLinesHasNoLinesToReport(t *testing.T) {
 	for kind, want := range map[request.Origin]string{
 		{Kind: request.FromArgument}:            "argument",
 		{Kind: request.FromFolder}:              "folder",
+		{Kind: request.FromLock}:                "lock",
 		{Kind: request.FromListLine, Line: 4}:   "list line 4",
 		{Kind: request.FromSheetLine, Line: 12}: "samplesheet line 12",
 	} {

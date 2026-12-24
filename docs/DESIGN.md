@@ -30,13 +30,13 @@ In one sentence: Colligo does not prove that you downloaded the right bytes — 
 
 ### Two doors, same library
 
-**Light door — `colligo check`.** One command, no database, no TOML, no saved state. It reads each file once, extracts the facts and, with `--source`, compares against what the source declared. A non-zero exit code if something does not match; `--json` for machines. Distributed via bioconda and as an nf-core module. It is the door that generates users: it does not require reading any documentation.
+**Light door — `colligo check`.** One command, no database, no TOML, no saved state. It reads each file once, extracts the facts and, with `--source`, compares against what the source declared. A non-zero exit code if something does not match; `--json` for machines. Distributed via bioconda and as an nf-core module. It is the door that generates users: it does not require reading any documentation. The manifest that the heavy door exports is attested here, since who receives a collection has no study of it (`colligo attest`), and `colligo lock` pins the files of an analysis for `check --lock` to hold them to.
 
 ```
 colligo check SRR2133898_1.fastq.gz SRR2133898_2.fastq.gz --source ena
 ```
 
-**Heavy door — `fetch`, `adopt`, `status`, `manifest`, `attest`, `recheck`.** SQLite database, recorded runs, watching over time, manifest, confidentiality. For those who need custody: core facilities, reanalysis at scale, consortia, controlled data.
+**Heavy door — `fetch`, `adopt`, `verify`, `status`, `manifest`, `recheck`.** SQLite database, recorded runs, watching over time, manifest, confidentiality. For those who need custody: core facilities, reanalysis at scale, consortia, controlled data.
 
 **Rule:** the light door depends on nothing from the heavy one. Fact extractors, format validators and the metadata part of the adapters live in the core and serve both. The heavy one only adds persistence and time.
 

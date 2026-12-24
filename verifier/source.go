@@ -21,6 +21,7 @@ const (
 	MateRepeated  = "mate_repeated"
 	NoPair        = "no_pair"
 	NoExtractor   = "no_extractor"
+	NotDerived    = "not_derived"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"

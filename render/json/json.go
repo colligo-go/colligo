@@ -6,12 +6,16 @@ import (
 	stdjson "encoding/json"
 	"io"
 
+	"github.com/colligo-go/colligo/manifest"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/verifier"
 )
 
-const GetSchemaVersion = 1
+const (
+	GetSchemaVersion    = 1
+	AttestSchemaVersion = 1
+)
 
 type checkDocument struct {
 	SchemaVersion int                    `json:"schema_version"`
@@ -92,6 +96,36 @@ func Get(w io.Writer, d GetDocument) error {
 		SchemaVersion: GetSchemaVersion, Accession: d.Accession, Complete: d.Complete, Downloads: downloads,
 		Samplesheet: d.Samplesheet, Lock: d.Lock, Removed: d.Removed, Kept: d.Kept, Excluded: d.Excluded,
 		Files: files, Source: d.Report.Source, ExitCode: d.ExitCode})
+}
+
+type attestDocument struct {
+	SchemaVersion int            `json:"schema_version"`
+	Manifest      secret.Name    `json:"manifest"`
+	Root          secret.Name    `json:"root"`
+	StudyID       string         `json:"study_id"`
+	CreatedAt     string         `json:"created_at"`
+	Files         []attestedFile `json:"files"`
+	ExitCode      int            `json:"exit_code"`
+}
+
+type attestedFile struct {
+	ID              string         `json:"id"`
+	Name            secret.Name    `json:"name"`
+	State           manifest.State `json:"state"`
+	DivergingGroups []int          `json:"diverging_groups,omitempty"`
+	Reason          string         `json:"reason,omitempty"`
+	CustodyState    string         `json:"custody_state"`
+}
+
+// Attest writes what comparing the folder root with the manifest at name found.
+func Attest(w io.Writer, a manifest.Attestation, name, root secret.Name) error {
+	files := make([]attestedFile, len(a.Files))
+	for i, f := range a.Files {
+		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState}
+	}
+	return encode(w, attestDocument{
+		SchemaVersion: AttestSchemaVersion, Manifest: name, Root: root, StudyID: a.Manifest.StudyID,
+		CreatedAt: a.Manifest.CreatedAt, Files: files, ExitCode: a.ExitCode()})
 }
 
 func Check(w io.Writer, r verifier.Report, exitCode int) error {

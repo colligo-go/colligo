@@ -1,0 +1,38 @@
+[31m✗ FAILED[0m  [1mlock: 2 of 4 files failed a check[0m  [2mexit 2[0m
+
+[31m✗ lock_mismatch[0m[2m · fatal · M1[0m
+  [2mProblem[0m  The file is not the one colligo.lock pins: it is blake3=41048b0efbf78f774a5e00219ad7a34268de21542f251859b66fa5a7ce93dd08 size=297, and the lock says blake3=5dfd16d640dbec654afdda6d03f28fa90e75b7fe10e6c15bfb039b3cc955ccdc size=297.
+           [2min annotation.gtf[0m
+  [2mLikely [0m  (hypothesis) The file was replaced, edited or damaged after the lock was written; a reference of another release under the same name does this too.
+  [2mDo     [0m  Bring back the file the lock pins. If the change is meant, run colligo lock again and keep the new lock with the analysis.
+[31m✗ read_failed[0m[2m · fatal · M10[0m
+  [2mProblem[0m  The file could not be read: open: no such file or directory.
+           [2min sample_R2.fastq[0m
+  [2mLikely [0m  (hypothesis) The disk, the network filesystem or the permissions failed while reading.
+  [2mDo     [0m  Check the path, the permissions and the health of the storage, then run the check again.
+
+[2mFile[0m             [2mReads[0m  [2mBases[0m  [2mBases/read[0m  [2mResult[0m
+aligned.bam          -      -           -  [32m✓ verified[0m
+annotation.gtf       -      -           -  [31m✗ invalid[0m
+sample_R1.fastq     20    200        10.0  [32m✓ verified[0m
+sample_R2.fastq      -      -           -  [31m✗ unreadable[0m
+
+[1mChecked[0m
+  [31m✗[0m the bytes against the ones the lock pins: 2 of 3 files pass
+  [32m✓[0m what the lock says of 2 files is what the content says
+  [32m✓[0m format and structure of 1 file
+
+[1mNot checked[0m
+  [2m–[0m comparison with a source: not made; Colligo queries the network only when asked
+  [2m–[0m files the lock does not list: colligo does not look for them
+  [2m–[0m the content of 1 file: colligo does not read the format, so only the hashes are taken
+
+[1mWhat to do[0m
+  1. Bring back the file the lock pins. If the change is meant, run colligo lock again and keep the new lock with the analysis.
+  2. Check the path, the permissions and the health of the storage, then run the check again.
+
+[2m4 files: 2 verified, 1 invalid, 1 unreadable · 955 B · <time>[0m
+
+[1mExplain[0m
+  colligo explain lock_mismatch
+  colligo explain read_failed

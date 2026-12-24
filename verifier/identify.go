@@ -3,6 +3,7 @@ package verifier
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -54,32 +55,19 @@ func identifyFile(ctx context.Context, name secret.Name, table identity.Table, p
 		return unreadableIdentity(answer, err), nil
 	}
 	defer f.Close()
-	var source readSource = f
-	if progress != nil {
-		source = countingSource{readSource: f, progress: progress}
-	}
-	return identifySource(ctx, answer, source, table)
+	return identifySource(ctx, answer, countingSource{readSource: f, progress: progress}, table)
 }
 
 func identifySource(ctx context.Context, answer *Identification, f readSource, table identity.Table) (*Identification, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return unreadableIdentity(answer, statFailure(err)), nil
-	}
-	before := stateOf(info)
-	res, err := facts.Compute(ctx, f, facts.Options{Identify: true, MD5: true})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return unreadableIdentity(answer, readFailure(err)), nil
-	}
-	observed, err := observedChange(answer.Name, f, before)
-	if err != nil {
+	res, err := readOnce(ctx, answer.Name, f, facts.Options{Identify: true, MD5: true})
+	var changed *changedError
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &changed):
+		return unreadableIdentity(answer, fmt.Errorf("%w; run identify again", err)), nil
+	case err != nil:
 		return unreadableIdentity(answer, err), nil
-	}
-	if observed != "" {
-		return unreadableIdentity(answer, fmt.Errorf("the file changed while it was being read (%s); run identify again", observed)), nil
 	}
 	answer.Content, answer.Size = res.Content, res.Size
 	return resolveIdentity(answer, res, table), nil
@@ -239,7 +227,7 @@ func IdentifyAll(ctx context.Context, names []secret.Name, table identity.Table,
 	for _, option := range options {
 		option(&config)
 	}
-	config.progress.expect(names)
+	config.progress.Expect(names)
 	for _, name := range names {
 		answer, err := identifyFile(ctx, name, table, config.progress)
 		if err != nil {

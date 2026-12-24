@@ -1,5 +1,5 @@
-// Package manifest produces the portable evidence of a check: the
-// certificate a third party can verify without any Colligo code.
+// Package manifest writes what a third party can verify without the study: the
+// certificate of one file, and the manifest of all a study holds.
 package manifest
 
 import (

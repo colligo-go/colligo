@@ -1,0 +1,1 @@
+colligo attest: it takes no path (study.json): the manifest says which files to read, and --root where they are

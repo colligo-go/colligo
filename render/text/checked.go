@@ -3,9 +3,11 @@ package text
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/colligo-go/colligo/diagnoses"
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/render/format"
 	"github.com/colligo-go/colligo/render/theme"
 	"github.com/colligo-go/colligo/verifier"
@@ -51,7 +53,11 @@ func checkedBlock(v *view) []string {
 }
 
 func (v *view) tally(ids ...string) (evaluated, passed int) {
-	for _, f := range v.report.Files {
+	return tallyOf(v.report.Files, ids...)
+}
+
+func tallyOf(files []*verifier.FileReport, ids ...string) (evaluated, passed int) {
+	for _, f := range files {
 		seen, ok := false, true
 		for _, a := range f.Assertions {
 			for _, id := range ids {
@@ -97,7 +103,13 @@ func (v *view) checkedLines() []checkedLine {
 	if v.report.Quick {
 		return lines
 	}
-	if n, ok := v.tally(diagnoses.StructureInvalid); n > 0 {
+	if n, ok := v.tally(diagnoses.LockMismatch); n > 0 {
+		lines = append(lines, line(ok, n, "file", "files", "the bytes of %s are the ones the lock pins", "the bytes against the ones the lock pins"))
+	}
+	if n, ok := v.tally(diagnoses.LockFieldMismatch); n > 0 {
+		lines = append(lines, line(ok, n, "file", "files", "what the lock says of %s is what the content says", "what the lock says against what the content says"))
+	}
+	if n, ok := tallyOf(v.withContentRead(), diagnoses.StructureInvalid); n > 0 {
 		lines = append(lines, line(ok, n, "file", "files", "format and structure of %s", "format and structure"))
 	}
 	if n, ok := v.tally(diagnoses.ChecksumMismatch, diagnoses.SizeMismatch); n > 0 {
@@ -141,6 +153,15 @@ func (v *view) notCheckedLines() []string {
 		if hint := v.sourceHint(); hint != "" {
 			lines = append(lines, hint)
 		}
+	}
+	if r.FromLock {
+		lines = append(lines, "files the lock does not list: colligo does not look for them")
+	}
+	if n := len(v.skippedBy(diagnoses.FormatUnknown, verifier.NoExtractor)); n > 0 {
+		lines = append(lines, fmt.Sprintf("the content of %s: colligo does not read the format, so only the hashes are taken", format.Plural(n, "file", "files")))
+	}
+	if n := len(v.skippedBy(diagnoses.LockFieldMismatch, verifier.NotDerived)); n > 0 {
+		lines = append(lines, fmt.Sprintf("%s of %s: the lock says it, and this colligo cannot tell it from the content", strings.Join(v.labelsNotDerived(), ", "), format.Plural(n, "file", "files")))
 	}
 	if r.Source == nil && r.FromSamplesheet {
 		lines = append(lines, "comparison with a source: not made; a samplesheet declares which files belong together, not their content")
@@ -194,14 +215,40 @@ func (v *view) notCheckedLines() []string {
 func (v *view) skippedBy(id, reason string) []string {
 	var names []string
 	for _, f := range v.report.Files {
-		for _, a := range f.Assertions {
-			if a.ID == id && a.Skipped && a.SkippedBy == reason {
-				names = append(names, baseOf(f.Name.String()))
-				break
-			}
+		if _, skipped := skippedIn(f, id, reason); skipped {
+			names = append(names, baseOf(f.Name.String()))
 		}
 	}
 	return names
+}
+
+func skippedIn(f *verifier.FileReport, id, reason string) (model.Assertion, bool) {
+	for _, a := range f.Assertions {
+		if a.ID == id && a.Skipped && a.SkippedBy == reason {
+			return a, true
+		}
+	}
+	return model.Assertion{}, false
+}
+
+func (v *view) withContentRead() []*verifier.FileReport {
+	return slices.DeleteFunc(slices.Clone(v.report.Files), func(f *verifier.FileReport) bool {
+		_, unread := skippedIn(f, diagnoses.FormatUnknown, verifier.NoExtractor)
+		return unread
+	})
+}
+
+func (v *view) labelsNotDerived() []string {
+	var labels []string
+	for _, f := range v.report.Files {
+		a, _ := skippedIn(f, diagnoses.LockFieldMismatch, verifier.NotDerived)
+		for _, field := range strings.Fields(a.Declared) {
+			if label, _, _ := strings.Cut(field, "="); !slices.Contains(labels, label) {
+				labels = append(labels, label)
+			}
+		}
+	}
+	return labels
 }
 
 func namesOf(names []string) string {

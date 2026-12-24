@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"flag"
@@ -11,9 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/colligo-go/colligo/facts"
 	"github.com/colligo-go/colligo/identity"
+	"github.com/colligo-go/colligo/manifest"
+	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
+	"github.com/colligo-go/colligo/verifier"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files from the current output")
@@ -58,6 +64,72 @@ func sourceFlagCase(accession, flagValue string, mutate func(spec runSpec, files
 			body = edit(t, body)
 		}
 		return checkRun([]string{"--source", flagValue, dir}, &fakeTransport{body: body})
+	}
+}
+
+func lockCase(change func(t *testing.T, dir string), edited string) func(t *testing.T, dir string) goldenRun {
+	return func(t *testing.T, dir string) goldenRun {
+		put(t, dir, "sample_R1.fastq", fastq("S", 20))
+		put(t, dir, "sample_R2.fastq", mate2("S", 20))
+		put(t, dir, "annotation.gtf", []byte(cliGencodeHeader+"chr1"+cliGencodeGene))
+		bam := put(t, dir, "aligned.bam", []byte(smallBAM))
+		lock := filepath.Join(dir, "colligo.lock")
+		if code, out, errb := pin(identity.Table{}, "--out", lock, dir, bam); code != 0 {
+			t.Fatalf("exit %d: %s%s", code, out, errb)
+		}
+		if edited != "" {
+			held := strings.Join(lines(t, lock), "\n") + "\n"
+			if !strings.Contains(held, edited) {
+				t.Fatalf("%q is not in the lock:\n%s", edited, held)
+			}
+			put(t, dir, "colligo.lock", []byte(strings.Replace(held, edited, " reads=21 bases=200 coord=0123\nsample_R2", 1)))
+		}
+		if change != nil {
+			change(t, dir)
+		}
+		return checkRun([]string{"--lock", lock}, nil)
+	}
+}
+
+func heldAs(t *testing.T, dir, name, custody string, data []byte) manifest.File {
+	t.Helper()
+	f := manifest.File{ID: name, Name: secret.NewName(name), GroupSize: facts.GroupSize, CustodyState: custody}
+	if data == nil {
+		return f
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := verifier.Tree(context.Background(), secret.NewName(put(t, dir, name, data)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Size, f.BLAKE3Root = &res.Size, res.RootHex()
+	if f.Outboard, err = manifest.SaveOutboard(secret.NewName(filepath.Join(dir, "study.json")), res.Root, res.Size, res.Groups); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func attestCase(change func(t *testing.T, dir string, m *manifest.Manifest)) func(t *testing.T, dir string) goldenRun {
+	return func(t *testing.T, dir string) goldenRun {
+		m := manifest.New("demo", time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC))
+		m.Files = append(m.Files,
+			heldAs(t, dir, "reads/sample_R1.fastq", "verified", fastq("S", 20)),
+			heldAs(t, dir, "reads/sample_R2.fastq", "stale", mate2("S", 20)),
+			heldAs(t, dir, "aligned.bam", "adopted", bytes.Repeat([]byte("BAM\x01"), 3*facts.GroupSize/4+1)))
+		if change != nil {
+			change(t, dir, &m)
+		}
+		path := filepath.Join(dir, "study.json")
+		if err := m.Write(secret.NewName(path)); err != nil {
+			t.Fatal(err)
+		}
+		return func(extra ...string) (int, string) {
+			var out, errb bytes.Buffer
+			code := runAttest(append([]string{"--manifest", path}, extra...), &out, &errb)
+			return code, out.String()
+		}
 	}
 }
 
@@ -155,6 +227,14 @@ func goldenCases() []goldenCase {
 				"B,ERR12477684_1.fastq,DRR021374_2.fastq\n"))
 			return checkRun([]string{"--samplesheet", sheet, "--source", "ena:PRJDB0001"}, &fakeTransport{body: body})
 		}},
+		{"lock-verified", lockCase(nil, "")},
+		{"lock-other-file", lockCase(func(t *testing.T, dir string) {
+			put(t, dir, "annotation.gtf", []byte(cliGencodeHeader+"chr1"+strings.Replace(cliGencodeGene, "DDX11L2", "DDX11L1", 1)))
+			if err := os.Remove(filepath.Join(dir, "sample_R2.fastq")); err != nil {
+				t.Fatal(err)
+			}
+		}, "")},
+		{"lock-edited", lockCase(nil, " reads=20 bases=200\nsample_R2")},
 		{"identify-fasta", func(t *testing.T, dir string) goldenRun {
 			known := put(t, dir, "known.fa", []byte(cliFasta))
 			return identifyRun(cliReferences, []string{known})
@@ -177,6 +257,18 @@ func goldenCases() []goldenCase {
 			}}}
 			return identifyRun(table, []string{path})
 		}},
+		{"attest-conforms", attestCase(nil)},
+		{"attest-does-not-conform", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			put(t, dir, "reads/sample_R1.fastq", fastq("S", 19))
+			damaged := bytes.Repeat([]byte("BAM\x01"), 3*facts.GroupSize/4+1)
+			damaged[7], damaged[2*facts.GroupSize] = 'X', 'X'
+			put(t, dir, "aligned.bam", damaged)
+			m.Files = append(m.Files, heldAs(t, dir, "gone.fastq", "verified", fastq("G", 1)), heldAs(t, dir, "late.fastq", "unverified", nil))
+			if err := os.Remove(filepath.Join(dir, "gone.fastq")); err != nil {
+				t.Fatal(err)
+			}
+		})},
+		{"attest-nothing", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) { m.Files = []manifest.File{} })},
 		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "known.fa", []byte(cliFasta))
 			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))
@@ -279,6 +371,40 @@ func usageCases() []usageCase {
 			list := put(t, dir, "files.txt", []byte("a.fastq\n"))
 			sheet := put(t, dir, "samples.csv", []byte("sample,fastq_1,fastq_2\nA,a.fastq,\n"))
 			return []string{"check", "--files-from", list, "--samplesheet", sheet}
+		}},
+		{"lock-with-a-merge-conflict", func(t *testing.T, dir string) []string {
+			lock := put(t, dir, "colligo.lock", []byte("colligo-lock 1\n<<<<<<< HEAD\n"))
+			return []string{"check", "--lock", lock}
+		}},
+		{"lock-of-a-newer-colligo", func(t *testing.T, dir string) []string {
+			lock := put(t, dir, "colligo.lock", []byte("colligo-lock 2\n"))
+			return []string{"check", "--lock", lock}
+		}},
+		{"lock-outside-the-root", func(t *testing.T, dir string) []string {
+			path := put(t, dir, "a.fastq", fastq("S", 5))
+			return []string{"lock", "--root", filepath.Join(dir, "elsewhere"), "--out", filepath.Join(dir, "colligo.lock"), path}
+		}},
+		{"lock-over-another-file", func(t *testing.T, dir string) []string {
+			path := put(t, dir, "a.fastq", fastq("S", 5))
+			return []string{"lock", "--out", path, path}
+		}},
+		{"attest-without-a-manifest", func(t *testing.T, dir string) []string {
+			return []string{"attest", "--root", dir}
+		}},
+		{"attest-with-a-path", func(t *testing.T, dir string) []string {
+			return []string{"attest", "study.json"}
+		}},
+		{"attest-with-another-document", func(t *testing.T, dir string) []string {
+			report := put(t, dir, "report.json", []byte(`{"schema_version":1,"files":[],"exit_code":0}`))
+			return []string{"attest", "--manifest", report}
+		}},
+		{"attest-without-the-folder", func(t *testing.T, dir string) []string {
+			attestCase(nil)(t, dir)
+			return []string{"attest", "--manifest", filepath.Join(dir, "study.json"), "--root", filepath.Join(dir, "gone")}
+		}},
+		{"attest-in-a-file", func(t *testing.T, dir string) []string {
+			attestCase(nil)(t, dir)
+			return []string{"attest", "--manifest", filepath.Join(dir, "study.json"), "--root", filepath.Join(dir, "aligned.bam")}
 		}},
 		{"identify-files-from-missing-list", func(t *testing.T, dir string) []string {
 			return []string{"identify", "--files-from", filepath.Join(dir, "refs.txt")}
