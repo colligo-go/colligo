@@ -4,9 +4,6 @@
 package samplesheet
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/colligo-go/colligo/internal/csvtable"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -31,9 +29,6 @@ const (
 )
 
 var (
-	utf8BOM          = []byte{0xEF, 0xBB, 0xBF}
-	zipMagic         = []byte("PK\x03\x04")
-	oleMagic         = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 	genericColumns   = []string{columnSample, columnFastq1, columnFastq2}
 	rnaseqRequired   = []string{columnSample, columnFastq1, columnStrandedness}
 	rnaseqOptional   = []string{columnFastq2, "seq_platform", "seq_center", "genome_bam", "transcriptome_bam", "percent_mapped"}
@@ -122,40 +117,25 @@ func Read(name secret.Name) (Sheet, error) {
 // Parse reads a samplesheet from r. sheet is where it lives and only
 // anchors relative paths. A malformed file is a *FormatError.
 func Parse(r io.Reader, sheet secret.Name) (Sheet, error) {
-	br := bufio.NewReader(r)
-	if head, err := br.Peek(len(utf8BOM)); err == nil && bytes.Equal(head, utf8BOM) {
-		if _, err := br.Discard(len(utf8BOM)); err != nil {
-			return Sheet{}, err
-		}
-	}
-	head, _ := br.Peek(len(oleMagic))
-	if bytes.HasPrefix(head, zipMagic) || bytes.HasPrefix(head, oleMagic) {
-		return Sheet{}, &FormatError{Reason: "this is a spreadsheet (.xlsx, .xls or .ods), not a CSV file: in your spreadsheet program choose Save As, CSV, and give that file"}
-	}
-	reader := csv.NewReader(br)
-	reader.TrimLeadingSpace = true
-	header, err := reader.Read()
-	if errors.Is(err, io.EOF) {
-		return Sheet{}, &FormatError{Reason: "the file is empty"}
-	}
+	table, err := csvtable.Open(r)
 	if err != nil {
-		return Sheet{}, csvFailure(err)
+		return Sheet{}, asFormatError(err)
 	}
-	layout, columns, err := resolveHeader(header)
+	columns := table.Columns()
+	layout, err := layoutOf(columns)
 	if err != nil {
 		return Sheet{}, err
 	}
 	out := Sheet{Layout: layout}
 	for {
-		record, err := reader.Read()
+		fields, err := table.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return Sheet{}, csvFailure(err)
+			return Sheet{}, asFormatError(err)
 		}
-		line, _ := reader.FieldPos(0)
-		row, err := buildRow(line, record, columns, layout, sheet)
+		row, err := buildRow(fields, layout, sheet)
 		if err != nil {
 			return Sheet{}, err
 		}
@@ -167,39 +147,28 @@ func Parse(r io.Reader, sheet secret.Name) (Sheet, error) {
 	return out, nil
 }
 
-func csvFailure(err error) error {
-	var parse *csv.ParseError
-	if errors.As(err, &parse) {
-		return &FormatError{Line: parse.StartLine, Reason: "malformed CSV: " + parse.Err.Error()}
+func asFormatError(err error) error {
+	var bad *csvtable.Error
+	if errors.As(err, &bad) {
+		return &FormatError{Line: bad.Line, Reason: bad.Reason}
 	}
 	return err
 }
 
-func resolveHeader(header []string) (layout string, columns map[string]int, err error) {
-	columns = make(map[string]int, len(header))
-	for i, h := range header {
-		h = strings.TrimSpace(h)
-		if _, dup := columns[h]; dup {
-			return "", nil, &FormatError{Line: 1, Reason: fmt.Sprintf("the column %q appears twice", h)}
-		}
-		columns[h] = i
+func layoutOf(columns []string) (string, error) {
+	if slices.Contains(columns, columnStrandedness) {
+		return LayoutRnaseq, checkRnaseqHeader(columns)
 	}
-	if _, ok := columns[columnStrandedness]; ok {
-		return LayoutRnaseq, columns, checkRnaseqHeader(columns)
-	}
-	if err := checkGenericHeader(columns); err != nil {
-		return "", nil, err
-	}
-	return LayoutGeneric, columns, nil
+	return LayoutGeneric, checkGenericHeader(columns)
 }
 
-func checkRnaseqHeader(columns map[string]int) error {
+func checkRnaseqHeader(columns []string) error {
 	for _, want := range rnaseqRequired {
-		if _, ok := columns[want]; !ok {
+		if !slices.Contains(columns, want) {
 			return &FormatError{Line: 1, Reason: fmt.Sprintf("the %s columns need %q", LayoutRnaseq, want)}
 		}
 	}
-	for name := range columns {
+	for _, name := range columns {
 		if !slices.Contains(rnaseqRequired, name) && !slices.Contains(rnaseqOptional, name) {
 			return &FormatError{Line: 1, Reason: fmt.Sprintf("the column %q is not part of the %s samplesheet", name, LayoutRnaseq)}
 		}
@@ -207,9 +176,9 @@ func checkRnaseqHeader(columns map[string]int) error {
 	return nil
 }
 
-func checkGenericHeader(columns map[string]int) error {
+func checkGenericHeader(columns []string) error {
 	for _, want := range genericColumns {
-		if _, ok := columns[want]; !ok {
+		if !slices.Contains(columns, want) {
 			return &FormatError{Line: 1, Reason: fmt.Sprintf(
 				"unknown samplesheet format: the header needs %s (or the %s columns with strandedness)",
 				strings.Join(genericColumns, ","), LayoutRnaseq)}
@@ -222,29 +191,23 @@ func checkGenericHeader(columns map[string]int) error {
 	return nil
 }
 
-func buildRow(line int, record []string, columns map[string]int, layout string, sheet secret.Name) (Row, error) {
-	field := func(column string) string {
-		i, ok := columns[column]
-		if !ok {
-			return ""
-		}
-		return strings.TrimSpace(record[i])
-	}
-	row := Row{Line: line, Sample: field(columnSample)}
+func buildRow(fields csvtable.Row, layout string, sheet secret.Name) (Row, error) {
+	line := fields.Line
+	row := Row{Line: line, Sample: fields.Field(columnSample)}
 	if !sampleName.MatchString(row.Sample) {
 		return Row{}, &FormatError{Line: line, Reason: "the sample name must be present and cannot contain spaces"}
 	}
-	if layout == LayoutRnaseq && !slices.Contains(strandednessEnum, field(columnStrandedness)) {
+	if layout == LayoutRnaseq && !slices.Contains(strandednessEnum, fields.Field(columnStrandedness)) {
 		return Row{}, &FormatError{Line: line, Reason: "strandedness must be one of " + strings.Join(strandednessEnum, ", ")}
 	}
 	var err error
-	if row.Fastq1, err = reference(line, columnFastq1, field(columnFastq1), sheet); err != nil {
+	if row.Fastq1, err = reference(line, columnFastq1, fields.Field(columnFastq1), sheet); err != nil {
 		return Row{}, err
 	}
 	if !row.Fastq1.Set() {
 		return Row{}, &FormatError{Line: line, Reason: "fastq_1 must be present"}
 	}
-	if row.Fastq2, err = reference(line, columnFastq2, field(columnFastq2), sheet); err != nil {
+	if row.Fastq2, err = reference(line, columnFastq2, fields.Field(columnFastq2), sheet); err != nil {
 		return Row{}, err
 	}
 	return row, nil
