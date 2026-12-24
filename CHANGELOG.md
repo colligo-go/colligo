@@ -8,6 +8,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - One colligo process at a time in a directory and on a study. `get` and `fetch` lock each directory they download into, and `fetch` and `verify` lock the study, from the start to the end of the run. A second one ends at once with exit 1 and says why. The lock goes away with the process, so a killed run blocks nobody. Where the filesystem has no locks, a warning says to run one colligo at a time.
 - `status` during a `fetch` or a `verify` says it is still running, instead of reporting it as killed; its JSON has `interrupted.running`.
+- `colligo adopt`: takes files that are already on disk, from `prefetch`, Globus or a disk that came by mail, under the custody of a study. Each file is read once, where it is, and never copied, moved or changed. One command takes files of one sample, or a CSV with the columns `path`, `sample`, `format` and `md5`. With its MD5 a file ends `done`; without it, `adopted`, which says that nothing shows that it arrived whole. A format colligo does not read (`sra`, `bam`, `vcf`) keeps its hashes, and the output says that its content was not checked. A request with a problem adopts nothing and names every problem.
+- `colligo verify --scrub`: reads the files whose `stat` changed and then the ones left unread the longest, up to `[verify] scrub_io_cap`, and the next run goes on from there.
+- `status` shows the custody `adopted` and the content that files of two samples share, which would count twice as replicates (M19). Its JSON has `adopted`, `origin`, `duplicates` and `interrupted.not_adopted`.
+- `fetch`, `adopt` and `verify` refuse to begin with a clock behind the last event of the study, exit 3, and say by how much (M13). `--permissive` goes on, and `status` only says so.
 - The crash harness of TESTING §6.1 for `fetch`: it halts a fetch at the operations on its files and goes on from every commit of the study database made until then, as a killed process and as a power loss, checks the invariants of `spec/resume.tla` for every file, and requires the next `fetch` to complete the study.
 
 - `pair_same_reads` (`blocking`, M5): the two mates of a pair must hold different reads. The first 1,000 sequences of each are compared.
@@ -22,6 +26,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `status` no longer calls a file `verified` when its last read is dated after the clock of the machine. It is `stale` until it is read again, and a scrub reads it first.
 - `check .` passes an ordinary folder. A README, a VCF, a table of counts or a compressed file of another format is skipped and counted, and no longer taken for a broken FASTQ or GTF. A pipe, a socket or a device in the folder is skipped without being opened, where the command waited for ever.
 - A SAM file is `input_alignment`, as BAM and CRAM are, and no longer a broken FASTQ.
 - `verify` and `status` of a large study: 10 thousand unchanged files of 800 MB took 7.9 s and take 0.6 s. The hashes of the 8 MiB groups were loaded for every file, and are now asked for only when a file is read.
@@ -52,6 +57,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- `verify` speaks of files under custody, `done` or `adopted`, where it spoke of `done` files.
 - A `check` of a `.fastq.gz` takes 8% less time: the content is parsed beside the decompression instead of after it. A small file no longer allocates 8 MiB of buffers.
 - A configuration key that no command uses is refused with its line, as `resume = false` already was: the `credential_*` keys and `email` of a source, `[upstream]`, `[cache]`, `[reference] assembly` and `release`, `[experiments.<id>] source`, and the variable `COLLIGO_SYNC_DIRS`. `[results]` is still accepted, for Scribo.
 - The start-up test of the hashes also covers inputs of several blocks.

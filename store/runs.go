@@ -7,17 +7,19 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/buildinfo"
 )
 
 // RunMeta is what a run says about itself in tool_runs. ArgvShape has every
 // value removed (CONFIDENTIALITY.md); ConfigHash is empty without a
-// configuration.
+// configuration. Permissive lets it begin with a clock that is behind.
 type RunMeta struct {
 	Step       string
 	ArgvShape  string
 	ConfigHash string
+	Permissive bool
 }
 
 func nullable(text string) sql.NullString {
@@ -65,14 +67,24 @@ type Run struct {
 
 const stepStatus = "status"
 
-// BeginRun writes the tool_runs row of this execution and starts its
-// writer. Any step but status first takes the study for this process until
-// End or Close, and fails with BusyError while another one holds it.
+// BeginRun writes the tool_runs row of this execution and starts its writer.
+// Any step but status first takes the study for this process until End or
+// Close: BusyError while another one holds it, ClockError with a clock behind.
 func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 	if meta.Step != stepStatus {
 		if err := s.hold(ctx); err != nil {
 			return nil, errors.Join(err, s.release())
 		}
+	}
+	behind, err := s.clockBehind(ctx)
+	if err != nil {
+		return nil, errors.Join(err, s.release())
+	}
+	if behind != nil {
+		if meta.Step != stepStatus && !meta.Permissive {
+			return nil, errors.Join(behind, s.release())
+		}
+		s.warnings = append(s.warnings, behind.Error())
 	}
 	id, err := s.insertRun(ctx, meta)
 	if err != nil {
@@ -84,6 +96,26 @@ func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 	}
 	s.active = w
 	return &Run{s: s, id: id, w: w}, nil
+}
+
+func (s *Store) clockBehind(ctx context.Context) (*ClockError, error) {
+	var recorded string
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(ended_at, (SELECT occurred_at FROM file_events WHERE run_id = r.id ORDER BY id DESC LIMIT 1), started_at)
+		FROM tool_runs r WHERE tool = 'colligo' AND step IN ('fetch', 'verify', 'adopt') ORDER BY id DESC LIMIT 1`).Scan(&recorded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, &OpenError{Name: s.name, Reason: "cannot read the time of its last event", Err: err}
+	}
+	last, err := time.Parse(time.RFC3339, recorded)
+	if err != nil {
+		return nil, &OpenError{Name: s.name, Reason: "cannot read the time of its last event", Err: err}
+	}
+	if now := s.now().UTC().Truncate(time.Millisecond); now.Before(last) {
+		return &ClockError{Name: s.name, Now: now, Last: last}, nil
+	}
+	return nil, nil
 }
 
 func (r *Run) ID() int64 { return r.id }

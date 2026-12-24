@@ -31,7 +31,7 @@ var transitions = map[Status][]Status{
 	StatusDone:        {StatusStale, StatusSuperseded},
 	StatusStale:       {StatusVerifying},
 	StatusInvalid:     {StatusVerifying},
-	StatusAdopted:     {StatusVerifying},
+	StatusAdopted:     {StatusVerifying, StatusStale},
 }
 
 // CanTransition reports whether the table of SPEC §4 allows an event from

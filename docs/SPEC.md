@@ -31,10 +31,10 @@ colligo/
 ├── downloader/       worker pools, retry, rate limit, resume
 ├── acquire/          the downloads of one accession, judged against its declaration; `get` and `fetch` share it
 ├── fetch/            `colligo fetch`: metadata, downloads and facts into the study database
-├── custody/          `colligo verify` and `colligo status` over the study database: the funnel over done files and the custody of each file in time
+├── custody/          `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time
 ├── config/           the configuration of the heavy door, a strict subset of TOML (§14)
-├── adopt/            registration of a pre-existing file under custody
-├── verifier/         funnel: stat gate, facts, assertions, comparison with a source declaration, scrub
+├── adopt/            `colligo adopt`: takes files already on disk under custody (§6)
+├── verifier/         the assertions of a file, of a pair and of a source declaration, from the facts of one read
 ├── request/          turns what the user typed into one request: paths, folders, list files, samplesheets, source references (§16 "Input"); reads no data file, only the first 64 KiB of a folder entry to tell data from clutter
 ├── render/           presentation of a report, apart from the checks: text, json, theme, format, progress (§16 "Text output")
 ├── format/           structural validators that also extract facts
@@ -58,9 +58,9 @@ colligo/
 └── internal/         unexported helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, and the test helpers enafake, journaltest and crashtest
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify` and `colligo status`, §16), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `config` (§14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `request`, `verifier`, `render`, `manifest` (the certificate only), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, its progress journal and state file, the free-space guard, and AIMD per domain; one connection per file, several arrive in Slice 4), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify` and `colligo status`, §16), `adopt` (`colligo adopt`, §6), `source/ena` (metadata only), `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
-**Import graph rule, verified in test:** `model`, `store`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
+**Import graph rule, verified in test:** `model`, `store`, `adopt`, `downloader`, `verifier`, `facts`, `format`, `checksum`, `identity`, `samplesheet` and `request` do not import `source/*`; `request` does not import `verifier`, `facts`, `store`, `transport`, `source/*` or `render`; `transport` imports neither `store` nor `source/*`. Source registration is explicit via an option; there is no `init()` with side effects.
 
 **Two-doors rule, verified in test:** the path of `colligo check`, `validate`, `identify`, `get` and `compat` does not import `store`: neither `acquire`, `verifier`, `identity`, `config`, `source/*` and `sourcetest` nor any file of `cmd/colligo` reaches it, except `cmd/colligo/heavy.go`, which holds only the dispatch to `cmd/colligo/internal/heavy` and is called only from `run` in `main.go`. `facts`, `format`, `samplesheet`, `request`, `identity`, `compat`, `transport` and the metadata part of `source/*` do not depend on a database.
 
@@ -398,8 +398,9 @@ Each transition is a new row in `file_events`, with `run_id`. Never a destructiv
 | done        | superseded  | source published different content at the same URL (`fetch` re-read the bytes against the declaration they were downloaded against, and the source declares now what they do not have; a new row supersedes it) |
 | pending     | adopted     | `adopt` registered a pre-existing file             |
 | adopted     | verifying   | content verification triggered                     |
+| adopted     | stale       | reverification detected a change, as for `done`    |
 
-Only `done` counts toward completeness. The table is the code: the map of valid transitions is a variable of `model` (`model.CanTransition`, `model.Statuses`) and the tests read from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it; a Go test parses `Transitions` and `Statuses` out of `spec/resume.tla` and fails on any pair or status that one side has and the other lacks. A journal refuses an event outside the table (`downloader.TransitionError`), and loading a journal whose events do not chain from `pending` through the table is an error, never a guess.
+Only `done` counts toward the completeness a source declared; an `adopted` file is counted beside it (§16, "`status`"). The table is the code: the map of valid transitions is a variable of `model` (`model.CanTransition`, `model.Statuses`) and the tests read from it. `spec/resume.tla` holds the same table as `Transitions`, and TLC checks every event the model commits against it; a Go test parses `Transitions` and `Statuses` out of `spec/resume.tla` and fails on any pair or status that one side has and the other lacks. A journal refuses an event outside the table (`downloader.TransitionError`), and loading a journal whose events do not chain from `pending` through the table is an error, never a guess.
 
 ---
 
@@ -462,33 +463,44 @@ Registers a file that arrived from outside — `prefetch`, Globus, a physical di
 
 Input: path on disk, source, experiment, sample, declared format, expected checksum (optional).
 
-1. Check that the path is under the study root. Outside → error.
-2. `stat`: size and mtime.
-3. A single streaming read producing the group CVs, root, outboard, MD5, SHA-256 and format facts.
-4. If the root already has facts in `facts` with the current version of the extractors, the format extraction is skipped.
-5. Structure assertions and, if there is a declaration, count assertions.
-6. Register `origin='adopted'`, `url = NULL`, `path` relative to the root, verification baseline.
-7. Final state: `done` if there was an expected checksum and it matched; `adopted` if there was no expected one; `invalid` if it matched and failed.
+1. Check every file of the request before the study is opened, and refuse the whole request when one has a problem, naming all of them: a path outside the study root, missing, a folder, a pipe or a device, empty, a `.part`, a file Colligo itself writes, or given twice; a sample that is not a name without spaces; an MD5 that is not 32 hex digits; a content that nothing names. A path is judged as it is written: a symbolic link inside the root is allowed.
+2. Check the request against the study: a path that `fetch` downloaded or that another sample holds, an experiment recorded under another source, or an MD5 other than the one a `done` file was verified against refuses it in the same way.
+3. Record the experiment, the samples and the files, `pending`, in one Durable transaction, with `origin='adopted'`, `url = NULL` and the `path` relative to the root. A run killed from here on leaves files that the same command takes up again.
+4. Read each file once, on one descriptor whose `stat` is the same before and after: the group CVs, the root, MD5, SHA-256 and the facts of the format. The root is only known at the end of the read, so the extractors of a new file always run.
+5. Judge the read against the declaration, with the assertions of the download: MD5, structure, format.
+6. Record in one transaction the events, `file_groups`, the root, the format, the baseline of the read when it passed, and a row of `discrepancies` for each check that failed in place of the ones of the read before.
+7. Compare the mates of each sample touched, those of an earlier adoption and the ones `fetch` downloaded included. A pair that fails is a row of `discrepancies` for both files, whose status stays what their own read gave them.
+
+| Ends in   | When                                                          |
+| --------- | ------------------------------------------------------------- |
+| `done`    | it has the MD5 it was given with, and every check passed      |
+| `adopted` | no MD5 was given, and every check passed                      |
+| `invalid` | a check other than its MD5 failed                             |
+| `failed`  | its MD5 is another: neither its root nor its groups are kept  |
 
 The file is **neither copied nor moved**. Adoption is registration, not transfer.
 
 Without `url`, there is no resume — there is nowhere to resume from. Reverification and scrub work identically to downloaded files, which is the entire purpose.
 
-`colligo adopt --manifest list.csv` adopts in batch from a CSV with columns `path,sample,format,md5`.
+**Adopting again** reads only what needs it. A file under custody whose `stat` equals its baseline, with facts of the current extractors and nothing new declared, is `unchanged`; an MD5 or a format that is not given again means "not said", never "taken back" (a format that nothing else tells has to be given each time). A file read again whose content is not the one the study took goes to `stale` and stays so: a new content is never accepted in the place of the one that was judged, since results may stand on it. It is adopted under another name, or the old content is put back and adopted again.
+
+**The format.** `--format` or the column `format`, else the name, else what the content shows. One that no extractor reads (`sra`, `bam`, `vcf`, any label) keeps the hashes and the groups, and every output says that the content was not checked: `format_unknown` is skipped by `no_extractor`. A label Colligo recognises by its magic (`sra`, `bam`, `cram`, `sam`, `zip`) on another content is `format_declared`, `blocking`. `files.format_confidence` is `declared` for a format that was given and `inferred` otherwise.
+
+`colligo adopt --manifest list.csv` adopts in batch from a CSV with the columns `path` and `sample`, and optionally `format` and `md5`; another column is refused, and a relative path is relative to the folder of the list. The library is the `adopt` package (`Check`, `Adopt`, `ReadList`); the command is in §16. The outboard file of each one waits for `manifest export`.
 
 ---
 
 ## 7. Verification funnel
 
 ```
-verify(file):                          # every file whose status is done
+verify(file):                          # every file whose status is done or adopted
     if mode != deep and baseline exists and current stat == baseline:
         return UNCHANGED                   # not read; custody stays what the last read gave it
     if mode == trust-mtime:
         return CHANGED                     # not read; blocking; never VERIFIED
     read file once, recomputing the group CVs and the root
     if size or any CV diverges from file_groups, or root != blake3_root:
-        status done → stale; mark the diverging groups; fatal discrepancy; return STALE
+        status done or adopted → stale; mark the diverging groups; fatal discrepancy; return STALE
     for each fact kind:
         if facts has (root, kind, current version): reuse
         else: extract in the same read
@@ -498,7 +510,7 @@ verify(file):                          # every file whose status is done
     return VERIFIED
 ```
 
-`UNCHANGED` is not `VERIFIED`. The `stat` gate decides what needs to be read; it does not update `last_verified_at` nor take the custody state to `verified`, because silent disk corruption changes neither size nor mtime. "Invalid" in the funnel is the custody state of `RELIABILITY.md` §3, derived; the status of a file whose groups or root diverge goes `done → stale`, the one transition SPEC §4 allows from `done` on a reverification, and that status is what makes every result that used the file stale (`CONTRACT.md` §6).
+`UNCHANGED` is not `VERIFIED`. The `stat` gate decides what needs to be read; it does not update `last_verified_at` nor take the custody state to `verified`, because silent disk corruption changes neither size nor mtime. "Invalid" in the funnel is the custody state of `RELIABILITY.md` §3, derived; the status of a file whose groups or root diverge goes to `stale`, the one transition SPEC §4 allows from `done` or `adopted` on a reverification, and that status is what makes every result that used the file stale (`CONTRACT.md` §6).
 
 The same hash implies the same structure: with the root matching, format facts are only re-extracted when the extractor version changes.
 
@@ -506,13 +518,14 @@ Modes (resolved in session 3.6b, where the text left the default and `--trust-mt
 
 - **Gated** (the default): the gate decides. A file whose size, modification time and inode equal its baseline is `UNCHANGED` and not read; every other file, and every file without a baseline, is read.
 - **`--deep`**: every file is read, whatever its `stat`; facts are reused when the root matches.
+- **`--scrub`**: as much as fits in `[verify] scrub_io_cap`, as described below.
 - **`--trust-mtime`**: the gate alone. Nothing is read: a file whose `stat` differs from its baseline, or that has none, is `CHANGED` (`blocking`), and the others `UNCHANGED`. It never produces `VERIFIED` and never makes a file `stale`, since a `stat` is not a read; with nothing changed its exit code is 5, as for `check --quick`.
 
 `--reextract` (re-extract facts whose root matches) is not built.
 
-What `verify` does (session 3.6b, `custody.Verify`). It takes every file whose status is `done`; the others are counted and not read. Each file goes through the gate; a file it lets through is opened once, its `stat` is taken on the open descriptor before and after the single read, and a difference (size, modification time to the nanosecond, inode) or a read whose length is not the size is `UNREADABLE`, `blocking`, with nothing recorded: the read describes no single version of the file. A file that is gone, or that cannot be opened or read, is `UNREADABLE`, `fatal`, and stays `done`: `fetch` downloads it again. The chaining value of each group is compared with `file_groups`, the size with the end of the last group, and the root with `blake3_root`; any difference is `store.Run.MarkStale`, one transaction committed at once like every `fatal` event: the event `done → stale` with its reason, the diverging groups marked `diverged` in `file_groups` with the chaining value verified at download kept beside them, and a `fatal` row of `discrepancies`, `groups_diverged` (naming the groups: `group 1 of 3`, counted from 0) or `root_mismatch`. A file whose facts for its root are of the current version of every extractor that read it (`facts.Reusable`: each format named by a `structure` fact has one from its current extractor) is read with no extractor (`facts.Options.SkipExtractors`), and its facts come from the store (`facts.WithStored`); otherwise the extractors run in the same read and the new facts are recorded. The assertions are those of the download (`verifier.Evaluate`) against the declaration recorded for the file: a failure is `INVALID` with a row of `discrepancies` per failed check at its severity (`store.Run.SaveFinding`), and the status stays `done`, since the content is the one verified; such a row stays open until a later read of the file passes. Only a read that passed calls `store.Run.MarkVerified`, which writes `last_verified_at` and the baseline and closes the rows an earlier `verify` opened for the file. Pair assertions are not evaluated again: their facts are functions of the roots, which matched. Files are read `[verify] workers` at a time (2 by default, `--jobs`), in one `errgroup` with `SetLimit`; a failed write or a cancellation stops the others.
+What `verify` does (session 3.6b, `custody.Verify`). It takes every file under custody, `done` or `adopted`; the others are counted and not read. Each file goes through the gate; a file it lets through is opened once, its `stat` is taken on the open descriptor before and after the single read, and a difference (size, modification time to the nanosecond, inode) or a read whose length is not the size is `UNREADABLE`, `blocking`, with nothing recorded: the read describes no single version of the file. A file that is gone, or that cannot be opened or read, is `UNREADABLE`, `fatal`, and keeps its status: `fetch` downloads it again when it was downloaded. The chaining value of each group is compared with `file_groups`, the size with the end of the last group, and the root with `blake3_root`; any difference is `store.Run.MarkStale`, one transaction committed at once like every `fatal` event: the event to `stale` with its reason, the diverging groups marked `diverged` in `file_groups` with the chaining value verified before kept beside them, and a `fatal` row of `discrepancies`, `groups_diverged` (naming the groups: `group 1 of 3`, counted from 0) or `root_mismatch`. A file whose facts for its root are of the current version of every extractor that read it (`facts.Reusable`: each format named by a `structure` fact has one from its current extractor) is read with no extractor (`facts.Options.SkipExtractors`), and its facts come from the store (`facts.WithStored`); otherwise the extractors run in the same read and the new facts are recorded. The assertions are those of the download (`verifier.Evaluate`) against the declaration recorded for the file: a failure is `INVALID` with a row of `discrepancies` per failed check at its severity (`store.Run.SaveFinding`), and the status stays what it was, since the content is the one verified; such a row stays open until a later read of the file passes. Only a read that passed calls `store.Run.MarkVerified`, which writes `last_verified_at` and the baseline and closes the rows an earlier `verify` opened for the file. Pair assertions are not evaluated again: their facts are functions of the roots, which matched. Files are read `[verify] workers` at a time (2 by default, `--jobs`), in one `errgroup` with `SetLimit`; a failed write or a cancellation stops the others.
 
-Scrub: selects by number of dependent results descending (count in Scribo's `result_inputs`, when it exists), then by `last_verified_at` ascending; I/O ceiling per run; covers the collection in an amortised way. Verifying first the file that the most results depend on covers the greater risk with the same I/O.
+**Scrub.** `verify --scrub` is for a job that runs every night: a full read of a large collection does not fit in one, and a damage nobody reads stays unknown. Each run reads the files whose `stat` changed, that were never read or whose last read is dated after now (`RELIABILITY.md` M13), then the ones with the oldest `last_verified_at`, and stops at the first that does not fit in `[verify] scrub_io_cap`. It never skips a large file to read a smaller one behind it, which would leave the large one unread for ever, and it always reads one file, even one larger than the ceiling. The files left are `UNCHANGED`, or `CHANGED` (`blocking`) when their `stat` says so and there was no room for them. Each read is that of `--deep`, so it moves `last_verified_at` and the next run goes on from there: the collection is covered in as many runs as it has ceilings. A scrub that was killed forgot nothing, so it is not reported as one (`RELIABILITY.md` M7). With Scribo, the number of dependent results (`result_inputs`) comes before `last_verified_at`, so that the greater risk is covered with the same I/O (`CONTRACT.md` §8, Slice 5).
 
 Verification concurrency: default 2 (`[verify] workers`, `--jobs`), configurable, rises only on flash storage.
 
@@ -723,13 +736,14 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 | `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
 | `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
 | `fetch` | `SourceFailedError`, `SourceSetError`, `SwappedError`, `ReplacedError`, `UnconfirmedError` |
-| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `SchemaError`, `WriteError` |
+| `store` | `ContractError`, `PragmaError`, `JournalModeError`, `OpenError`, `BusyError` (another process holds the study), `ClockError` (the clock is behind the last event), `AdoptedPathError` (a download at the path of an adopted file), `SchemaError`, `WriteError` |
+| `adopt` | `RefusedError` (every problem of the request, with nothing recorded) |
 | `config` | `SyntaxError`, `KeyError`, `CredentialError`, `ClassificationError`, `EnvError` |
 | `checksum`, `identity` | `SelfTestError`; `identity.TableError` (an embedded checksum table that cannot be trusted) |
 | `verifier` | `FetchError` (the source could not be queried, wrapping one of `transport`) |
 | `request`, `samplesheet` | `UsageError`; `FormatError` |
 
-`GroupMismatchError`, `UpstreamChangedError`, `IncompatibleError` and `ClockError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
+`GroupMismatchError`, `UpstreamChangedError` and `IncompatibleError` arrive with what raises them. Every path, URL or credential field uses the types of `secret/`.
 
 ---
 
@@ -889,8 +903,9 @@ fields = ["Mapped_Reads", "Alignment_Rate", "Assigned_Reads"]
 type = "rnaseq"
 ```
 
-- `[study] mode = "permissive"` is `--permissive` of `fetch` and `verify`; the flag prevails over it.
+- `[study] mode = "permissive"` is `--permissive` of `fetch`, `adopt` and `verify`; the flag prevails over it.
 - `[download] retry_max` is how many times in a row a download is tried again without verifying a new group before it is `abandoned` (§5).
+- `[verify] workers` is how many files `verify` and `adopt` read at the same time, and `scrub_io_cap` how many bytes one `verify --scrub` reads (§7). A size counts in thousands: `1KB` is 1,000 bytes (`config.Size`).
 - `[sources.ena] rate_limit` is the ceiling of metadata requests per second (§12). For another source it is refused, since only the ENA is asked for metadata.
 
 **A key that no command uses is refused**, naming the line: accepted, it would promise what does not happen. These arrive with what reads them: `credential_env`, `credential_command`, `credential_file`, `credential_in_query` and `email` of a source with the first one that needs them; `[upstream] recheck_window` and `[cache]` with `recheck` (Slice 5); `[reference] assembly` and `release` with the check of the declared reference (Slice 6); `[experiments.<id>] source` with a second source of experiments; and `COLLIGO_SYNC_DIRS` with restricted mode (Slice 6). `[results]` is accepted because Scribo reads it.
@@ -1133,9 +1148,9 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | Command         | Slice | Function                                                                                                                |
 | --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
 | `fetch`         | 3     | main flow: metadata, download, verification (implemented, see "`fetch`" below)                                         |
-| `verify`        | 3     | with a database: funnel of §7 (implemented, see "`verify`" below); scrub in Slice 4                                   |
+| `verify`        | 3, 4  | with a database: funnel of §7 and `--scrub` (implemented, see "`verify`" below)                                       |
 | `status`        | 3     | state of the study (implemented, see "`status`" below); `--require-complete` (Slice 5) exits 3 if incomplete             |
-| `adopt`         | 4     | registers a pre-existing file under custody                                                                             |
+| `adopt`         | 4     | takes files already on disk under custody (implemented, see "`adopt`" below)                                          |
 | `manifest`      | 4     | exports a portable manifest                                                                                             |
 | `attest`        | 4     | compares the collection against a manifest                                                                              |
 | `recheck`       | 5     | `--upstream`: re-queries the source and compares with the stored one                                                    |
@@ -1165,28 +1180,48 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | Exit | When                                                                                                                         |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 0    | every file of every accession is done and nothing `blocking` is pending                                                      |
-| 1    | usage or configuration: an unknown flag or source, no accession, a missing classification, `resume = false`, or another colligo process working on the study or its directory (§5); nothing attempted |
+| 1    | usage or configuration: an unknown flag or source, no accession, a missing classification, `resume = false`, another colligo process working on the study or its directory (§5), or a path that holds an adopted file (§6); nothing attempted |
 | 2    | fatal: the source could not be read, a file is corrupt, the disk or the database failed, the contract or a PRAGMA diverged    |
-| 3    | blocking: a file is not done, a declared count does not match, a release is not confirmed, the source swapped a file (M2)     |
+| 3    | blocking: a file is not done, a declared count does not match, a release is not confirmed, the source swapped a file (M2), or the clock is behind the last event of the study (M13) |
 | 4    | interrupted (SIGINT, SIGTERM): every file keeps the bytes already verified in the store, and the next `fetch` resumes from them |
 
 
-### `verify`
+### `adopt`
 
-`colligo verify [flags]` runs the funnel of §7 over the `done` files of the study (session 3.6b). The library is `custody.Verify`; the command is `cmd/colligo/internal/heavy`, as for `fetch`.
+`colligo adopt --source <id> --experiment <id> --sample <name> [--format <format>] [--md5 <hex>] <file>...` takes the files given, all of one sample, under the custody of the study (§6); `colligo adopt --source <id> --experiment <id> --manifest <list.csv>` takes the files of a list. The library is the `adopt` package; the command is `cmd/colligo/internal/heavy`, as for `fetch`.
 
-- **Configuration.** `--config`, `--db`, `--journal-mode`, `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL` as for `fetch`; `--jobs` sets `[verify] workers`. `--deep` and `--trust-mtime` choose the mode of §7 and exclude each other. A path argument is a usage error: `verify` reads the study.
-- **No database.** When the database does not exist, `verify` creates none: it exits 1, names the path it looked for, and points at `colligo check --expected <md5> <file>` for loose files. The `verify` without a database of the light door has no slice yet.
-- **The run.** One row of `tool_runs` with `step` `verify`, the argv shape and the config hash; the known vectors of the hashes run first (`RELIABILITY.md` M9). An interrupted `fetch` or `verify` found on opening is reported on stderr with the command that resumes it (M7): for a `verify`, the `done` files it did not verify and `to resume: colligo verify --config …`.
-- **Output.** A summary line (`colligo verify (gated): 24 done files, 0 bytes read: 24 unchanged`), a line per file that is not `verified` or `unchanged` with its outcome and reason (the groups named for a stale file), a line that says aloud how many files were not read because their `stat` is unchanged and that a `stat` is not a verification, the count of files not `done`, and a verdict: `✓ VERIFIED` only when every `done` file was read and passed; `✓ NOTHING FOUND … N not read (stat unchanged)` when some were not read; `QUICK` under `--trust-mtime`; `✗ FAILED`; `✗ NOTHING VERIFIED` for a study without a `done` file; `! INTERRUPTED`. `--quiet` keeps the verdict. `--json` writes `{schema_version: 1, mode, counts: {verified, unchanged, changed, stale, invalid, unreadable}, not_done, files[]: {path, outcome, severity, reason, diverging_groups, failed[]: {id, severity, declared, observed}, bytes_read, facts_extracted}, exit_code}`.
+- **Configuration.** `--config`, `--db`, `--journal-mode`, `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL` as for `fetch`; `--jobs` sets `[verify] workers`, since adopting is reading. The source is any name with its `[sources.<id>] classification`, `public` until restricted mode exists (Slice 6); it needs no adapter, and nothing is asked of it. `[experiments.<id>] type` is the type of a new experiment, `unknown` by default. The study is created when it does not exist.
+- **Usage.** `--source` and `--experiment` are required. A list goes with no file, `--sample`, `--format` nor `--md5`, and `--md5` with one file only.
+- **All or nothing before the read.** A request with a problem (§6, steps 1 and 2) is exit 1: every problem with its line of the list, up to 20 and the count of the others, and nothing recorded.
+- **Output.** A summary line (`colligo adopt ega:EGAD1: 24 files, 81002931 bytes read: 20 done, 4 adopted`), a line per file that failed or has a note, how many files are in a format whose content was not checked, how many have no MD5 to compare with, the content held under two samples (`RELIABILITY.md` M19), and a verdict: `✓ UNDER CUSTODY`, `✗ FAILED` or `! INTERRUPTED`. `--quiet` keeps the verdict. `--json` writes `{schema_version: 1, source, experiment, counts: {done, adopted, unchanged, invalid, failed, stale, unreadable}, files[]: {path, sample, outcome, severity, reason, format, content_checked, pair_not_compared, blake3_root, diverging_groups, failed[]: {id, severity, declared, observed}, notes[], bytes_read}, duplicates[]: {blake3_root, files[]: {path, experiment, sample}}, exit_code}`.
 - **Exit codes** (`RELIABILITY.md` §1):
 
 | Exit | When                                                                                                             |
 | ---- | ---------------------------------------------------------------------------------------------------------------- |
-| 0    | nothing failed in what was read, and some file is `done` (files with an unchanged `stat` were not read)          |
+| 0    | every file is under custody                                                                                      |
+| 1    | usage or configuration, a request with a problem, or another colligo process working on the study (§5): nothing adopted |
+| 2    | fatal: a file does not have its MD5, cannot be read, or is not the content the study took; the database failed   |
+| 3    | blocking: a check of a file or of a pair failed, a file changed during its read, or the clock is behind the last event of the study (M13) |
+| 4    | interrupted: the files read are under custody, and the same command reads the others                             |
+
+`--permissive` lowers 3 to 0, begins with a clock that is behind, and never touches 2.
+
+### `verify`
+
+`colligo verify [flags]` runs the funnel of §7 over the files of the study under custody, `done` or `adopted` (session 3.6b). The library is `custody.Verify`; the command is `cmd/colligo/internal/heavy`, as for `fetch`.
+
+- **Configuration.** `--config`, `--db`, `--journal-mode`, `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL` as for `fetch`; `--jobs` sets `[verify] workers`. `--deep`, `--scrub` and `--trust-mtime` choose the mode of §7 and exclude each other. A path argument is a usage error: `verify` reads the study.
+- **No database.** When the database does not exist, `verify` creates none: it exits 1, names the path it looked for, and points at `colligo check --expected <md5> <file>` for loose files. The `verify` without a database of the light door has no slice yet.
+- **The run.** One row of `tool_runs` with `step` `verify`, the argv shape and the config hash; the known vectors of the hashes run first (`RELIABILITY.md` M9). An interrupted `fetch`, `adopt` or `verify` found on opening is reported on stderr with the command that resumes it (M7): for a `verify`, the files under custody it did not verify and `to resume: colligo verify --config …`.
+- **Output.** A summary line (`colligo verify (gated): 24 files under custody, 0 bytes read: 24 unchanged`), a line per file that is not `verified` or `unchanged` with its outcome and reason (the groups named for a stale file), a line that says aloud how many files were not read because their `stat` is unchanged and that a `stat` is not a verification (under `--scrub`, how many wait for the next one and the date of the oldest read among them), the count of files not under custody, and a verdict: `✓ VERIFIED` only when every file under custody was read and passed; `✓ NOTHING FOUND … N not read (stat unchanged)` when some were not read; `QUICK` under `--trust-mtime`; `✗ FAILED`; `✗ NOTHING VERIFIED` for a study without a file under custody; `! INTERRUPTED`. `--quiet` keeps the verdict. `--json` writes `{schema_version: 1, mode, scrub_io_cap, counts: {verified, unchanged, changed, stale, invalid, unreadable}, not_done, oldest_read, files[]: {path, outcome, severity, reason, diverging_groups, failed[]: {id, severity, declared, observed}, bytes_read, facts_extracted}, exit_code}`.
+- **Exit codes** (`RELIABILITY.md` §1):
+
+| Exit | When                                                                                                             |
+| ---- | ---------------------------------------------------------------------------------------------------------------- |
+| 0    | nothing failed in what was read, and some file is under custody (files with an unchanged `stat` were not read)   |
 | 1    | usage or configuration, no study database, or another colligo process working on the study (§5)                  |
 | 2    | fatal: a file is gone or unreadable, its groups, size or root diverge (now `stale`), a check failed fatally, the database failed |
-| 3    | blocking: a check failed, a file changed during its read, a `stat` changed under `--trust-mtime`, or no file is `done` |
+| 3    | blocking: a check failed, a file changed during its read, a `stat` changed and the file was not read (`--trust-mtime`, or `--scrub` without room), no file is under custody, or the clock is behind the last event of the study (M13) |
 | 4    | interrupted: the files not reached keep the custody of their last read                                           |
 | 5    | `--trust-mtime` with no `stat` changed: no content was read                                                      |
 
@@ -1195,24 +1230,25 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 
 ### `status`
 
-`colligo status [flags]` shows where the study stands (session 3.6b). The library is `custody.Status`; the command is `cmd/colligo/internal/heavy`. It reads the database and takes the `stat` of each `done` file; it reads no content.
+`colligo status [flags]` shows where the study stands (session 3.6b). The library is `custody.Status`; the command is `cmd/colligo/internal/heavy`. It reads the database and takes the `stat` of each file under custody; it reads no content.
 
 - **Configuration.** `--config`, `--db`, `--journal-mode`, `COLLIGO_DB_PATH` as for `fetch`. The window is `[verify] scrub_window` (`90d` by default; `config.Window` takes a whole number of `s`, `m`, `h` or `d` above 0). No argument.
 - **No database.** `status` never creates one: it exits 1 and names the path it looked for.
-- **The run.** One row of `tool_runs` with `step` `status`: `CONTRACT.md` §3 asks for one row per execution of each tool. A `status` run never hides an interrupted `fetch` or `verify` (`RELIABILITY.md` M7).
+- **The run.** One row of `tool_runs` with `step` `status`: `CONTRACT.md` §3 asks for one row per execution of each tool. A `status` run never hides an interrupted `fetch`, `adopt` or `verify` (`RELIABILITY.md` M7), and it runs with a clock that is behind, saying so on stderr (M13).
 - **Custody** (`RELIABILITY.md` §3), derived for every file each time and never stored. A `superseded` file has none and counts nowhere. In this order:
 
 | Custody      | When                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `invalid`    | status `stale` (its groups or root diverged) or `invalid` (its download failed a check), or a `blocking` or `fatal` row of `discrepancies` that a `verify` run wrote for it is open |
-| `unverified` | not `done`, or `done` with no `last_verified_at` or baseline                                                 |
-| `stale`      | `done`, and gone from its path, or its `stat` differs from its baseline, or its last read is older than the window |
-| `verified`   | `done`, its `stat` equal to its baseline, and its last read within the window                                |
+| `invalid`    | status `stale` (its groups or root diverged) or `invalid` (its download failed a check), or a `blocking` or `fatal` row of `discrepancies` that a `verify` or an `adopt` run wrote for it is open |
+| `unverified` | neither `done` nor `adopted`, or so with no `last_verified_at` or baseline                                   |
+| `stale`      | under custody, and gone from its path, or its `stat` differs from its baseline, or its last read is older than the window or dated after now |
+| `adopted`    | status `adopted`, its `stat` equal to its baseline, and its last read within the window: nothing says that it arrived whole |
+| `verified`   | the same, with status `done`                                                                                 |
 
-`suspect` (Slice 5) and `adopted` are not built.
-- **The funnel.** For each experiment and each sample recorded, the files declared (every row that is not `superseded`), downloaded (`done`) and verified (custody `verified`); a sample the source declared without any file has the line `0 → 0 → 0`. An experiment is complete when it holds at least one file, every file is `done`, the files it holds are as many as `expected_file_count`, the count the source declared at the last fetch, and no sample is without a file (`RELIABILITY.md` M6). A sample whose only rows are `superseded` is not without a file: the source declared one.
-- **Output.** A line per experiment (`ena:PRJEB0001  complete: 24 files (24 declared by the source) → 24 downloaded → 23 verified`), which ends with `; 1 sample without any file the source lists to download: ERR1` when there are such samples, and one per sample; the count of each custody state; a line per file that is not `verified`, with its reason (`invalid` first, then `stale`, then `unverified`); a line per `superseded` file with the path of the file that superseded it (session 3.7); the open rows of `discrepancies` by severity, each `fatal` and `blocking` one with its field, file and observation; the interruption of M7 with the command that resumes it; and a verdict: `✓ COMPLETE AND VERIFIED`, `COMPLETE` with how many files are verified, `INCOMPLETE` (with `a sample has no file the source lists to download` when that is what every incomplete experiment lacks, and `not every declared file is downloaded` otherwise), or `✗ FATAL`. `--json` writes `{schema_version: 1, at, window, complete, experiments[]: {experiment, source, id, expected_files, declared, downloaded, verified, complete, samples[]: {accession, declared, downloaded, verified}, samples_without_files[]}, custody: {verified, stale, unverified, invalid}, files[]: {path, experiment, sample, status, custody, reason, last_verified_at}, superseded[]: {path, experiment, sample, superseded_by}, open_discrepancies: {fatal, blocking, advisory}, discrepancies[]: {severity, field, step, experiment, path, declared, observed}, interrupted: {step, started_at, cancelled, running, not_done, not_verified, stale} or null, exit_code}`. `running` is true when that run has not ended and still holds the lock of the study (§5): the text then says it is still running, and gives no command to resume it. `not_done` counts the files a `fetch` moves; `stale` the files no command repairs, which the message says to remove so that `fetch` downloads them again (`RELIABILITY.md` M7).
-- **Exit codes.** 0 unless something is fatal; 1 for usage, configuration or no database; 2 for an open `fatal` row of `discrepancies` or a `done` file gone from its path; 4 interrupted. An incomplete study, a `stale` or `unverified` file, and an open `blocking` row are 0: `--require-complete`, which exits 3, is Slice 5.
+`suspect` is Slice 5.
+- **The funnel.** For each experiment and each sample recorded, the files declared (every row that is not `superseded`), downloaded or adopted (`done` or `adopted`) and verified (custody `verified`); a sample the source declared without any file has the line `0 → 0 → 0`. An experiment is complete when it holds at least one file, every file is `done` or `adopted`, the files that `fetch` holds are as many as `expected_file_count`, the count the source declared at the last fetch, and no sample is without a file (`RELIABILITY.md` M6). An adopted file never stands for one the source declared, and an experiment that only `adopt` made is never complete: no one declared how many files it has. A sample whose only rows are `superseded` is not without a file: the source declared one.
+- **Output.** A line per experiment (`ena:PRJEB0001  complete: 24 files (24 declared by the source) → 24 downloaded → 23 verified`), which ends with `; 1 sample without any file the source lists to download: ERR1` when there are such samples, and one per sample; the count of each custody state; a line per file that is `invalid`, `stale` or `unverified`, in this order, with its reason; one line for the files that are `adopted`; a line per content that files of two or more samples share (`RELIABILITY.md` M19), references left out; a line per `superseded` file with the path of the file that superseded it (session 3.7); the open rows of `discrepancies` by severity, each `fatal` and `blocking` one with its field, file and observation; the interruption of M7 with the command that resumes it; and a verdict: `✓ COMPLETE AND VERIFIED`, `COMPLETE` with how many files are verified and how many adopted, `INCOMPLETE` with the reason (`not every declared file is downloaded`, or, when no experiment lacks that, `not every adopted file is under custody`, `no source has declared how many files the experiment has`, or `a sample has no file the source lists to download`), or `✗ FATAL`. `--json` writes `{schema_version: 1, at, window, complete, experiments[]: {experiment, source, id, expected_files, adopted, declared, downloaded, verified, complete, samples[]: {accession, declared, downloaded, verified}, samples_without_files[]}, custody: {verified, adopted, stale, unverified, invalid}, files[]: {path, experiment, sample, origin, status, custody, reason, last_verified_at}, superseded[]: {path, experiment, sample, superseded_by}, duplicates[]: {blake3_root, files[]: {path, experiment, sample}}, open_discrepancies: {fatal, blocking, advisory}, discrepancies[]: {severity, field, step, experiment, path, declared, observed}, interrupted: {step, started_at, cancelled, running, not_done, not_adopted, not_verified, stale} or null, exit_code}`. `running` is true when that run has not ended and still holds the lock of the study (§5): the text then says it is still running, and gives no command to resume it. `not_done` counts the files a `fetch` moves, `not_adopted` the ones an `adopt` did not read, and `stale` the files no command repairs, which the message says to remove so that `fetch` downloads them again, unless they were adopted (`RELIABILITY.md` M7).
+- **Exit codes.** 0 unless something is fatal; 1 for usage, configuration or no database; 2 for an open `fatal` row of `discrepancies` or a file under custody gone from its path; 4 interrupted. An incomplete study, a `stale` or `unverified` file, and an open `blocking` row are 0: `--require-complete`, which exits 3, is Slice 5.
 
 ---
 

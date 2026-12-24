@@ -74,9 +74,9 @@ type stage struct {
 	run func() []model.Assertion
 }
 
-// Evaluate computes the assertions of one file, in precedence order. A
-// failure at a higher level makes the checks below it meaningless, so they
-// are recorded as skipped instead of piling up derived failures.
+// Evaluate computes the assertions of one file, in precedence order; a failure
+// skips the checks below it. A declared format that no extractor reads, such as
+// bam, leaves the content unchecked: FormatUnknown skipped by NoExtractor.
 func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string, withHashes bool) []model.Assertion {
 	wantContainer, wantContent := format.FromName(name)
 	if format.Known(declared) {
@@ -94,7 +94,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
 		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
 		{ids: []string{diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
-			return structureStage(res, wholeFileConfirmedBy(out))
+			return structureStage(res, declared, wholeFileConfirmedBy(out))
 		}},
 		{ids: []string{diagnoses.FormatUnknown, diagnoses.FormatDeclared}, run: func() []model.Assertion { return formatStage(res, declared) }},
 		{ids: []string{diagnoses.CountMismatch}, run: func() []model.Assertion { return countStage(res, exp) }},
@@ -214,8 +214,11 @@ func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
 	return newAssertion(diagnoses.BGZFEOFMissing, passed, diagnoses.Values{Declared: "end-of-file block", Observed: observed})
 }
 
-func structureStage(res facts.Result, confirmedBy string) []model.Assertion {
+func structureStage(res facts.Result, declared, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
+	if unread(declared) {
+		content = nil
+	}
 	whole := confirmedBy != "" || container.endsWhole()
 	var out []model.Assertion
 	for _, s := range []*structureFact{container, content} {
@@ -275,7 +278,23 @@ func commonMistake(content string) (id, label string, mistaken bool) {
 	return "", "", false
 }
 
+func unread(declared string) bool { return declared != "" && !format.Known(declared) }
+
+func unreadStage(res facts.Result, declared string) []model.Assertion {
+	_, _, recognised := commonMistake(declared)
+	switch {
+	case res.Size == 0:
+		return []model.Assertion{newAssertion(diagnoses.FormatUnknown, false, diagnoses.Values{Observed: "empty"})}
+	case recognised && res.Content != declared:
+		return []model.Assertion{newAssertion(diagnoses.FormatDeclared, false, diagnoses.Values{Declared: declared, Observed: res.Content})}
+	}
+	return skipped([]string{diagnoses.FormatUnknown}, NoExtractor)
+}
+
 func formatStage(res facts.Result, declared string) []model.Assertion {
+	if unread(declared) {
+		return unreadStage(res, declared)
+	}
 	var out []model.Assertion
 	if id, label, mistaken := commonMistake(res.Content); mistaken {
 		out = append(out, newAssertion(id, false, diagnoses.Values{Observed: label}))

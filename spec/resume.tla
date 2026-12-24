@@ -37,7 +37,8 @@ Transitions ==
    <<"invalid", "verifying">>,
    <<"done", "superseded">>,
    <<"pending", "adopted">>,
-   <<"adopted", "verifying">>}
+   <<"adopted", "verifying">>,
+   <<"adopted", "stale">>}
 
 Names == {"none", "part", "final"}
 Phases == {"down", "start", "reconcile", "transfer", "verify", "validate",

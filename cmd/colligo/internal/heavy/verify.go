@@ -20,15 +20,15 @@ import (
 	"github.com/colligo-go/colligo/render/text"
 	"github.com/colligo-go/colligo/render/theme"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
 
 const verifyHelp = `usage: colligo verify [flags]
 
-Reads the done files of the study again and checks each one against what
-was verified when it was downloaded: the chaining value of every 8 MiB
-group, the BLAKE3 root, and the checks of its declaration (SPEC §7).
+Reads the files under custody again, the downloaded and the adopted ones,
+and checks each one against what was verified when the study took it: the
+chaining value of every 8 MiB group, the BLAKE3 root, and the checks of its
+declaration (SPEC §7).
 
 The stat gate decides what to read: a file whose size, modification time
 and inode equal the baseline of its last read is UNCHANGED and not read,
@@ -36,16 +36,24 @@ and a stat is never a verification, so it keeps the custody its last read
 gave it. --deep reads every file. --trust-mtime compares the stat alone
 and reads nothing, so it never verifies.
 
-A file whose groups no longer match goes from done to stale, and every
-result that used it is stale with it (CONTRACT.md §6). For loose files
-without a study, use colligo check --expected <md5> <file>.
+--scrub is for a job that runs every night: it reads the files whose stat
+changed and then the ones left unread the longest, until the next one does
+not fit in [verify] scrub_io_cap (20GB by default). The next scrub goes on
+from there, so in time every file is read. One file is always read, even one
+larger than the ceiling.
+
+A file whose groups no longer match goes to stale, and every result that
+used it is stale with it (CONTRACT.md §6). For loose files without a study,
+use colligo check --expected <md5> <file>.
 
 exit codes:
   0  nothing failed in what was read (files with an unchanged stat were not read)
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
   2  fatal: a file changed, is gone, or no longer matches its groups or root
-  3  blocking: a check failed, a file changed during the read, (--trust-mtime) a stat changed, or no file is done
+  3  blocking: a check failed, a file changed during the read, a stat changed
+     and the file was not read (--trust-mtime, or --scrub without room), no
+     file is under custody, or the clock is behind the last event of the study
   4  interrupted
   5  --trust-mtime: no content was read and no stat changed
 
@@ -55,13 +63,14 @@ flags:
 func Verify(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	s := &fetchSettings{command: "verify"}
-	var deep, trust bool
+	var deep, trust, scrub bool
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
 	fs.IntVar(&s.jobs, "jobs", 0, "files read at the same time; overrides [verify] workers")
 	fs.BoolVar(&deep, "deep", false, "read every file, whatever its stat")
 	fs.BoolVar(&trust, "trust-mtime", false, "compare the stat alone and read nothing; never verifies")
+	fs.BoolVar(&scrub, "scrub", false, "read the files left unread the longest, up to [verify] scrub_io_cap")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
 	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures (5 under --trust-mtime); never on fatal ones")
@@ -82,20 +91,27 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	case fs.NArg() > 0:
 		fmt.Fprintf(stderr, "colligo verify: it reads the study and takes no path (%s); for loose files use colligo check --expected <md5> <file>\n", fs.Arg(0))
 		return verifier.ExitUsage
-	case deep && trust:
-		fmt.Fprintln(stderr, "colligo verify: --deep reads every file and --trust-mtime reads none: give one")
+	case deep && trust || deep && scrub || trust && scrub:
+		fmt.Fprintln(stderr, "colligo verify: --deep reads every file, --scrub reads some and --trust-mtime reads none: give one")
 		return verifier.ExitUsage
-	}
-	mode := custody.Gated
-	if deep {
-		mode = custody.Deep
-	} else if trust {
-		mode = custody.TrustMtime
 	}
 	cfg, err := settle(s, fs)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo verify: %v\nnothing was read\n", err)
 		return verifier.ExitUsage
+	}
+	opts := custody.Options{Workers: cfg.Verify.Workers}
+	switch {
+	case deep:
+		opts.Mode = custody.Deep
+	case trust:
+		opts.Mode = custody.TrustMtime
+	case scrub:
+		opts.Mode = custody.Scrub
+		if opts.Ceiling, err = config.Size(cfg.Verify.ScrubIOCap); err != nil {
+			fmt.Fprintf(stderr, "colligo verify: [verify] scrub_io_cap: %v\nnothing was read\n", err)
+			return verifier.ExitUsage
+		}
 	}
 	if code, ok := studyMissing("verify", cfg, stderr); ok {
 		return code
@@ -106,25 +122,13 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := doors.Interruptible()
 	defer stop()
-	st, err := openStudy(ctx, cfg)
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo verify: %v\nnothing was read\n", err)
-		return codeOf(err)
+	st, run, code := begin(ctx, cfg, s, argvShape(fs, "", 0), "nothing was read", stderr)
+	if code != verifier.ExitOK {
+		return code
 	}
 	defer st.Close()
-	hash, err := cfg.Hash()
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo: %v\n", err)
-		return verifier.ExitFatal
-	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: "verify", ArgvShape: argvShape(fs, 0), ConfigHash: hash})
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo verify: %v\nnothing was read\n", err)
-		return codeOf(err)
-	}
-	announce(st, s, stderr)
-	res, err := custody.Verify(ctx, st, run, custody.Options{Mode: mode, Workers: cfg.Verify.Workers})
-	code := res.ExitCode(s.permissive)
+	res, err := custody.Verify(ctx, st, run, opts)
+	code = res.ExitCode(s.permissive)
 	switch {
 	case errors.Is(err, context.Canceled):
 		code = verifier.ExitInterrupted
@@ -136,7 +140,7 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo verify: %v\n", err)
 		code = verifier.ExitFatal
 	}
-	if err := emitVerify(stdout, res, code, s); err != nil {
+	if err := emitVerify(stdout, res, opts.Ceiling, code, s); err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
@@ -149,7 +153,7 @@ func studyMissing(command string, cfg config.Config, stderr io.Writer) (int, boo
 	case err == nil:
 		return 0, false
 	case errors.Is(err, fs.ErrNotExist):
-		fmt.Fprintf(stderr, "colligo %s: no study database at %s: %s needs a study that colligo fetch made (give it with --config or --db); for loose files, colligo check --expected <md5> <file> checks them without a database\n", command, cfg.Study.DB, command)
+		fmt.Fprintf(stderr, "colligo %s: no study database at %s: %s needs a study that colligo fetch or colligo adopt made (give it with --config or --db); for loose files, colligo check --expected <md5> <file> checks them without a database\n", command, cfg.Study.DB, command)
 		return verifier.ExitUsage, true
 	}
 	fmt.Fprintf(stderr, "colligo %s: the study database at %s cannot be read: %v\n", command, cfg.Study.DB, err)
@@ -177,20 +181,26 @@ type verifiedFileDoc struct {
 type verifyDoc struct {
 	SchemaVersion int                     `json:"schema_version"`
 	Mode          string                  `json:"mode"`
+	Ceiling       int64                   `json:"scrub_io_cap,omitempty"`
 	Counts        map[custody.Outcome]int `json:"counts"`
 	NotDone       int                     `json:"not_done"`
+	Oldest        string                  `json:"oldest_read,omitempty"`
 	Files         []verifiedFileDoc       `json:"files"`
 	ExitCode      int                     `json:"exit_code"`
 }
 
-func emitVerify(w io.Writer, res custody.Result, code int, s *fetchSettings) error {
-	doc := verifyDoc{SchemaVersion: 1, Mode: res.Mode.String(), Counts: res.Counts(), NotDone: res.NotDone, Files: []verifiedFileDoc{}, ExitCode: code}
+func failedDocs(as []model.Assertion) []failedDoc {
+	var out []failedDoc
+	for _, a := range as {
+		out = append(out, failedDoc{ID: a.ID, Severity: a.Severity, Declared: a.Declared, Observed: a.Observed})
+	}
+	return out
+}
+
+func emitVerify(w io.Writer, res custody.Result, ceiling int64, code int, s *fetchSettings) error {
+	doc := verifyDoc{SchemaVersion: 1, Mode: res.Mode.String(), Ceiling: ceiling, Counts: res.Counts(), NotDone: res.NotDone, Oldest: res.Oldest, Files: []verifiedFileDoc{}, ExitCode: code}
 	for _, f := range res.Files {
-		d := verifiedFileDoc{Path: f.Path, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Groups: f.Diverging, Read: f.Read, Extracted: f.Extracted}
-		for _, a := range f.Failed {
-			d.Failed = append(d.Failed, failedDoc{ID: a.ID, Severity: a.Severity, Declared: a.Declared, Observed: a.Observed})
-		}
-		doc.Files = append(doc.Files, d)
+		doc.Files = append(doc.Files, verifiedFileDoc{Path: f.Path, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Groups: f.Diverging, Failed: failedDocs(f.Failed), Read: f.Read, Extracted: f.Extracted})
 	}
 	if s.jsonOut {
 		enc := json.NewEncoder(w)
@@ -211,11 +221,15 @@ func emitVerify(w io.Writer, res custody.Result, code int, s *fetchSettings) err
 			}
 		}
 		counts := res.Counts()
-		if n := counts[custody.Unchanged]; n > 0 && res.Mode != custody.TrustMtime {
+		switch n := counts[custody.Unchanged]; {
+		case n == 0 || res.Mode == custody.TrustMtime:
+		case res.Mode == custody.Scrub:
+			lines = append(lines, fmt.Sprintf("  ! %d %s for the next scrub: [verify] scrub_io_cap lets one read %d bytes, and the oldest read left is of %s", n, plural(n, "file waits", "files wait"), ceiling, res.Oldest))
+		default:
 			lines = append(lines, fmt.Sprintf("  ! %d %s not read: the stat equals the baseline of the last read, and a stat is not a verification; colligo verify --deep reads them", n, plural(n, "file was", "files were")))
 		}
 		if res.NotDone > 0 {
-			lines = append(lines, fmt.Sprintf("  %d %s not done and not verified; colligo status lists them", res.NotDone, plural(res.NotDone, "file is", "files are")))
+			lines = append(lines, fmt.Sprintf("  %d %s not under custody and not verified; colligo status lists them", res.NotDone, plural(res.NotDone, "file is", "files are")))
 		}
 	}
 	lines = append(lines, verifyVerdict(res, code, s.permissive))
@@ -231,13 +245,13 @@ func verifySummary(res custody.Result) string {
 		}
 	}
 	if len(parts) == 0 {
-		parts = []string{"no done file"}
+		parts = []string{"nothing to read"}
 	}
 	var read int64
 	for _, f := range res.Files {
 		read += f.Read
 	}
-	return fmt.Sprintf("colligo verify (%s): %d done %s, %d bytes read: %s", res.Mode, len(res.Files), plural(len(res.Files), "file", "files"), read, strings.Join(parts, ", "))
+	return fmt.Sprintf("colligo verify (%s): %d %s under custody, %d bytes read: %s", res.Mode, len(res.Files), plural(len(res.Files), "file", "files"), read, strings.Join(parts, ", "))
 }
 
 func verifyVerdict(res custody.Result, code int, permissive bool) string {
@@ -256,9 +270,9 @@ func verifyVerdict(res custody.Result, code int, permissive bool) string {
 	case res.Mode == custody.TrustMtime:
 		return "QUICK  only the stat was compared: no content was read and nothing is verified  " + exit
 	case len(res.Files) == 0:
-		return "✗ NOTHING VERIFIED  the study has no done file; colligo status shows where it stands  " + exit
+		return "✗ NOTHING VERIFIED  the study has no file under custody; colligo status shows where it stands  " + exit
 	case counts[custody.Unchanged] > 0:
 		return fmt.Sprintf("✓ NOTHING FOUND  %d read and verified, %d not read (stat unchanged)  %s", counts[custody.Verified], counts[custody.Unchanged], exit)
 	}
-	return "✓ VERIFIED  every done file was read and matches what was verified  " + exit
+	return "✓ VERIFIED  every file under custody was read and matches what was verified  " + exit
 }

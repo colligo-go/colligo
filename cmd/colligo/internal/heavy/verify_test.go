@@ -160,7 +160,7 @@ func TestVerifyUsageErrors(t *testing.T) {
 func TestAnInterruptedVerifyIsReportedWithTheCommandThatResumesIt(t *testing.T) {
 	in := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotVerified: 4}
 	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
-	if !strings.Contains(got, "the verify started at 2026-12-06T10:00:00Z was killed before it ended; 4 done files were not verified by it") || !strings.HasSuffix(got, "to resume: colligo verify --config colligo.toml") {
+	if !strings.Contains(got, "the verify started at 2026-12-06T10:00:00Z was killed before it ended; 4 files under custody were not verified by it") || !strings.HasSuffix(got, "to resume: colligo verify --config colligo.toml") {
 		t.Fatalf("got %s", got)
 	}
 }

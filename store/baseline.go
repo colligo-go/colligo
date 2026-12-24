@@ -32,19 +32,19 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 	return BaselineOf(fsaccess.StampOf(info)), nil
 }
 
-// MarkVerified records a read of a done file that passed every check, and
-// closes what an earlier verify found in it and the swap it answers. A file
-// that is not done is refused.
+// MarkVerified records a read of a done or adopted file that passed every
+// check, and closes what an earlier verify found in it and the swap it
+// answers. A file in another state is refused.
 func (r *Run) MarkVerified(ctx context.Context, id FileID, root string, b Baseline) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()
 		res, err := tx.ExecContext(ctx, `UPDATE files SET blake3_root = ?, last_verified_at = ?, verified_size = ?, verified_mtime = ?, verified_inode = ?, updated_at = ?
-			WHERE id = ? AND status = 'done'`, root, at, b.Size, b.MTime, b.Inode, at, string(id))
+			WHERE id = ? AND status IN ('done', 'adopted')`, root, at, b.Size, b.MTime, b.Inode, at, string(id))
 		if err != nil {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return fmt.Errorf("file %s is not done, so no read can mark it verified (%d rows, %v)", id, n, err)
+			return fmt.Errorf("file %s is neither done nor adopted, so no read can mark it verified (%d rows, %v)", id, n, err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND run_id IN (SELECT id FROM tool_runs WHERE step = 'verify')`, string(id)); err != nil {
 			return err

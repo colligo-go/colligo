@@ -22,7 +22,7 @@ func TestVerifyOfAStudyWithoutADoneFileVerifiesNothingAndSaysWhatIsNotDone(t *te
 	if code != verifier.ExitIncomplete {
 		t.Fatalf("exit %d: a verify that read nothing never passes\n%s", code, stdout)
 	}
-	for _, want := range []string{"0 done files, 0 bytes read: no done file", "2 files are not done and not verified; colligo status lists them", "✗ NOTHING VERIFIED"} {
+	for _, want := range []string{"0 files under custody, 0 bytes read: nothing to read", "2 files are not under custody and not verified; colligo status lists them", "✗ NOTHING VERIFIED"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("no %q in:\n%s", want, stdout)
 		}
@@ -62,7 +62,7 @@ func TestVerifyNamesAnInterruptedFetchBeforeItReads(t *testing.T) {
 	}
 	db.Close()
 	code, stdout, stderr := c.verify("--config", c.conf)
-	if code != verifier.ExitOK || !strings.Contains(stdout, "1 file is not done and not verified") || !strings.Contains(stderr, "the fetch started at") || !strings.Contains(stderr, "colligo fetch --config "+c.conf+" ena:PRJEB0001") {
+	if code != verifier.ExitOK || !strings.Contains(stdout, "1 file is not under custody and not verified") || !strings.Contains(stderr, "the fetch started at") || !strings.Contains(stderr, "colligo fetch --config "+c.conf+" ena:PRJEB0001") {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }

@@ -2,12 +2,14 @@ package heavy
 
 import (
 	"database/sql"
+	"flag"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/config"
 	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/verifier"
 )
@@ -123,6 +125,28 @@ func TestARefusalToOpenTheStudyIsUsageAndAFailureIsFatal(t *testing.T) {
 	} {
 		if got := codeOf(err); got != want {
 			t.Errorf("%T exits %d, want %d", err, got, want)
+		}
+	}
+}
+
+func TestTheJobsOfACommandAreItsOwn(t *testing.T) {
+	t.Setenv("COLLIGO_DB_PATH", "")
+	t.Setenv("COLLIGO_LOG_LEVEL", "")
+	defaults := config.Default()
+	for command, want := range map[string][2]int{
+		"fetch":  {7, defaults.Verify.Workers},
+		"adopt":  {defaults.Download.Workers, 7},
+		"verify": {defaults.Download.Workers, 7},
+	} {
+		s := &fetchSettings{command: command}
+		fs := flag.NewFlagSet(command, flag.ContinueOnError)
+		fs.IntVar(&s.jobs, "jobs", 0, "")
+		if err := fs.Parse([]string{"--jobs", "7"}); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := settle(s, fs)
+		if got := [2]int{cfg.Download.Workers, cfg.Verify.Workers}; err != nil || got != want {
+			t.Errorf("%s --jobs 7: %d downloads and %d reads at a time, want %v (%v)", command, got[0], got[1], want, err)
 		}
 	}
 }

@@ -190,8 +190,8 @@ func duration(v value) string {
 }
 
 func size(v value) string {
-	if !sizeValue.MatchString(v.text) {
-		return fmt.Sprintf("%q is not a size such as \"20GB\"", v.text)
+	if _, err := Size(v.text); err != nil {
+		return err.Error()
 	}
 	return ""
 }
@@ -568,4 +568,19 @@ func Window(text string) (time.Duration, error) {
 		return 0, fmt.Errorf("%q is too long a duration", text)
 	}
 	return time.Duration(n) * unit, nil
+}
+
+// Size reads a size as the configuration writes it: a whole number above 0
+// followed by B, KB, MB, GB or TB, each a thousand of the one before.
+func Size(text string) (int64, error) {
+	if !sizeValue.MatchString(text) {
+		return 0, fmt.Errorf("%q is not a size such as \"20GB\"", text)
+	}
+	digits := strings.TrimRight(text, "BKMGT")
+	n, err := strconv.ParseInt(digits, 10, 64)
+	unit := map[string]int64{"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[text[len(digits):]]
+	if err != nil || n > math.MaxInt64/unit {
+		return 0, fmt.Errorf("%q is too large a size", text)
+	}
+	return n * unit, nil
 }

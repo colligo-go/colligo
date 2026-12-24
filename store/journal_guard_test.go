@@ -110,7 +110,7 @@ func TestOnlyADoneFileCanBecomeStale(t *testing.T) {
 	s, run := runOn(t, freshName(t))
 	f := declaredFile(t, s, run)
 	err := run.MarkStale(ctx, f.ID(), []int{0}, Finding{Field: "group_cv", Observed: "group 0 differs"})
-	if err == nil || !strings.Contains(err.Error(), "is not done, so it cannot become stale") {
+	if err == nil || !strings.Contains(err.Error(), "is neither done nor adopted, so it cannot become stale") {
 		t.Fatalf("got %v", err)
 	}
 	var status string

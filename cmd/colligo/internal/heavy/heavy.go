@@ -35,10 +35,12 @@ import (
 	"github.com/colligo-go/colligo/verifier"
 )
 
-var Commands = []string{"fetch", "verify", "status"}
+var Commands = []string{"fetch", "adopt", "verify", "status"}
 
 func Run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
+	case "adopt":
+		return Adopt(args, stdout, stderr)
 	case "verify":
 		return Verify(args, stdout, stderr)
 	case "status":
@@ -141,26 +143,13 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
-	st, err := openStudy(ctx, cfg)
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
-		return codeOf(err)
+	st, run, code := begin(ctx, cfg, s, argvShape(fs, "<accession>", len(accessions)), "nothing was downloaded", stderr)
+	if code != verifier.ExitOK {
+		return code
 	}
 	defer st.Close()
-	hash, err := cfg.Hash()
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo: %v\n", err)
-		return verifier.ExitFatal
-	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: "fetch", ArgvShape: argvShape(fs, len(accessions)), ConfigHash: hash})
-	if err != nil {
-		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
-		return codeOf(err)
-	}
-	announce(st, s, stderr)
 	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax)}}
 	var results []outcome
-	code := verifier.ExitOK
 	for _, t := range targets {
 		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
 		res, err := fetch.Fetch(ctx, run, net, req, opts)
@@ -180,6 +169,31 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return verifier.ExitFatal
 	}
 	return code
+}
+
+func begin(ctx context.Context, cfg config.Config, s *fetchSettings, shape, nothing string, stderr io.Writer) (*store.Store, *store.Run, int) {
+	refuse := func(err error) (*store.Store, *store.Run, int) {
+		fmt.Fprintf(stderr, "colligo %s: %v\n%s\n", s.command, err, nothing)
+		var behind *store.ClockError
+		if errors.As(err, &behind) {
+			fmt.Fprintln(stderr, "correct the clock; if it is right now and was wrong then, --permissive goes on and says so")
+		}
+		return nil, nil, codeOf(err)
+	}
+	st, err := openStudy(ctx, cfg)
+	if err != nil {
+		return refuse(err)
+	}
+	hash, err := cfg.Hash()
+	if err != nil {
+		return refuse(errors.Join(err, st.Close()))
+	}
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: s.command, ArgvShape: shape, ConfigHash: hash, Permissive: s.permissive})
+	if err != nil {
+		return refuse(errors.Join(err, st.Close()))
+	}
+	announce(st, s, stderr)
+	return st, run, verifier.ExitOK
 }
 
 func announce(st *store.Store, s *fetchSettings, stderr io.Writer) {
@@ -224,7 +238,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	s.permissive = cfg.Study.Mode == "permissive"
-	if jobs && s.command == "verify" {
+	if jobs && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
 	abs, err := fsaccess.Absolute(cfg.Study.DB.Raw)
@@ -272,16 +286,23 @@ func targetsOf(args []string, cfg config.Config) ([]target, error) {
 		if err != nil {
 			return nil, err
 		}
-		src, ok := cfg.Sources[t.source]
-		if !ok {
-			return nil, fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", t.source, t.source)
-		}
-		if src.Classification != "public" {
-			return nil, fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", t.source, src.Classification)
+		if err := classified(t.source, cfg); err != nil {
+			return nil, err
 		}
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+func classified(id string, cfg config.Config) error {
+	src, ok := cfg.Sources[id]
+	if !ok {
+		return fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", id, id)
+	}
+	if src.Classification != "public" {
+		return fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", id, src.Classification)
+	}
+	return nil
 }
 
 func targetOf(arg string) (target, error) {
@@ -336,13 +357,17 @@ func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
 func codeOf(err error) int {
 	var mode *store.JournalModeError
 	var busy *store.BusyError
-	if errors.As(err, &busy) || errors.As(err, &mode) {
+	var behind *store.ClockError
+	switch {
+	case errors.As(err, &busy) || errors.As(err, &mode):
 		return verifier.ExitUsage
+	case errors.As(err, &behind):
+		return verifier.ExitIncomplete
 	}
 	return verifier.ExitFatal
 }
 
-func argvShape(fs *flag.FlagSet, accessions int) string {
+func argvShape(fs *flag.FlagSet, argument string, arguments int) string {
 	parts := []string{fs.Name()}
 	var names []string
 	fs.Visit(func(f *flag.Flag) { names = append(names, f.Name) })
@@ -355,8 +380,8 @@ func argvShape(fs *flag.FlagSet, accessions int) string {
 			parts = append(parts, "--"+n+" <value>")
 		}
 	}
-	for range accessions {
-		parts = append(parts, "<accession>")
+	for range arguments {
+		parts = append(parts, argument)
 	}
 	return strings.Join(parts, " ")
 }
@@ -402,15 +427,21 @@ func interruption(in *store.Interruption, s *fetchSettings) string {
 		}
 		left = append(left, notDone)
 	}
+	if in.NotAdopted > 0 {
+		left = append(left, fmt.Sprintf("%d %s not adopted yet", in.NotAdopted, plural(in.NotAdopted, "file is", "files are")))
+	}
 	if in.NotVerified > 0 {
-		left = append(left, fmt.Sprintf("%d done %s not verified by it", in.NotVerified, plural(in.NotVerified, "file was", "files were")))
+		left = append(left, fmt.Sprintf("%d %s under custody %s not verified by it", in.NotVerified, plural(in.NotVerified, "file", "files"), plural(in.NotVerified, "was", "were")))
 	}
 	if in.Stale > 0 {
-		left = append(left, fmt.Sprintf("%d %s stale: verify found %s no longer matching what was verified, and no command repairs %s; each stays where it is, and removing it lets colligo fetch download it again",
+		left = append(left, fmt.Sprintf("%d %s stale: verify found %s no longer matching what was verified, and no command repairs %s; each stays where it is, and removing it lets colligo fetch download it again, unless it was adopted",
 			in.Stale, plural(in.Stale, "file is", "files are"), plural(in.Stale, "it", "them"), plural(in.Stale, "it", "them")))
 	}
-	msg := fmt.Sprintf("colligo: the %s started at %s %s; %s", in.Step, in.StartedAt, how, strings.Join(left, "; "))
-	if (in.Step == "fetch" && in.NotDone > 0) || (in.Step != "fetch" && in.NotVerified > 0) {
+	msg := strings.Join(append([]string{fmt.Sprintf("colligo: the %s started at %s %s", in.Step, in.StartedAt, how)}, left...), "; ")
+	switch {
+	case in.Step == "adopt":
+		msg += "\n  to resume, run the same colligo adopt again: the files already read are not read again"
+	case (in.Step == "fetch" && in.NotDone > 0) || (in.Step == "verify" && in.NotVerified > 0):
 		msg += "\n  to resume: " + command
 	}
 	return msg
@@ -442,10 +473,11 @@ func (o outcome) code(permissive bool) int {
 	var failed *fetch.SourceFailedError
 	var bad *model.SourceError
 	var busy *acquire.BusyError
+	var held *store.AdoptedPathError
 	switch {
 	case errors.Is(o.err, context.Canceled):
 		return verifier.ExitInterrupted
-	case errors.As(o.err, &busy):
+	case errors.As(o.err, &busy) || errors.As(o.err, &held):
 		return verifier.ExitUsage
 	case errors.As(o.err, &failed) && errors.As(o.err, &bad) && bad.Kind == model.SourceInvalidAccession:
 		return verifier.ExitUsage
