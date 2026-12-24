@@ -30,6 +30,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -76,6 +84,14 @@
           "passed": true,
           "declared": "cfc6c54a57e4",
           "observed": "cfc6c54a57e4"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         },
         {
           "id": "source_run_failed",
@@ -98,9 +114,9 @@
       "size": 305535,
       "reads": 13767,
       "bases": 13767,
-      "blake3_root": "3bfbb39b35bdd5526788fd7205f224af01f7d604b59b0760e4c26f1e24940427",
-      "md5": "8075c6c275097c750c9bb9d8162f99fa",
-      "sha256": "528078f7a29943043b66d24f43579a27d82c57c91dd9e2141ef8961479c141c3",
+      "blake3_root": "822de9efc13e2c03af68548e92a827b34155bce6ed1ab67a61a6e7ecbd78b14f",
+      "md5": "f73e855f5124121fe65a4c60c259a137",
+      "sha256": "799ca2aafcef70259c2e83c7e3b7640b01a90826829232eb894862af181c2ccd",
       "assertions": [
         {
           "id": "html_body",
@@ -117,6 +133,14 @@
           "passed": true,
           "declared": "valid",
           "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
         },
         {
           "id": "trailing_blank_lines",
@@ -165,6 +189,14 @@
           "passed": true,
           "declared": "cfc6c54a57e4",
           "observed": "cfc6c54a57e4"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         },
         {
           "id": "source_run_failed",
@@ -208,6 +240,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -254,6 +294,14 @@
           "passed": true,
           "declared": "c003d6b48e44",
           "observed": "c003d6b48e44"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     },
@@ -265,9 +313,9 @@
       "size": 566257,
       "reads": 1762,
       "bases": 264300,
-      "blake3_root": "0d4dc34d28317bff477f5ca13be0618fc8de20372dfc657812eac0071652b2b3",
-      "md5": "845a98b92f9f4846fe714b9c59647ea3",
-      "sha256": "962d4d003b92a6cbf1d6193bda666d22961b18532656ffa8c4648c5f9d7025d0",
+      "blake3_root": "ec35a14e0a0b0132b49e3719172055db1f98bc00c049500b9c0b165be176220d",
+      "md5": "1cc5e23987f74cc260cfdc51030bb989",
+      "sha256": "cc3e04f78da25164e4215c84144182854888559595c69cea8a90975cd2754fc0",
       "assertions": [
         {
           "id": "html_body",
@@ -286,6 +334,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -332,6 +388,14 @@
           "passed": true,
           "declared": "c003d6b48e44",
           "observed": "c003d6b48e44"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     }

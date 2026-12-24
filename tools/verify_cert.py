@@ -109,9 +109,23 @@ class Fastq:
         self.first = None
         self.last = None
         self.order = blake3.blake3()
+        self.mates = set()
+        self.reads = blake3.blake3()
+        self.called = False
+        self.no_final_newline = False
         self.problem = None
 
+    def mate(self):
+        return self.mates.pop() if len(self.mates) == 1 else 0
 
+    def reads_digest(self):
+        return self.reads.hexdigest() if self.called else ""
+
+
+COMPARED_READS = 1000
+SEQUENCE = re.compile(rb"[ACGTUNRYSWKMBDHV.0-3]*", re.IGNORECASE)
+QUALITY = re.compile(rb"[!-~]*")
+CASAVA_COMMENT = re.compile(rb"([12]):[YN]:")
 FASTQ_DUMP_READ_ID = re.compile(rb"([SED]RR[0-9]+\.[0-9]+)\.[12]")
 
 
@@ -127,16 +141,33 @@ def read_id(header):
     return token
 
 
+def mate_of(header):
+    token = header[1:].split(None, 1)[0] if len(header) > 1 else b""
+    if token[-2:] in (b"/1", b"/2") or FASTQ_DUMP_READ_ID.fullmatch(token):
+        return int(token[-1:])
+    rest = header[len(token) + 2 :]
+    comment = CASAVA_COMMENT.match(rest)
+    if comment:
+        return int(comment.group(1))
+    if len(rest) > 2 and rest[-2:] in (b"/1", b"/2"):
+        return int(rest[-1:])
+    return 0
+
+
 def parse_fastq(path):
     out = Fastq()
     try:
         with open_content(path) as f:
             state, seq_len = 0, 0
             for raw in f:
-                if not raw.endswith(b"\n"):
+                line = raw
+                if raw.endswith(b"\n"):
+                    line = raw[:-1]
+                elif state == 3 and len(raw.removesuffix(b"\r")) == seq_len:
+                    out.no_final_newline = True
+                else:
                     out.problem = "last line is incomplete"
                     return out
-                line = raw[:-1]
                 if line.endswith(b"\r"):
                     line = line[:-1]
                 if state == 0:
@@ -155,9 +186,16 @@ def parse_fastq(path):
                     if out.first is None:
                         out.first = identifier
                     out.last = identifier
+                    out.mates.add(mate_of(line))
                     state = 1
                 elif state == 1:
                     seq_len = len(line)
+                    if not SEQUENCE.fullmatch(line):
+                        out.problem = "the sequence line holds a byte that is no base"
+                        return out
+                    if out.records < COMPARED_READS:
+                        out.reads.update(line + b"\n")
+                        out.called = out.called or bool(line.strip(b"Nn."))
                     state = 2
                 elif state == 2:
                     if not line.startswith(b"+"):
@@ -165,6 +203,9 @@ def parse_fastq(path):
                         return out
                     state = 3
                 else:
+                    if not QUALITY.fullmatch(line):
+                        out.problem = "the quality line holds a byte that is no quality"
+                        return out
                     if len(line) != seq_len:
                         out.problem = "quality length differs from sequence length"
                         return out
@@ -220,15 +261,19 @@ def verify(cert, path):
         expect("fastq structure.valid", fastq_structure[0]["value"]["valid"], parsed.problem is None)
         if parsed.problem is None:
             expect("fastq structure.trailing_blank_lines", fastq_structure[0]["value"].get("trailing_blank_lines", 0), parsed.blank)
+            expect("fastq structure.no_final_newline", fastq_structure[0]["value"].get("no_final_newline", False), parsed.no_final_newline)
             for fact in facts_of(cert, "records", "fastq"):
                 value = fact["value"]
                 expect("records.records", value["records"], parsed.records)
                 expect("records.bases", value["bases"], parsed.bases)
                 expect("records.length_histogram", value["length_histogram"], parsed.lengths)
                 expect("records.length_overflow", value["length_overflow"], parsed.overflow)
+            mate, reads = parsed.mate(), parsed.reads_digest()
             for fact in facts_of(cert, "read_ends", "fastq"):
                 expect("read_ends.first", fact["value"]["first"], parsed.first)
                 expect("read_ends.last", fact["value"]["last"], parsed.last)
+                expect("read_ends.mate", fact["value"]["mate"], mate)
+                expect("read_ends.reads", fact["value"]["reads"], reads)
             for fact in facts_of(cert, "read_order", "fastq"):
                 expect("read_order.blake3", fact["value"]["blake3"], parsed.order.hexdigest())
 
@@ -254,7 +299,17 @@ def verify(cert, path):
         problems.extend(check_assertion(a, size, recomputed, parsed, verdicts, structure_formats))
         if a["id"] == "bgzf_eof_missing":
             problems.extend(check_eof_block(a, path, whole_file_confirmed))
+        if a["id"] == "final_newline_missing" and a["passed"] != ends_with_line_break(path):
+            problems.append("assertion final_newline_missing: result disagrees with the last byte of the content")
     return problems
+
+
+def ends_with_line_break(path):
+    last = b""
+    with open_content(path) as f:
+        while chunk := f.read(1 << 20):
+            last = chunk[-1:]
+    return last == b"\n"
 
 
 def check_eof_block(a, path, whole_file_confirmed):
@@ -299,7 +354,7 @@ RECALCULATED_FACTS = {
     "read_ends": ("fastq",),
     "read_order": ("fastq",),
 }
-RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid", "bgzf_eof_missing"}
+RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid", "bgzf_eof_missing", "final_newline_missing"}
 
 
 def unchecked(cert):

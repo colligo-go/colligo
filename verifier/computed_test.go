@@ -32,6 +32,38 @@ func withoutReadOrder(c Computed) Computed {
 	return c
 }
 
+func withoutReadSample(c Computed) Computed {
+	for i, f := range c.Result.Facts {
+		if f.Kind == "read_ends" {
+			ends, _, _ := readEndsOf(&FileReport{Result: c.Result})
+			c.Result.Facts[i].Value, _ = json.Marshal(ends)
+		}
+	}
+	return c
+}
+
+func TestMatesReadByAnOlderExtractorAreNotSaidToDiffer(t *testing.T) {
+	d1, _ := mates(t)
+	decl := Declaration{Source: "ena", Accession: "SRR1", Samples: []model.Sample{pairedRun(d1, d1)}}
+	decl.Samples[0].Layout = "SINGLE"
+	files := []Computed{
+		withoutReadSample(computed(t, secret.NewName("/x/SRR1_1.fastq.gz"), d1)),
+		computed(t, secret.NewName("/x/SRR1_2.fastq.gz"), d1),
+	}
+	got := CheckComputedAgainstSource(files, decl, Options{})
+	for _, f := range got.Files {
+		last := f.Assertions[len(f.Assertions)-1]
+		if last.ID != diagnoses.PairSameReads || !last.Skipped || last.SkippedBy != NoReadOrder || !passedID(f.Assertions, diagnoses.PairOrder) {
+			t.Errorf("%s: %+v", f.Name, f.Assertions)
+		}
+	}
+	for _, a := range got.Source.Runs[0].Assertions {
+		if a.ID == diagnoses.LayoutMismatch && !a.Passed {
+			t.Errorf("mates that were not compared confirmed the layout: %+v", a)
+		}
+	}
+}
+
 func TestComputedFactsGiveTheReportOfAReadWithoutOpeningAFile(t *testing.T) {
 	dir := t.TempDir()
 	d1, d2 := mates(t)

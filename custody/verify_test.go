@@ -287,7 +287,7 @@ func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T
 	if err := s.query(`SELECT blake3_root FROM files WHERE path = ?`, big).Scan(&root); err != nil {
 		t.Fatal(err)
 	}
-	s.exec(`UPDATE facts SET extractor_version = 'fastq-0' WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-5'`, root)
+	s.exec(`UPDATE facts SET extractor_version = 'fastq-0' WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-6'`, root)
 	var factsBefore int
 	if err := s.query(`SELECT count(*) FROM facts`).Scan(&factsBefore); err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T
 		}
 	}
 	var factsAfter, current int
-	if err := s.query(`SELECT count(*), (SELECT count(*) FROM facts WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-5') FROM facts`, root).Scan(&factsAfter, &current); err != nil {
+	if err := s.query(`SELECT count(*), (SELECT count(*) FROM facts WHERE root = ? AND kind = 'structure' AND extractor_version = 'fastq-6') FROM facts`, root).Scan(&factsAfter, &current); err != nil {
 		t.Fatal(err)
 	}
 	if current != 1 || factsAfter != factsBefore+1 {

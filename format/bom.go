@@ -29,7 +29,7 @@ func (b *bomRejecter) Write(p []byte) (int, error) {
 
 func (b *bomRejecter) Finish() ([]model.Fact, error) {
 	if bytes.Equal(b.head[:b.seen], utf8BOM) {
-		fact, err := structureFact(b.version, b.label, &problem{reason: "UTF-8 byte order mark at the start of the file", offset: 0})
+		fact, err := structureFact(b.version, b.label, &problem{reason: "UTF-8 byte order mark at the start of the file", offset: 0}, false)
 		return []model.Fact{fact}, err
 	}
 	return b.inner.Finish()

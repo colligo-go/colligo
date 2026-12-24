@@ -10,7 +10,7 @@ import (
 type fastaValidator struct{}
 
 func (fastaValidator) Format() string      { return ContentFasta }
-func (fastaValidator) Version() string     { return "fasta-3" }
+func (fastaValidator) Version() string     { return "fasta-4" }
 func (fastaValidator) MagicPrefix() []byte { return []byte{'>'} }
 func (fastaValidator) Compressed() bool    { return false }
 func (v fastaValidator) NewExtractor() Extractor {
@@ -44,12 +44,13 @@ func (f *identifyingFasta) Finish() ([]model.Fact, error) {
 }
 
 type fastaExtractor struct {
-	lines   lineReader
-	names   nameSampler
-	records int64
-	bases   int64
-	started bool
-	bad     *problem
+	lines    lineReader
+	names    nameSampler
+	records  int64
+	bases    int64
+	started  bool
+	repeated string
+	bad      *problem
 }
 
 func newFastaExtractor() *fastaExtractor {
@@ -79,7 +80,9 @@ func (f *fastaExtractor) line(line []byte, length int, offset int64) {
 			f.bad = &problem{reason: "record header has no name", offset: offset}
 			return
 		}
-		f.names.add(name[0])
+		if f.names.add(name[0]) && f.repeated == "" {
+			f.repeated = sampled(name[0])
+		}
 		f.records++
 		f.started = true
 		return
@@ -92,16 +95,19 @@ func (f *fastaExtractor) line(line []byte, length int, offset int64) {
 }
 
 func (f *fastaExtractor) Finish() ([]model.Fact, error) {
-	if f.bad == nil {
-		switch {
-		case f.lines.partial() > 0:
-			f.bad = &problem{reason: "last sequence line is truncated: no trailing newline", offset: f.lines.pos}
-		case f.records == 0:
-			f.bad = &problem{reason: "no records", offset: 0}
+	noFinalNewline := f.bad == nil && f.lines.unfinished()
+	if noFinalNewline {
+		if f.lines.carry[0] == '>' {
+			f.bad = &problem{reason: "last line is incomplete", offset: f.lines.pos}
+		} else {
+			f.lines.finish()
 		}
 	}
+	if f.bad == nil && f.records == 0 {
+		f.bad = &problem{reason: "no records", offset: 0}
+	}
 	version := fastaValidator{}.Version()
-	structure, err := structureFact(version, ContentFasta, f.bad)
+	structure, err := structureFact(version, ContentFasta, f.bad, noFinalNewline)
 	if err != nil || f.bad != nil {
 		return []model.Fact{structure}, err
 	}
@@ -112,7 +118,7 @@ func (f *fastaExtractor) Finish() ([]model.Fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	names, err := f.names.fact(version)
+	names, err := f.names.fact(version, f.repeated)
 	if err != nil {
 		return nil, err
 	}

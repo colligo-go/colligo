@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,8 +48,17 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 		diagnoses.BGZFEOFMissing: func() Report {
 			return run(t, Options{}, write(t, dir, "noeof.fastq.bgz", withoutEOFBlock(bgzfOf(t, reads(5)))))
 		},
+		diagnoses.FinalNewlineMissing: func() Report {
+			return run(t, Options{}, write(t, dir, "open.fastq", bytes.TrimSuffix(reads(5), []byte("\n"))))
+		},
+		diagnoses.SequenceNameRepeated: func() Report {
+			return run(t, Options{}, write(t, dir, "twice.fa", []byte(">chr1\nACGT\n>chr1\nTTTT\n")))
+		},
 		diagnoses.FormatUnknown: func() Report {
 			return run(t, Options{}, write(t, dir, "mystery.dat", []byte{0, 1, 2, 3, 4, 5}))
+		},
+		diagnoses.InputPartial: func() Report {
+			return run(t, Options{}, write(t, dir, "s.fastq.gz.part", gzipped(t, reads(5))[:30]))
 		},
 		diagnoses.InputSRA: func() Report {
 			return run(t, Options{}, write(t, dir, "reads.sra", append([]byte("NCBI.sra"), make([]byte, 32)...)))
@@ -81,6 +91,16 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 			return run(t, Options{},
 				write(t, dir, "order_R1.fastq", fastqWithHeaders(numbered(10, "/1")...)),
 				write(t, dir, "order_R2.fastq", fastqWithHeaders(swapped...)))
+		},
+		diagnoses.PairSameReads: func() Report {
+			return run(t, Options{},
+				write(t, dir, "same_R1.fastq", reads(10)),
+				write(t, dir, "same_R2.fastq", reads(10)))
+		},
+		diagnoses.PairSameMate: func() Report {
+			return run(t, Options{},
+				write(t, dir, "wt_1.fastq", fastqText("AAA", 10, "ACGT")),
+				write(t, dir, "wt_2.fastq", fastqText("BBB", 12, "TTGG")))
 		},
 		diagnoses.PairMissing: func() Report {
 			return run(t, Options{},
@@ -137,7 +157,7 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 		diagnoses.LayoutMismatch: func() Report {
 			return against(t, Declaration{Samples: []model.Sample{sample("ERR6", "SINGLE", "public", count(10), count(80), "ERR6_1.fastq.gz", "ERR6_2.fastq.gz")}},
 				write(t, dir, "ERR6_1.fastq", reads(5)),
-				write(t, dir, "ERR6_2.fastq", reads(5)))
+				write(t, dir, "ERR6_2.fastq", asSecondMate(reads(5))))
 		},
 		diagnoses.SourceRunFailed: func() Report {
 			return against(t, Declaration{Samples: []model.Sample{sample("ERR9", "SINGLE", "public", nil, count(1), "ERR9.fastq.gz")}},

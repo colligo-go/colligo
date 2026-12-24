@@ -28,6 +28,21 @@ func fastqText(prefix string, reads int, seq string) []byte {
 	return b.Bytes()
 }
 
+var otherBases = strings.NewReplacer("A", "C", "C", "G", "G", "T", "T", "A")
+
+func asSecondMate(first []byte) []byte {
+	lines := strings.SplitAfter(string(first), "\n")
+	for i := range lines {
+		switch i % 4 {
+		case 0:
+			lines[i] = strings.NewReplacer("/1\n", "/2\n", " 1:N", " 2:N").Replace(lines[i])
+		case 1:
+			lines[i] = otherBases.Replace(lines[i])
+		}
+	}
+	return []byte(strings.Join(lines, ""))
+}
+
 func gzipped(t *testing.T, data []byte) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -79,7 +94,7 @@ func has(ids []string, id string) bool {
 func TestCleanPairIsVerified(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "s_1.fastq.gz", gzipped(t, fastqText("SRR1", 500, "ACGTACGT")))
-	r2 := write(t, dir, "s_2.fastq.gz", gzipped(t, fastqText("SRR1", 500, "ACGTACGT")))
+	r2 := write(t, dir, "s_2.fastq.gz", gzipped(t, asSecondMate(fastqText("SRR1", 500, "ACGTACGT"))))
 	rep := run(t, Options{}, r1, r2)
 	for _, f := range rep.Files {
 		if f.Status != StatusVerified || len(failed(f)) != 0 {

@@ -27,9 +27,10 @@ type Expected struct {
 func AssertionIDs() []string {
 	return []string{
 		diagnoses.ReadFailed, diagnoses.ChangedDuringRead, diagnoses.HTMLBody, diagnoses.MagicMismatch,
-		diagnoses.ChecksumMismatch, diagnoses.SizeMismatch, diagnoses.StructureInvalid, diagnoses.BGZFEOFMissing,
-		diagnoses.FormatUnknown, diagnoses.FormatDeclared, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive, diagnoses.CountMismatch,
-		diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairMissing, diagnoses.MateCollapsed, diagnoses.ExtensionMismatch, diagnoses.TrailingBlankLines,
+		diagnoses.ChecksumMismatch, diagnoses.SizeMismatch, diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing,
+		diagnoses.FormatUnknown, diagnoses.FormatDeclared, diagnoses.InputPartial, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive, diagnoses.CountMismatch,
+		diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads, diagnoses.PairSameMate, diagnoses.PairMissing, diagnoses.MateCollapsed,
+		diagnoses.ExtensionMismatch, diagnoses.TrailingBlankLines,
 		diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
 		diagnoses.SourceStatus, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 		diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed,
@@ -66,6 +67,8 @@ func failedAtOrAbove(as []model.Assertion, floor model.Severity) string {
 	return ""
 }
 
+const partialSuffix = ".part"
+
 type stage struct {
 	ids []string
 	run func() []model.Assertion
@@ -84,10 +87,13 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		}
 	}
 	var out []model.Assertion
+	if strings.HasSuffix(name.String(), partialSuffix) {
+		out = append(out, newAssertion(diagnoses.InputPartial, false, diagnoses.Values{Declared: "a finished download", Observed: partialSuffix}))
+	}
 	stages := []stage{
 		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
 		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
-		{ids: []string{diagnoses.StructureInvalid, diagnoses.BGZFEOFMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
+		{ids: []string{diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
 			return structureStage(res, wholeFileConfirmedBy(out))
 		}},
 		{ids: []string{diagnoses.FormatUnknown, diagnoses.FormatDeclared}, run: func() []model.Assertion { return formatStage(res, declared) }},
@@ -144,12 +150,32 @@ func integrityStage(res facts.Result, exp Expected, withHashes bool) []model.Ass
 }
 
 type structureFact struct {
-	Format   string `json:"format"`
-	Valid    bool   `json:"valid"`
-	Reason   string `json:"reason"`
-	Offset   int64  `json:"offset"`
-	Blank    int64  `json:"trailing_blank_lines"`
-	EOFBlock *bool  `json:"eof_block,omitempty"`
+	Format         string `json:"format"`
+	Valid          bool   `json:"valid"`
+	Reason         string `json:"reason"`
+	Offset         int64  `json:"offset"`
+	Blank          int64  `json:"trailing_blank_lines"`
+	NoFinalNewline bool   `json:"no_final_newline,omitempty"`
+	EOFBlock       *bool  `json:"eof_block,omitempty"`
+}
+
+// endsWhole reports whether a valid container shows that nothing after it is
+// missing: a BGZF does only by its end-of-file block.
+func (s *structureFact) endsWhole() bool {
+	return s != nil && (s.EOFBlock == nil || *s.EOFBlock)
+}
+
+// verdict judges a last line without a line break. A FASTQ record says how
+// long its last line is. A FASTA or a GTF does not, so the file may have been
+// cut there unless something else shows that it is whole.
+func (s *structureFact) verdict(whole bool) (valid bool, observed string) {
+	switch {
+	case !s.Valid:
+		return false, fmt.Sprintf("%s (at byte %d)", s.Reason, s.Offset)
+	case s.NoFinalNewline && s.Format != format.ContentFastq && !whole:
+		return false, "the last line has no line break, as in a file cut short"
+	}
+	return true, "valid"
 }
 
 func structureFacts(res facts.Result) (container, content *structureFact) {
@@ -195,28 +221,47 @@ func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
 
 func structureStage(res facts.Result, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
+	whole := confirmedBy != "" || container.endsWhole()
 	var out []model.Assertion
 	for _, s := range []*structureFact{container, content} {
 		if s == nil {
 			continue
 		}
-		observed := "valid"
-		if !s.Valid {
-			observed = fmt.Sprintf("%s (at byte %d)", s.Reason, s.Offset)
-		}
-		out = append(out, newAssertion(diagnoses.StructureInvalid, s.Valid, diagnoses.Values{Declared: "valid", Observed: observed, Detail: s.Format}))
-		if !s.Valid {
+		valid, observed := s.verdict(whole)
+		out = append(out, newAssertion(diagnoses.StructureInvalid, valid, diagnoses.Values{Declared: "valid", Observed: observed, Detail: s.Format}))
+		if !valid {
 			return out
 		}
 	}
+	if content != nil && content.Format == format.ContentFasta {
+		name := repeatedName(res)
+		out = append(out, newAssertion(diagnoses.SequenceNameRepeated, name == "", diagnoses.Values{Declared: "each name once", Observed: name}))
+	}
 	if container != nil && container.EOFBlock != nil {
 		out = append(out, eofBlockAssertion(*container.EOFBlock, confirmedBy))
+	}
+	if content != nil {
+		observed := "present"
+		if content.NoFinalNewline {
+			observed = "absent"
+		}
+		out = append(out, newAssertion(diagnoses.FinalNewlineMissing, !content.NoFinalNewline, diagnoses.Values{Declared: "a line break at the end", Observed: observed}))
 	}
 	if content != nil && content.Format == format.ContentFastq {
 		out = append(out, newAssertion(diagnoses.TrailingBlankLines, content.Blank == 0, diagnoses.Values{
 			Declared: "0", Observed: fmt.Sprint(content.Blank)}))
 	}
 	return out
+}
+
+func repeatedName(res facts.Result) string {
+	var names struct {
+		Repeated string `json:"repeated"`
+	}
+	if f, ok := res.Fact("seq_names"); !ok || json.Unmarshal(f.Value, &names) != nil {
+		return ""
+	}
+	return names.Repeated
 }
 
 func commonMistake(content string) (id, label string, mistaken bool) {
@@ -306,7 +351,11 @@ func extensionStage(res facts.Result, wantContainer, wantContent string) []model
 	if wantContent == "" {
 		observedContent = ""
 	}
+	observedContainer := res.Container
+	if wantContainer == format.ContainerGzip && observedContainer == format.ContainerBgzf {
+		observedContainer = format.ContainerGzip
+	}
 	want := describe(wantContainer, wantContent)
-	got := describe(res.Container, observedContent)
+	got := describe(observedContainer, observedContent)
 	return []model.Assertion{newAssertion(diagnoses.ExtensionMismatch, want == got, diagnoses.Values{Declared: want, Observed: got})}
 }

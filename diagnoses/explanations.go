@@ -60,8 +60,14 @@ var explanations = map[string]Explanation{
 	StructureInvalid: {
 		Means:   "The file is the right kind of file, but its inside is broken: it ends too early or holds damaged records.",
 		Why:     "Usually an interrupted download or copy, a disk that filled up while writing, or a compression error. Many tools accept such a file silently and give results that look fine but rest on part of the data.",
-		Do:      "Download or copy the file again. Do not analyse the damaged one.",
+		Do:      "Download or copy the file again. Do not analyse the damaged one. A FASTA or a GTF whose last line has no line break fails too, because a file cut in the middle of a line looks the same: if you made the file and know it is whole, add the line break with 'echo >> file.fa'.",
 		Confirm: "For a gzip file, 'gzip -t file.gz' prints an error such as 'unexpected end of file' when it is cut. For FASTQ, the number of lines must be a multiple of 4: 'zcat file.gz | wc -l'.",
+	},
+	SequenceNameRepeated: {
+		Means:   "Two or more sequences of a FASTA have the same name. The name is the text between > and the first space.",
+		Why:     "A reference joined with itself, or with another one that holds the same chromosomes, repeats every name. In a FASTA of reads, both mates of a fragment may have been written with the same name.",
+		Do:      "Do not use it as a reference. An index looks a sequence up by its name, so a tool keeps one of the copies, counts the reads of one of them, or stops. Use the file its source publishes, or remove or rename the repeated sequences.",
+		Confirm: "List the names that repeat: grep '^>' file.fa | cut -d' ' -f1 | sort | uniq -d | head. Colligo compares the first 1,048,576 different names of a file.",
 	},
 	BGZFEOFMissing: {
 		Means:   "The file is BGZF, a gzip made of independent blocks. Every block is whole up to the last byte, but the 28-byte end-of-file block that BGZF writers usually add is missing.",
@@ -69,11 +75,23 @@ var explanations = map[string]Explanation{
 		Do:      "Compare the file with what its source publishes: 'colligo check --source <accession>' for a public archive, or '--expected md5=<checksum>' or '--expected size=<bytes>' with what the provider sent. A match shows the file is complete. If the source publishes nothing, ask the provider for a checksum.",
 		Confirm: "Print the last 28 bytes: 'tail -c 28 file.fastq.gz | od -An -tx1'. With the block they are 1f 8b 08 04 00 00 00 00 00 ff 06 00 42 43 02 00 1b 00 03 00 00 00 00 00 00 00 00 00; anything else means it is missing.",
 	},
+	FinalNewlineMissing: {
+		Means:   "The last line of the file does not end in a line break. The last record is whole: in a FASTQ the last quality line is as long as its sequence, and in a FASTA or a GTF a checksum, the declared size or the gzip around it shows that nothing was cut.",
+		Why:     "Some programs do not end the last line. A FASTA or a GTF without the line break and without anything that shows it is whole is reported as structure_invalid instead, because a file cut in the middle of a line looks the same.",
+		Do:      "Nothing, to use the file alone. Before joining files with cat, add the line break, or the last line and the first line of the next file become one line.",
+		Confirm: "'tail -c 1 file | od -An -c' prints \\n when the line break is there.",
+	},
 	FormatUnknown: {
 		Means:   "Colligo could not tell what kind of data the file holds.",
 		Why:     "The file is not FASTQ, FASTA or GTF, which are the formats this version understands, or it is empty, or it is damaged at its start.",
 		Do:      "If you know the format, say it with --format (fastq, fasta, gtf, gzip or bgzf). Otherwise check where the file came from.",
 		Confirm: "Read the first lines ('head file', or 'zcat file.gz | head'): FASTQ records start with @ and FASTA records start with >.",
+	},
+	InputPartial: {
+		Means:   "The file is a download that has not finished. Colligo writes to a name ending in .part and gives the file its final name only after every check passed.",
+		Why:     "The download was interrupted, or it is still running. What arrived is kept, together with a .colligo.json file that says which pieces were verified.",
+		Do:      "Run the same colligo get or colligo fetch again: it continues from the last verified piece. Do not rename the file by hand, because nothing says that it is whole.",
+		Confirm: "'ls -l' twice, some seconds apart, shows whether the file is still growing.",
 	},
 	InputSRA: {
 		Means:   "The file is an SRA archive, the compact format of the NCBI Sequence Read Archive. It is not a FASTQ file, and Colligo cannot count reads or compare mates inside it.",
@@ -82,10 +100,10 @@ var explanations = map[string]Explanation{
 		Confirm: "'head -c 8 file' prints NCBI.sra. 'vdb-validate file' from the SRA Toolkit checks the archive itself.",
 	},
 	InputAlignment: {
-		Means:   "The file is a BAM or CRAM alignment. Colligo recognises it but does not verify it yet, so it is never reported as verified.",
+		Means:   "The file is a SAM, BAM or CRAM alignment. Colligo recognises it but does not verify it yet, so it is never reported as verified.",
 		Why:     "Alignments hold reads placed on a reference genome. Their integrity needs checks that this version does not have, so the honest answer is that nothing was verified.",
 		Do:      "Check the FASTQ files the alignment came from. For this file, compare its checksum with the one its source published, and use samtools quickcheck for a quick structural test.",
-		Confirm: "'samtools quickcheck file' exits with 0 when the file has a header and ends properly. A BAM is a BGZF file whose content starts with BAM followed by the byte 1.",
+		Confirm: "'samtools quickcheck file' exits with 0 when the file has a header and ends properly. A BAM is a BGZF file whose content starts with BAM followed by the byte 1; a SAM is text that starts with a line such as @HD or @SQ.",
 	},
 	InputArchive: {
 		Means:   "The file is a ZIP archive. Colligo does not look inside archives, so nothing about the data in it was checked.",
@@ -108,13 +126,13 @@ var explanations = map[string]Explanation{
 	PairCount: {
 		Means:   "The two mate files of a pair (R1 and R2) hold different numbers of reads.",
 		Why:     "One file lost reads, for example in a cut transfer or a filter applied to one file only, or the two files do not belong together.",
-		Do:      "Do not align these files together. Download both again or fix the pairing.",
+		Do:      "Do not align these files together. Download both again or fix the pairing. If they are two single-end samples whose names only look like a pair, list them in a samplesheet, one line each, and check it with --samplesheet.",
 		Confirm: "Run 'zcat R1.fastq.gz | wc -l' and the same for R2. For a proper pair the two numbers are equal.",
 	},
 	PairIDs: {
 		Means:   "The reads of a pair must appear in the same order in both mate files, but the first or the last read names differ.",
 		Why:     "The files come from different samples, or one of them was sorted or filtered on its own.",
-		Do:      "Do not align these files together. Check which files belong to the same sample.",
+		Do:      "Do not align these files together. Check which files belong to the same sample. If they are two single-end samples whose names only look like a pair, list them in a samplesheet, one line each, and check it with --samplesheet.",
 		Confirm: "Compare the first read name of each file: 'zcat R1.fastq.gz | head -1' and 'zcat R2.fastq.gz | head -1'. They are the same except for an ending such as /1 and /2.",
 	},
 	PairOrder: {
@@ -122,6 +140,18 @@ var explanations = map[string]Explanation{
 		Why:     "An aligner pairs the n-th read of R1 with the n-th read of R2. If one file was reordered, deduplicated or filtered on its own, or a block of reads was swapped, most reads are paired with the wrong mate while the counts and the first and last reads still look right.",
 		Do:      "Do not align these files together. Download both again from the source. If the reordering was done on purpose, restore the pairing by read name with a tool made for it before aligning.",
 		Confirm: "List the read names of each mate and compare them: diff <(zcat R1.fastq.gz | awk 'NR % 4 == 1 { sub(/\\/[12]$/, \"\", $1); print $1 }') <(zcat R2.fastq.gz | awk 'NR % 4 == 1 { sub(/\\/[12]$/, \"\", $1); print $1 }') | head. The first lines of the output are the first reads out of order.",
+	},
+	PairSameReads: {
+		Means:   "The two mate files agree in read count, read names and order, but they also hold the same sequences, which two ends of one fragment never do. Colligo compares a digest of the first 1,000 sequences of each mate.",
+		Why:     "One mate was copied, linked or downloaded in the place of the other, so read 1 is there twice and read 2 is nowhere. The names agree because the mate number is left out of the comparison, and the checksums differ when one copy was compressed again.",
+		Do:      "Do not align these files together. Download both mates again and compare each one with the checksum its source published.",
+		Confirm: "Compare the first sequences: diff <(zcat R1.fastq.gz | awk 'NR % 4 == 2' | head -1000) <(zcat R2.fastq.gz | awk 'NR % 4 == 2' | head -1000) prints nothing when they are the same.",
+	},
+	PairSameMate: {
+		Means:   "The names end like the two mates of a pair (_1 and _2, or .1 and .2), but every read of both files says it is the same mate, in its name or in its comment. Colligo then does not compare them as a pair.",
+		Why:     "Replicates and samples are often numbered _1 and _2, and single-end reads say they are read 1. The other cause is a pair in which the wrong file was saved as one of the mates.",
+		Do:      "If they are separate samples, nothing. A samplesheet with one line per sample says so and ends the note. If they should be a pair, find the file whose reads say they are the other mate.",
+		Confirm: "'zcat file_2.fastq.gz | head -1' shows the first read: 1:N:0 or /1 is read 1, 2:N:0 or /2 is read 2.",
 	},
 	PairMissing: {
 		Means:   "The name says this file is one mate of a pair (_1, _R1 and so on), but its partner was not among the files checked.",

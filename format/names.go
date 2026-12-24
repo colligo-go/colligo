@@ -1,14 +1,18 @@
 package format
 
 import (
+	"bytes"
 	"regexp"
+
+	"lukechampine.com/blake3"
 
 	"github.com/colligo-go/colligo/model"
 )
 
 const (
 	sampledNames      = 64
-	trackedNames      = 100000
+	sampledNameBytes  = 256
+	trackedNames      = 1 << 20
 	conventionUCSC    = "ucsc"
 	conventionEnsembl = "ensembl"
 	conventionMixed   = "mixed"
@@ -18,36 +22,46 @@ const (
 var ensemblName = regexp.MustCompile(`^([0-9]+|X|Y|MT|M)$`)
 
 type nameSampler struct {
-	seen    map[string]struct{}
+	seen    map[[16]byte]struct{}
+	last    []byte
 	sample  []string
 	capped  bool
 	ucsc    int
 	ensembl int
 }
 
-func (s *nameSampler) add(name []byte) {
+// add reports whether name was added before. Names are kept as hashes, so
+// that their length costs no memory.
+func (s *nameSampler) add(name []byte) (repeated bool) {
 	if s.seen == nil {
-		s.seen = make(map[string]struct{})
+		s.seen = make(map[[16]byte]struct{})
+	} else if bytes.Equal(name, s.last) {
+		return true
 	}
-	if _, ok := s.seen[string(name)]; ok {
-		return
+	s.last = append(s.last[:0], name...)
+	sum := blake3.Sum256(name)
+	key := [16]byte(sum[:16])
+	if _, ok := s.seen[key]; ok {
+		return true
 	}
 	if len(s.seen) >= trackedNames {
 		s.capped = true
-		return
+		return false
 	}
-	n := string(name)
-	s.seen[n] = struct{}{}
+	s.seen[key] = struct{}{}
 	if len(s.sample) < sampledNames {
-		s.sample = append(s.sample, n)
+		s.sample = append(s.sample, sampled(name))
 	}
 	switch {
-	case len(n) > 3 && n[:3] == "chr":
+	case len(name) > 3 && string(name[:3]) == "chr":
 		s.ucsc++
-	case ensemblName.MatchString(n):
+	case ensemblName.Match(name):
 		s.ensembl++
 	}
+	return false
 }
+
+func sampled(name []byte) string { return string(name[:min(len(name), sampledNameBytes)]) }
 
 func (s *nameSampler) convention() string {
 	switch {
@@ -66,14 +80,15 @@ type seqNamesValue struct {
 	Distinct   int      `json:"distinct"`
 	Capped     bool     `json:"capped"`
 	Convention string   `json:"convention"`
+	Repeated   string   `json:"repeated,omitempty"`
 }
 
-func (s *nameSampler) fact(version string) (model.Fact, error) {
+func (s *nameSampler) fact(version, repeated string) (model.Fact, error) {
 	names := s.sample
 	if names == nil {
 		names = []string{}
 	}
 	return jsonFact("seq_names", version, seqNamesValue{
-		Names: names, Distinct: len(s.seen), Capped: s.capped, Convention: s.convention(),
+		Names: names, Distinct: len(s.seen), Capped: s.capped, Convention: s.convention(), Repeated: repeated,
 	})
 }

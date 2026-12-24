@@ -106,7 +106,11 @@ func (v *view) runCounts() string {
 
 func isOwnOutput(entry string) bool {
 	base := filepath.Base(entry)
-	return strings.HasSuffix(base, ".colligo-cert.json") || base == "colligo.sha256" || base == "colligo.b3"
+	switch base {
+	case "colligo.sha256", "colligo.b3", "colligo.lock":
+		return true
+	}
+	return strings.HasSuffix(base, ".colligo-cert.json") || strings.HasSuffix(base, ".colligo.json")
 }
 
 func (v *view) visibleSkipped() []string {

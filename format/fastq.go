@@ -1,6 +1,7 @@
 package format
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"hash"
@@ -10,7 +11,7 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
-var orderSeparator = []byte{'\n'}
+var newline = []byte{'\n'}
 
 const (
 	maxLengthBuckets = 4096
@@ -18,10 +19,13 @@ const (
 	orderSize        = 32
 )
 
+// ComparedReads is how many sequences, from the first, read_ends.reads covers.
+const ComparedReads = 1000
+
 type fastqValidator struct{}
 
 func (fastqValidator) Format() string      { return ContentFastq }
-func (fastqValidator) Version() string     { return "fastq-5" }
+func (fastqValidator) Version() string     { return "fastq-6" }
 func (fastqValidator) MagicPrefix() []byte { return []byte{'@'} }
 func (fastqValidator) Compressed() bool    { return false }
 func (v fastqValidator) NewExtractor() Extractor {
@@ -44,6 +48,10 @@ type fastqExtractor struct {
 	bad      *problem
 	order    hash.Hash
 	pending  []byte
+	mate     int
+	reads    hash.Hash
+	called   bool
+	returnAt int64
 }
 
 func newFastqExtractor() *fastqExtractor {
@@ -51,7 +59,9 @@ func newFastqExtractor() *fastqExtractor {
 		lengths: make(map[int]int64),
 		order:   blake3.New(orderSize, nil),
 		pending: make([]byte, 0, orderBufferSize),
+		reads:   blake3.New(orderSize, nil),
 	}
+	f.lines.scan = f.letters
 	f.lines.handle = f.line
 	return f
 }
@@ -67,7 +77,32 @@ func (f *fastqExtractor) fail(reason string, offset int64) {
 	f.bad = &problem{reason: reason, offset: offset}
 }
 
+// letters looks at every byte of the sequence and quality lines, which can
+// be longer than what line receives. A carriage return is allowed only as
+// the last byte of its line.
+func (f *fastqExtractor) letters(part []byte, offset int64) {
+	if f.bad != nil || (f.state != 1 && f.state != 3) {
+		return
+	}
+	strange, label := indexNotABase, "sequence"
+	if f.state == 3 {
+		strange, label = indexNotAQuality, "quality"
+	}
+	if f.returnAt > 0 {
+		f.fail(fmt.Sprintf("the %s line holds %q", label, '\r'), f.returnAt)
+		return
+	}
+	if last := len(part) - 1; part[last] == '\r' {
+		f.returnAt = offset + int64(last)
+		part = part[:last]
+	}
+	if at := strange(part); at >= 0 {
+		f.fail(fmt.Sprintf("the %s line holds %q", label, part[at]), offset+int64(at))
+	}
+}
+
 func (f *fastqExtractor) line(line []byte, length int, offset int64) {
+	f.returnAt = 0
 	if f.bad != nil {
 		return
 	}
@@ -92,6 +127,11 @@ func (f *fastqExtractor) line(line []byte, length int, offset int64) {
 		f.state = 1
 	case 1:
 		f.seqLen = length
+		if f.records < ComparedReads {
+			f.reads.Write(line)
+			f.reads.Write(newline)
+			f.called = f.called || len(bytes.Trim(line, "Nn.")) > 0
+		}
 		f.state = 2
 	case 2:
 		if length == 0 || line[0] != '+' {
@@ -127,10 +167,15 @@ func (f *fastqExtractor) recordID(header []byte) {
 	if n := len(id); n > 0 && id[n-1] == '\r' {
 		id = id[:n-1]
 	}
+	mate := mateOf(id, header)
 	id = stripMateSuffix(id)
 	if !f.hasID {
 		f.first = append(f.first[:0], id...)
 		f.hasID = true
+		f.mate = mate
+	}
+	if mate != f.mate {
+		f.mate = 0
 	}
 	f.last = append(f.last[:0], id...)
 	f.addToOrder(id)
@@ -143,7 +188,7 @@ func (f *fastqExtractor) addToOrder(id []byte) {
 	}
 	if len(id)+1 > cap(f.pending) {
 		f.order.Write(id)
-		f.order.Write(orderSeparator)
+		f.order.Write(newline)
 		return
 	}
 	f.pending = append(f.pending, id...)
@@ -166,6 +211,8 @@ type recordsValue struct {
 type readEndsValue struct {
 	First string `json:"first"`
 	Last  string `json:"last"`
+	Mate  int    `json:"mate"`
+	Reads string `json:"reads"`
 }
 
 type readOrderValue struct {
@@ -173,10 +220,16 @@ type readOrderValue struct {
 }
 
 func (f *fastqExtractor) Finish() ([]model.Fact, error) {
+	noFinalNewline := f.bad == nil && f.lines.unfinished()
+	if noFinalNewline {
+		if f.state == 3 && f.lines.partial() == f.seqLen {
+			f.lines.finish()
+		} else {
+			f.fail("last line is incomplete", f.lines.pos)
+		}
+	}
 	if f.bad == nil {
 		switch {
-		case f.lines.partial() > 0:
-			f.fail("last line is incomplete", f.lines.pos)
 		case f.state != 0:
 			f.fail("line count is not a multiple of 4", f.lines.pos)
 		case f.records == 0:
@@ -184,7 +237,7 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 		}
 	}
 	version := fastqValidator{}.Version()
-	sv := structureValue{Format: ContentFastq, Valid: f.bad == nil, TrailingBlankLines: f.blank}
+	sv := structureValue{Format: ContentFastq, Valid: f.bad == nil, TrailingBlankLines: f.blank, NoFinalNewline: noFinalNewline && f.bad == nil}
 	if f.bad != nil {
 		sv.Reason, sv.Offset, sv.TrailingBlankLines = f.bad.reason, f.bad.offset, 0
 	}
@@ -196,7 +249,11 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	ends, err := jsonFact("read_ends", version, readEndsValue{First: string(f.first), Last: string(f.last)})
+	ev := readEndsValue{First: string(f.first), Last: string(f.last), Mate: f.mate}
+	if f.called {
+		ev.Reads = hex.EncodeToString(f.reads.Sum(nil))
+	}
+	ends, err := jsonFact("read_ends", version, ev)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +262,35 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 		return nil, err
 	}
 	return []model.Fact{structure, records, ends, order}, nil
+}
+
+// EndsOnFastqRecord reports whether the end of a FASTQ closes a record: its
+// last line, the quality, is as long as the sequence two lines above.
+func EndsOnFastqRecord(tail []byte) bool {
+	lines := bytes.Split(tail, newline)
+	if len(lines) < 4 {
+		return false
+	}
+	last := lines[len(lines)-4:]
+	sequence, quality := bytes.TrimSuffix(last[1], []byte{'\r'}), bytes.TrimSuffix(last[3], []byte{'\r'})
+	return bytes.HasPrefix(last[0], []byte{'@'}) && bytes.HasPrefix(last[2], []byte{'+'}) && len(sequence) == len(quality)
+}
+
+// mateOf is the mate a read says it is, 1 or 2: in the suffix of its name,
+// in a Casava comment (1:N:0:ACGT) or at the end of the header, where the
+// ENA leaves the original name. It is 0 when the header does not say.
+func mateOf(id, header []byte) int {
+	if len(stripMateSuffix(id)) < len(id) {
+		return int(id[len(id)-1] - '0')
+	}
+	rest := header[min(len(header), len(id)+1):]
+	if len(rest) >= 4 && (rest[0] == '1' || rest[0] == '2') && rest[1] == ':' && (rest[2] == 'Y' || rest[2] == 'N') && rest[3] == ':' {
+		return int(rest[0] - '0')
+	}
+	if n := len(rest); n >= 3 && rest[n-2] == '/' && (rest[n-1] == '1' || rest[n-1] == '2') {
+		return int(rest[n-1] - '0')
+	}
+	return 0
 }
 
 func stripMateSuffix(id []byte) []byte {

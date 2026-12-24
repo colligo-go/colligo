@@ -8,10 +8,14 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
+// fastaDirective ends the features of a GFF3 file: what follows is the
+// sequence they lie on. A line that starts with > means the same.
+var fastaDirective = []byte("##FASTA")
+
 type gtfValidator struct{}
 
 func (gtfValidator) Format() string      { return ContentGTF }
-func (gtfValidator) Version() string     { return "gtf-2" }
+func (gtfValidator) Version() string     { return "gtf-3" }
 func (gtfValidator) MagicPrefix() []byte { return nil }
 func (gtfValidator) Compressed() bool    { return false }
 func (v gtfValidator) NewExtractor() Extractor {
@@ -47,6 +51,7 @@ type gtfExtractor struct {
 	lines    lineReader
 	names    nameSampler
 	records  int64
+	sequence bool
 	bad      *problem
 }
 
@@ -64,7 +69,11 @@ func (g *gtfExtractor) Write(p []byte) (int, error) {
 }
 
 func (g *gtfExtractor) line(line []byte, length int, offset int64) {
-	if g.bad != nil {
+	if g.bad != nil || g.sequence {
+		return
+	}
+	if length > 0 && (line[0] == '>' || bytes.Equal(line, fastaDirective)) {
+		g.sequence = true
 		return
 	}
 	if length == 0 || line[0] == '#' {
@@ -89,16 +98,18 @@ func (g *gtfExtractor) line(line []byte, length int, offset int64) {
 }
 
 func (g *gtfExtractor) Finish() ([]model.Fact, error) {
-	if g.bad == nil {
-		switch {
-		case g.lines.partial() > 0:
-			g.bad = &problem{reason: "last line is incomplete", offset: g.lines.pos}
-		case g.records == 0:
-			g.bad = &problem{reason: "no feature lines", offset: 0}
+	noFinalNewline := g.bad == nil && g.lines.unfinished()
+	if noFinalNewline {
+		at := g.lines.pos
+		if g.lines.finish(); g.bad != nil {
+			g.bad = &problem{reason: "last line is incomplete", offset: at}
 		}
 	}
+	if g.bad == nil && g.records == 0 {
+		g.bad = &problem{reason: "no feature lines", offset: 0}
+	}
 	version := gtfValidator{}.Version()
-	structure, err := structureFact(version, ContentGTF, g.bad)
+	structure, err := structureFact(version, ContentGTF, g.bad, noFinalNewline)
 	if err != nil || g.bad != nil {
 		return []model.Fact{structure}, err
 	}
@@ -108,7 +119,7 @@ func (g *gtfExtractor) Finish() ([]model.Fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	names, err := g.names.fact(version)
+	names, err := g.names.fact(version, "")
 	if err != nil {
 		return nil, err
 	}

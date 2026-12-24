@@ -92,7 +92,7 @@ The server returns `200` with an HTML error. You are left with a 4 KB `.fastq.gz
 
 It costs microseconds and catches a disproportionate number of real failures.
 
-**The wrong file, by name.** The same first bytes name the files people hand to a check by mistake: `NCBI.sra` (`input_sra`), a BGZF whose content starts with `BAM\1` or a `CRAM` file (`input_alignment`) and a ZIP archive (`input_archive`). Each is `blocking`, like the generic `format_unknown` it replaces, so none of them is ever `verified`; the report says what the file is and what to do. Detection is by content: a BAM named `reads.fastq.gz` is still a BAM.
+**The wrong file, by name.** The same first bytes name the files people hand to a check by mistake: `NCBI.sra` (`input_sra`), a BGZF whose content starts with `BAM\1` or a `CRAM` file (`input_alignment`) and a ZIP archive (`input_archive`). A SAM header names an alignment too, and is not taken for the `@` of a FASTQ. Each is `blocking`, like the generic `format_unknown` it replaces, so none of them is ever `verified`; the report says what the file is and what to do. Detection is by content: a BAM named `reads.fastq.gz` is still a BAM.
 
 ### M4 — Truncation that slips through
 
@@ -108,10 +108,10 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the 
 | bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; a missing EOF block is the `advisory` `bgzf_eof_missing`                                              |
 | bam         | `BAM\1` in bgzf | bgzf EOF block present                                                                                                                      |
 | cram        | `CRAM`          | EOF container present                                                                                                                       |
-| fastq / .gz | `@`             | line count a multiple of 4; last line complete; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
-| fasta       | `>`             | ends with a newline; no truncated sequence line; `;` comment line rejected; UTF-8 BOM at the start rejected                                 |
+| fastq / .gz | `@`             | line count a multiple of 4; last record complete; only bases (IUPAC, `.`, `0`–`3`) in a sequence and `!`–`~` in a quality; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
+| fasta       | `>`             | last line ends in a line break, or something else shows the file is whole (below); no name given to two sequences; `;` comment line rejected; UTF-8 BOM at the start rejected |
 | vcf / .gz   | `##fileformat`  | header present; last line has a valid field count                                                                                           |
-| gtf / gff3  | text            | every feature line has 9 tab-separated fields; UTF-8 BOM at the start rejected                                                              |
+| gtf / gff3  | text            | every feature line up to `##FASTA` has 9 tab-separated fields; last line as in fasta; UTF-8 BOM at the start rejected                       |
 | hdf5 / h5ad | `\x89HDF\r\n`   | superblock intact; root opens                                                                                                               |
 | pdb         | text            | `END` record present                                                                                                                        |
 | mmcif       | `data_`         | last block closes                                                                                                                           |
@@ -123,6 +123,12 @@ The declared format comes from the profile or the TOML. Inferred from the extens
 Structural validation failure → status `invalid`, severity `blocking`. The file never reaches `done`, therefore never counts toward completeness, therefore never leaks into the pipeline as if it were good.
 
 **A BGZF without its end-of-file block is not a structural failure.** The SAM specification says the 28-byte EOF block *should* be written, not that it must, and real writers leave it out: the submitted files of two ENA runs measured for M5 (`VALIDATION.md`, "Mate IDs") have whole blocks up to the last byte, no EOF block, an MD5 equal to the published one, and every block closed at the end of a read. Calling them `invalid` with "download again" was wrong twice: nothing was broken, and a new download gives the same bytes. So the BGZF fact records `eof_block`, and its absence is the `advisory` `bgzf_eof_missing` (M4, exit 0). The cost is stated as it is: when blocks close at read boundaries, a copy cut exactly between two blocks leaves a file whose blocks and reads are all whole, and only the EOF block, or a reference from outside the file, can show the cut. That reference settles it: when a checksum of the whole file (`--expected` or the source's MD5) or the size the source declares matches, `bgzf_eof_missing` passes. A cut anywhere else is still `structure_invalid`: a BSIZE that runs past the end, or a last block whose deflate data, CRC or length does not close. `check --quick` reads the last 64 KiB, the largest a BGZF block can be, and tells the same two cases apart: a last block that inflates whole to its CRC and length is the advisory, any other ending without the EOF block is `structure_invalid`.
+
+**A last line without a line break is judged by what else is known.** A FASTQ says how long its last line is: when the quality is as long as the sequence, the record is whole, and the missing line break is the `advisory` `final_newline_missing`. A FASTA or a GTF says nothing, and a file cut in the middle of a line looks the same, so it is `structure_invalid` unless the container is whole (a gzip whose CRC and length match, a BGZF with its end-of-file block) or a checksum or the declared size of the file matches; then it is the same `advisory`.
+
+**A byte that is no base.** One flipped bit turns `A` into `E` and leaves the length, the count and the names as they were, in a plain FASTQ or in one compressed after the damage. The extractor checks every byte of the sequence and quality lines, and the reason names the byte and its offset. What it cannot see is a flip that turns one base into another (`A` and `C` differ in one bit): only a checksum does.
+
+**A name given to two sequences** (`sequence_name_repeated`, `blocking`): an index finds a sequence by name, so one of the two is lost without a word. The extractor compares the first 1,048,576 different names; past that the fact says `capped` and a repetition among the rest is not seen.
 
 **If I had to choose a single defence in this document, it would be this one.**
 
@@ -142,11 +148,15 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 
 **How pairs are formed.** By name, in the same directory: same stem, `_1`/`_2`, `_R1`/`_R2`, `.R1`/`.R2` or `.1`/`.2`, and the same chunk number (`_001`). `_R1_001` with `_R2_002` do not pair. The dot before `R1` came from the measurement of the mate IDs: 2 of the 9 paired submissions measured were named `sample.R1.fastq.gz` or `sample.R1_001.fq.gz` (`VALIDATION.md`, "Mate IDs"). If two files compete for the same mate (for example `s_R1.fastq` and `s_R1.fastq.gz`), no pair is certain and none is judged: each of the three carries `pair_count`, `pair_ids` and `pair_order` with `skipped: true` and `skipped_by: "mate_repeated"`, the text report names them under "Not checked", and the verdict says it has gaps. A path given twice is not a copy: it is one file (SPEC §16, "Input"). A mate in gzip and the other in plain text pair normally.
 
+**The same mate twice.** The names agree when one mate is a copy of the other, because the mate number is left out of the comparison. So when count, ends and order agree, the first 1,000 sequences of the mates are compared by one digest (`read_ends.reads`): equal digests are `pair_same_reads`, `blocking` on both files. Reads with no called base are not compared.
+
+**Samples numbered `_1` and `_2`.** Replicates carry the names of a pair. When every read of both files says it is the same mate (`/1`, `1:N:0:`), the names state no mate (`_R1` does, and so does a run accession before `_1`) and the reads differ, the files get `pair_same_mate`, `advisory`, and are not compared as a pair. Reads that say nothing of their mate are held to the name, and a samplesheet says what the names cannot.
+
 **Missing mate.** A file with a mate suffix (`_R1`, `_2`, `.1`...) whose other mate is not among the files verified receives `pair_missing`, `advisory`, mode M5, with the name of the expected mate. It only fires when the run has more than one file. It also applies to mates in different directories and to `_R1_001` with `_R2_002`, which do not pair.
 
 **In a samplesheet.** `check --samplesheet` applies the same invariant to the mates the samplesheet declares, ignoring the names. The failed assertion carries the column and the line, and when two lines exchanged their `fastq_2` files, `sheet_mates_swapped` names both lines. A row without `fastq_2` is single-end and gets no `pair_missing`.
 
-**What the invariant does not catch.** It compares names, never sequences. Two mates whose IDs were renumbered by a tool (`seqtk rename`, `rename.sh`), so that both files read `1`, `2`, `3`…, pass whatever reads they hold: files of two runs paired by mistake after a rename look like a pair. The same holds for an ID form that carries no spot identity at all. A file whose reads were reordered together with its mate (both sorted by the same key) is still a valid pair and passes, as it should. A header form whose mate suffix the normalisation does not know would fail `pair_ids` or `pair_order` on a correct pair; none was seen in the measurement, and a new one gets a fixture and a fix.
+**What the invariant does not catch.** It compares names; of the sequences, only whether the first 1,000 are the same in both mates. Two mates whose IDs were renumbered by a tool (`seqtk rename`, `rename.sh`), so that both files read `1`, `2`, `3`…, pass whatever reads they hold: files of two runs paired by mistake after a rename look like a pair. The same holds for an ID form that carries no spot identity at all. A file whose reads were reordered together with its mate (both sorted by the same key) is still a valid pair and passes, as it should. A header form whose mate suffix the normalisation does not know would fail `pair_ids` or `pair_order` on a correct pair; none was seen in the measurement, and a new one gets a fixture and a fix.
 
 ### M6 — Partial success with exit zero
 
@@ -172,6 +182,8 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 Ctrl+C, three days pass, you come back and forgot that partial state was left.
 
 **Defence.** `tool_runs` records start, end and exit code. A run without an end record is an interrupted one. On opening the database, **without being asked**, Colligo reports: when it was, how many files were left outside `done`, and the exact command to resume.
+
+**The light door sees it too.** A file whose name ends in `.part` is `input_partial`, `blocking`, in a `check` of the file or of its folder: what is missing is the rest of the download, and the advice is to run it again.
 
 **A run still going is not a killed one.** A run without an end record may simply not have ended yet. The lock of the study (SPEC §5) tells the two apart: while a process holds it, `status` says that the run started at that time is still running and gives no command to resume it, and a second `fetch` or `verify` stops with exit 1. Tests: `TestAStatusRunsWhileAFetchHoldsTheStudyAndSaysItIsRunning` (`store/`), `TestWhileAFetchRunsNoOtherOneStartsAndStatusSaysSo` (`cmd/colligo/internal/heavy`).
 

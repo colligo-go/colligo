@@ -72,7 +72,7 @@ func (v *view) advisoryCount() int {
 }
 
 func (v *view) hasGaps() bool {
-	if len(v.pairsSkippedBy(verifier.NoReadOrder))+len(v.pairsSkippedBy(verifier.MateRepeated)) > 0 {
+	if len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder))+len(v.skippedBy(diagnoses.PairSameReads, verifier.MateRepeated)) > 0 {
 		return true
 	}
 	for _, rv := range v.runs {

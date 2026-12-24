@@ -12,7 +12,7 @@ sample_R2.fastq     20    200        10.0  ✗ invalid
 
 Checked
   ✓ format and structure of 2 files
-  ✗ the mates agree in read count, read names and read order: 0 of 2 files pass
+  ✗ the mates agree in read count, read names and read order, and hold different reads: 0 of 2 files pass
 
 Not checked
   – comparison with a source: not made; Colligo queries the network only when asked

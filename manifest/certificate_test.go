@@ -61,7 +61,22 @@ func corpus() map[string][]byte {
 	for i := 0; i < maxDistinct+200; i++ {
 		fmt.Fprintf(&lengths, "@l%d\n%s\n+\n%s\n", i, strings.Repeat("A", 5+i), strings.Repeat("F", 5+i))
 	}
+	open := bytes.TrimSuffix(fastq("O", 1200, 12), []byte("\n"))
 	return map[string][]byte{
+		"open.fastq":        open,
+		"open-crlf.fastq":   bytes.TrimSuffix(crlf.Bytes(), []byte("\r\n")),
+		"half-crlf.fastq":   bytes.TrimSuffix(crlf.Bytes(), []byte("\n")),
+		"open-cut.fastq":    open[:len(open)-1],
+		"open.fa":           []byte(">chr1\nACGTACGT\nACGT"),
+		"open.fa.gz":        gz([]byte(">chr1\nACGTACGT\nACGT")),
+		"no-base.fastq":     bytes.Replace(open, []byte("ACG"), []byte("AEG"), 1),
+		"no-quality.fastq":  bytes.Replace(open, []byte("GGGGGG\n"), []byte("GG GGG\n"), 1),
+		"return.fastq":      []byte("@r1\nAC\rGT\n+\nFFFFF\n"),
+		"iupac.fastq":       []byte("@r1\nACGTURYSWKMBDHVN.acgtn\n+\n!~FFFFFFFFFFFFFFFFFFFFF\n@r2\n0123.\n+\nFFFFF\n"),
+		"casava.fastq":      fastqWithIDs("M0:1:2 2:N:0:ACGT", "M0:1:3 2:Y:0:ACGT"),
+		"archive.fastq":     fastqWithIDs("SRR1.1 M0:1:2/1", "SRR1.2 M0:1:3/1"),
+		"interleaved.fastq": fastqWithIDs("r1/1", "r1/2"),
+		"no-call.fastq":     bytes.ReplaceAll(fastqWithIDs("r1", "r2"), []byte("ACGTACGT"), []byte("NNNN..nn")),
 		"trailing-blank.fq": append(fastq("T", 30, 10), '\n', '\n', '\n'),
 		"crlf.fastq":        crlf.Bytes(),
 		"dump_1.fastq":      fastqWithIDs("SRR1.1.1", "SRR1.2.1", "SRR1.3.1 length=8"),
@@ -176,6 +191,9 @@ func TestIndependentVerifierRejectsTamperedCertificates(t *testing.T) {
 		"bases":      func(d map[string]any) { factValue(d, "records")["bases"] = 1 },
 		"read ends":  func(d map[string]any) { factValue(d, "read_ends")["last"] = "SRR9.9" },
 		"read order": func(d map[string]any) { factValue(d, "read_order")["blake3"] = strings.Repeat("0", 64) },
+		"mate":       func(d map[string]any) { factValue(d, "read_ends")["mate"] = 2 },
+		"reads":      func(d map[string]any) { factValue(d, "read_ends")["reads"] = strings.Repeat("0", 64) },
+		"line break": func(d map[string]any) { factValue(d, "structure")["no_final_newline"] = true },
 	}
 	for name, edit := range edits {
 		tampered := mutate(t, cert, edit)

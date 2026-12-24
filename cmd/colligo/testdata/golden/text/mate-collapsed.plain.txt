@@ -12,7 +12,7 @@ sample_R2.fastq     20     20         1.0  ! verified (with a note)
 
 Checked
   ✓ format and structure of 2 files
-  ✓ the mates among 2 files agree in read count, read names and read order
+  ✓ the mates among 2 files agree in read count, read names and read order, and hold different reads
 
 Not checked
   – comparison with a source: not made; Colligo queries the network only when asked

@@ -93,11 +93,12 @@ func identifySource(ctx context.Context, answer *Identification, f readSource, t
 
 func resolveIdentity(answer *Identification, res facts.Result, table identity.Table) *Identification {
 	answer.Status = IdentityNotIdentified
-	if reason := invalidStructure(res); reason != "" {
+	sum, published := identity.RecognizeChecksum(res.MD5Hex(), table.Checksums)
+	if reason := invalidStructure(res, published); reason != "" {
 		answer.Status, answer.Reason = StatusInvalid, reason
 		return answer
 	}
-	if sum, ok := identity.RecognizeChecksum(res.MD5Hex(), table.Checksums); ok {
+	if published {
 		answer.Checksum = &sum
 	}
 	switch res.Content {
@@ -122,11 +123,14 @@ func resolveIdentity(answer *Identification, res facts.Result, table identity.Ta
 	return answer
 }
 
-func invalidStructure(res facts.Result) string {
+func invalidStructure(res facts.Result, published bool) string {
 	container, content := structureFacts(res)
 	for _, s := range []*structureFact{container, content} {
-		if s != nil && !s.Valid {
-			return fmt.Sprintf("the %s is not valid: %s (at byte %d)", s.Format, s.Reason, s.Offset)
+		if s == nil {
+			continue
+		}
+		if valid, observed := s.verdict(published || container.endsWhole()); !valid {
+			return fmt.Sprintf("the %s is not valid: %s", s.Format, observed)
 		}
 	}
 	return ""

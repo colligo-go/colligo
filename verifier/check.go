@@ -141,11 +141,12 @@ func evaluatedIDs() []string {
 	var ids []string
 	for _, id := range AssertionIDs() {
 		switch id {
-		case diagnoses.ReadFailed, diagnoses.ChangedDuringRead, diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairMissing, diagnoses.MateCollapsed,
+		case diagnoses.ReadFailed, diagnoses.ChangedDuringRead,
+			diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads, diagnoses.PairSameMate, diagnoses.PairMissing, diagnoses.MateCollapsed,
 			diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
 			diagnoses.SourceStatus, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 			diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed,
-			diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive:
+			diagnoses.InputPartial, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive:
 		default:
 			ids = append(ids, id)
 		}
@@ -232,11 +233,11 @@ func checkQuick(ctx context.Context, name secret.Name, opts Options) (*FileRepor
 		res.Facts = append(res.Facts, bgzfTailFact(tail))
 	}
 	if _, _, binaryInput := commonMistake(res.Content); res.Container == format.ContainerNone && res.Content != format.ContentHTML && !binaryInput && info.Size() > 0 {
-		last := make([]byte, 1)
-		if _, err := f.ReadAt(last, info.Size()-1); err != nil {
+		tail := make([]byte, min(info.Size(), quickSample))
+		if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
 			return unreadable(rep, err), nil
 		}
-		res.Facts = append(res.Facts, textTailFact(res.Content, last[0]))
+		res.Facts = append(res.Facts, textTailFact(res.Content, tail))
 	}
 	rep.Result = res
 	rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size

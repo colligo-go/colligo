@@ -78,12 +78,11 @@ func TestFastqValid(t *testing.T) {
 func TestFastqDetectsStructuralProblems(t *testing.T) {
 	good := fastq(3, "ACGT")
 	cases := map[string]string{
-		"truncated mid-line":       good[:len(good)-3],
-		"truncated at line break":  good[:strings.LastIndex(strings.TrimSuffix(good, "\n"), "\n")+1],
-		"missing trailing newline": strings.TrimSuffix(good, "\n"),
-		"quality too short":        "@r\nACGT\n+\nIII\n",
-		"bad header":               "r\nACGT\n+\nIIII\n",
-		"bad separator":            "@r\nACGT\nx\nIIII\n",
+		"truncated mid-line":      good[:len(good)-3],
+		"truncated at line break": good[:strings.LastIndex(strings.TrimSuffix(good, "\n"), "\n")+1],
+		"quality too short":       "@r\nACGT\n+\nIII\n",
+		"bad header":              "r\nACGT\n+\nIIII\n",
+		"bad separator":           "@r\nACGT\nx\nIIII\n",
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -150,7 +149,7 @@ func TestFasta(t *testing.T) {
 	if names.Convention != conventionUCSC || len(names.Names) != 2 {
 		t.Fatalf("%+v", names)
 	}
-	for _, bad := range []string{">chr1\nACGT", "ACGT\n", ">\nAC\n", ""} {
+	for _, bad := range []string{">chr1", "ACGT\n", ">\nAC\n", ""} {
 		if structureOf(t, extract(t, fastaValidator{}, bad, 3)).Valid {
 			t.Errorf("%q accepted", bad)
 		}
@@ -171,7 +170,7 @@ func TestGTF(t *testing.T) {
 	if names.Convention != conventionEnsembl {
 		t.Fatalf("%+v", names)
 	}
-	for _, bad := range []string{line[:len(line)-4], line + "1\tonly\tthree\n", line + "x\ty\n"} {
+	for _, bad := range []string{line + line[:len(line)-20], line + "1\tonly\tthree\n", line + "x\ty\n", ">chr1\nACGT\n"} {
 		if structureOf(t, extract(t, gtfValidator{}, bad, 6)).Valid {
 			t.Errorf("%q accepted", bad)
 		}

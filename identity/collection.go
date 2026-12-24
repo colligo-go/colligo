@@ -21,7 +21,7 @@ const (
 	sequencePrefix    = "SQ."
 	scratchSize       = 32 << 10
 	maxNameBytes      = 64 << 10
-	maxNamesBytes     = 256 << 20
+	maxNamesBytes     = 64 << 20
 	maxCollectionSize = 1 << 20
 )
 
@@ -30,7 +30,7 @@ var (
 	errEmptyName     = errors.New("a record header has no name")
 	errNameTooLong   = errors.New("a sequence name is longer than 64 KiB")
 	errTooManyRecord = errors.New("the file has more than 1048576 sequences")
-	errNamesTooLarge = errors.New("the sequence names add up to more than 256 MiB")
+	errNamesTooLarge = errors.New("the sequence names add up to more than 64 MiB")
 )
 
 type parseState int

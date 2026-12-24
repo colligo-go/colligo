@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func numbered(n int, suffix string) []string {
 func pairAssertions(rep *FileReport) []string {
 	var ids []string
 	for _, a := range rep.Assertions {
-		if a.ID == diagnoses.PairCount || a.ID == diagnoses.PairIDs || a.ID == diagnoses.PairOrder {
+		if slices.Contains(pairIDs, a.ID) {
 			ids = append(ids, a.ID)
 		}
 	}
@@ -87,8 +88,8 @@ func TestMateWithTwoCopiesMakesNoPairClaim(t *testing.T) {
 	for name, names := range cases {
 		rep := run(t, Options{}, names...)
 		for _, f := range rep.Files {
-			if got := pairAssertions(f); len(got) != 3 {
-				t.Errorf("%s: %s says %v of its pair, want the three checks skipped", name, f.Name, got)
+			if got := pairAssertions(f); !reflect.DeepEqual(got, pairIDs) {
+				t.Errorf("%s: %s says %v of its pair, want every check skipped", name, f.Name, got)
 			}
 			for _, a := range f.Assertions {
 				if has(pairIDs, a.ID) && (!a.Skipped || a.SkippedBy != MateRepeated || a.Passed) {
@@ -126,7 +127,7 @@ func TestMatesNamedWithADotBeforeR1AndR2ArePaired(t *testing.T) {
 	}
 	chunked := run(t, Options{},
 		write(t, dir, "S1.R1_001.fastq", fastqWithHeaders(numbered(10, "")...)),
-		write(t, dir, "S1.R2_001.fastq", fastqWithHeaders(numbered(10, "")...)))
+		write(t, dir, "S1.R2_001.fastq", asSecondMate(fastqWithHeaders(numbered(10, "")...))))
 	for _, f := range chunked.Files {
 		if got := pairAssertions(f); len(got) == 0 || len(failed(f)) != 0 {
 			t.Fatalf("%s: pair assertions %v, failed %v", f.Name, got, failed(f))
@@ -152,7 +153,7 @@ func TestMateSuffixStylesInReadIDs(t *testing.T) {
 	for _, c := range cases {
 		dir := t.TempDir()
 		r1 := write(t, dir, "m_R1.fastq", fastqWithHeaders(numbered(10, c.r1)...))
-		r2 := write(t, dir, "m_R2.fastq", fastqWithHeaders(numbered(10, c.r2)...))
+		r2 := write(t, dir, "m_R2.fastq", asSecondMate(fastqWithHeaders(numbered(10, c.r2)...)))
 		rep := run(t, Options{}, r1, r2)
 		got := failed(rep.Files[0])
 		if fmt.Sprint(got) != fmt.Sprint(c.wantFailed) {
@@ -168,9 +169,9 @@ func TestMateInGzipAndMateInPlainTextArePaired(t *testing.T) {
 
 	clean := run(t, Options{},
 		write(t, dir, "ok_R1.fastq.gz", gzipped(t, reads)),
-		write(t, dir, "ok_R2.fastq", reads))
+		write(t, dir, "ok_R2.fastq", asSecondMate(reads)))
 	for _, f := range clean.Files {
-		if f.Status != StatusVerified || len(pairAssertions(f)) != 3 {
+		if f.Status != StatusVerified || !reflect.DeepEqual(pairAssertions(f), pairIDs) {
 			t.Fatalf("%s: %s, pair assertions %v", f.Name, f.Status, pairAssertions(f))
 		}
 	}
@@ -326,7 +327,7 @@ func spots(accession string, n int, mate string) []string {
 func TestFastqDumpReadIDsPairWithoutPairIDs(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "SRR001666_1.fastq", fastqWithHeaders(spots("SRR001666", 10, ".1")...))
-	r2 := write(t, dir, "SRR001666_2.fastq", fastqWithHeaders(spots("SRR001666", 10, ".2")...))
+	r2 := write(t, dir, "SRR001666_2.fastq", asSecondMate(fastqWithHeaders(spots("SRR001666", 10, ".2")...)))
 	rep := run(t, Options{}, r1, r2)
 	for _, f := range rep.Files {
 		if got := failed(f); len(got) != 0 {
@@ -342,5 +343,68 @@ func TestDistinctSpotsEndingInDotOneAndDotTwoStillGivePairIDs(t *testing.T) {
 	rep := run(t, Options{}, r1, r2)
 	if got := failed(rep.Files[0]); fmt.Sprint(got) != fmt.Sprint([]string{diagnoses.PairIDs}) {
 		t.Errorf("failed %v, want [pair_ids]", got)
+	}
+}
+
+func TestASecondMateThatRepeatsTheFirstIsBlocked(t *testing.T) {
+	dir := t.TempDir()
+	first := fastqWithHeaders(numbered(30, "/1")...)
+	relabelled := bytes.ReplaceAll(first, []byte("/1\n"), []byte("/2\n"))
+	for name, second := range map[string][]byte{"copy": first, "relabelled": relabelled} {
+		for _, stem := range []string{name + "_R", name + "_", "SRR1_"} {
+			rep := run(t, Options{},
+				write(t, dir, stem+"1.fastq.gz", gzipped(t, first)),
+				write(t, dir, stem+"2.fastq", second))
+			for _, f := range rep.Files {
+				if f.Status != StatusInvalid || !reflect.DeepEqual(failed(f), []string{diagnoses.PairSameReads}) {
+					t.Errorf("%s: %s %v", f.Name, f.Status, failed(f))
+				}
+			}
+			for _, a := range rep.Files[0].Assertions {
+				if a.ID == diagnoses.PairSameReads && !strings.Contains(a.Observation, "the first 30 sequences are identical") {
+					t.Errorf("%s: %s", stem, a.Observation)
+				}
+			}
+		}
+	}
+}
+
+func TestSamplesNumberedOneAndTwoAreNotCalledABrokenPair(t *testing.T) {
+	dir := t.TempDir()
+	for style, mate := range map[string]string{"slash": "/1", "comment": " 1:N:0:ACGT"} {
+		one, two := fastqWithHeaders(numbered(10, mate)...), []byte(otherBases.Replace(string(fastqWithHeaders(numbered(7, mate)...))))
+		rep := run(t, Options{}, write(t, dir, style+"_1.fastq", one), write(t, dir, style+"_2.fastq", two))
+		for _, f := range rep.Files {
+			if f.Status != StatusVerified || !reflect.DeepEqual(failed(f), []string{diagnoses.PairSameMate}) || len(pairAssertions(f)) != 0 {
+				t.Errorf("%s: %s %v, pair checks %v", f.Name, f.Status, failed(f), pairAssertions(f))
+			}
+			if note := f.Assertions[len(f.Assertions)-1].Observation; !strings.Contains(note, "say they are mate 1") {
+				t.Errorf("%s: %s", f.Name, note)
+			}
+		}
+		for _, stem := range []string{style + "_R", "SRR7_"} {
+			rep := run(t, Options{}, write(t, dir, stem+"1.fastq", one), write(t, dir, stem+"2.fastq", two))
+			if got := failed(rep.Files[0]); !reflect.DeepEqual(got, []string{diagnoses.PairCount}) {
+				t.Errorf("%s: a name that states the mate is still held to it: %v", stem, got)
+			}
+		}
+	}
+	mixed := run(t, Options{},
+		write(t, dir, "mixed_1.fastq", fastqWithHeaders(append(numbered(9, "/1"), "read10/2")...)),
+		write(t, dir, "mixed_2.fastq", asSecondMate(fastqWithHeaders(numbered(7, "/1")...))))
+	if got := failed(mixed.Files[0]); !reflect.DeepEqual(got, []string{diagnoses.PairCount}) {
+		t.Errorf("reads that do not all say the same mate: %v", got)
+	}
+}
+
+func TestMatesWithoutACalledBaseAreNotCalledACopy(t *testing.T) {
+	dir := t.TempDir()
+	blank := bytes.ReplaceAll(fastqWithHeaders(numbered(10, "")...), []byte("ACGTACGT"), []byte("NNNNNNNN"))
+	rep := run(t, Options{}, write(t, dir, "n_R1.fastq", blank), write(t, dir, "n_R2.fastq", blank))
+	for _, f := range rep.Files {
+		last := f.Assertions[len(f.Assertions)-1]
+		if f.Status != StatusVerified || last.ID != diagnoses.PairSameReads || last.Observed != "no base called" {
+			t.Errorf("%s: %s %+v", f.Name, f.Status, last)
+		}
 	}
 }

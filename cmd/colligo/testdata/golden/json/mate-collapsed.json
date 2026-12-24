@@ -30,6 +30,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -76,6 +84,14 @@
           "passed": true,
           "declared": "ee5867a6e8c6",
           "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         }
       ]
     },
@@ -108,6 +124,14 @@
           "observed": "valid"
         },
         {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
           "id": "trailing_blank_lines",
           "mode": "M4",
           "severity": "advisory",
@@ -154,6 +178,14 @@
           "passed": true,
           "declared": "ee5867a6e8c6",
           "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
         },
         {
           "id": "mate_collapsed",

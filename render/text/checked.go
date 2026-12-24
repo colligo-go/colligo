@@ -108,10 +108,13 @@ func (v *view) checkedLines() []checkedLine {
 		}
 		lines = append(lines, line(ok, n, "file", "files", whenAll, otherwise))
 	}
-	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder); n > 0 {
-		agree := "read count, read names and read order"
-		if len(v.pairsSkippedBy(verifier.NoReadOrder)) > 0 {
+	if n, ok := v.tally(diagnoses.PairCount, diagnoses.PairIDs, diagnoses.PairOrder, diagnoses.PairSameReads); n > 0 {
+		agree := "read count, read names and read order, and hold different reads"
+		switch {
+		case len(v.skippedBy(diagnoses.PairOrder, verifier.NoReadOrder)) > 0:
 			agree = "read count and read names"
+		case len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder)) > 0:
+			agree = "read count, read names and read order"
 		}
 		lines = append(lines, line(ok, n, "file", "files", "the mates among %s agree in "+agree, "the mates agree in "+agree))
 	}
@@ -153,10 +156,12 @@ func (v *view) notCheckedLines() []string {
 			}
 		}
 	}
-	if n := len(v.pairsSkippedBy(verifier.NoReadOrder)); n > 0 {
+	if n := len(v.skippedBy(diagnoses.PairOrder, verifier.NoReadOrder)); n > 0 {
 		lines = append(lines, fmt.Sprintf("the order of the reads in %s: not compared, the facts come from an extractor older than fastq-5", format.Plural(n, "mate", "mates")))
+	} else if n := len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder)); n > 0 {
+		lines = append(lines, fmt.Sprintf("whether %s hold different reads: not compared, the facts come from an extractor older than fastq-6", format.Plural(n, "mate", "mates")))
 	}
-	if copies := v.pairsSkippedBy(verifier.MateRepeated); len(copies) > 0 {
+	if copies := v.skippedBy(diagnoses.PairOrder, verifier.MateRepeated); len(copies) > 0 {
 		lines = append(lines, fmt.Sprintf("whether the mates match in %s: a mate is there in more than one copy, so no pair is certain; keep or name one copy of each", namesOf(copies)))
 	}
 	if extracted > 0 {
@@ -186,11 +191,11 @@ func (v *view) notCheckedLines() []string {
 	return lines
 }
 
-func (v *view) pairsSkippedBy(reason string) []string {
+func (v *view) skippedBy(id, reason string) []string {
 	var names []string
 	for _, f := range v.report.Files {
 		for _, a := range f.Assertions {
-			if a.ID == diagnoses.PairOrder && a.Skipped && a.SkippedBy == reason {
+			if a.ID == id && a.Skipped && a.SkippedBy == reason {
 				names = append(names, baseOf(f.Name.String()))
 				break
 			}

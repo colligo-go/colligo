@@ -219,7 +219,7 @@ func TestCollectorBoundsTheTotalSizeOfTheNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(fact.Value), "256 MiB") || strings.Contains(string(fact.Value), "digest") {
+	if !strings.Contains(string(fact.Value), "64 MiB") || strings.Contains(string(fact.Value), "digest") {
 		t.Errorf("fact = %s", fact.Value)
 	}
 }

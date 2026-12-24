@@ -318,9 +318,9 @@ func TestSamplesheetSwapIsFoundWhenOnlyTheReadOrderTellsTheSamplesApart(t *testi
 		return h
 	}
 	write(t, dir, "a_R1.fastq", fastqWithHeaders(numbered(30, "/1")...))
-	write(t, dir, "a_R2.fastq", fastqWithHeaders(numbered(30, "/2")...))
+	write(t, dir, "a_R2.fastq", asSecondMate(fastqWithHeaders(numbered(30, "/2")...)))
 	write(t, dir, "b_R1.fastq", fastqWithHeaders(reordered("/1")...))
-	write(t, dir, "b_R2.fastq", fastqWithHeaders(reordered("/2")...))
+	write(t, dir, "b_R2.fastq", asSecondMate(fastqWithHeaders(reordered("/2")...)))
 	rep := checkSheet(t, dir, "sample,fastq_1,fastq_2\nA,a_R1.fastq,b_R2.fastq\nB,b_R1.fastq,a_R2.fastq\n")
 	if len(failures(rep, diagnoses.PairOrder)) == 0 {
 		t.Fatal("the swapped rows did not fail pair_order")

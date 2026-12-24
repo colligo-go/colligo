@@ -351,6 +351,8 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 
 **Last measurement.** Session 3.3 added the read-order digest to the FASTQ extractor (`fastq-5`, RELIABILITY M5). Measured on the reference machine under the recorded conditions, with go1.26.3, against `main` just before it: `check` takes 15.72 s, 107.7% of the pure-Go gunzip (14.52 s) and 135.2% of `zcat | wc -l`, against 15.70 s and 108.0% on `main`. The difference is within the spread between rounds (1.8% to 4.2%), the 110% goal holds, and the gate passes (2.4% above the median of the recorded `check_s`, tolerance 10%).
 
+**`fastq-6`.** The extractor now looks at every byte of the sequence and quality lines, and parses in a goroutine of its own beside the inflate. On the same machine, not under the recorded conditions (another program was running), with go1.27.5 and `perf_256mb.fastq.gz`, three alternated runs: `Compute` with hashes takes 5.82 s against 6.38 s before the change.
+
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
 The switch from `compress/gzip` to `klauspost/compress/gzip` only enters with the result of this benchmark showing a gain.

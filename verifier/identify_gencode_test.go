@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/hex"
 	"strings"
@@ -145,10 +146,23 @@ func TestTruncatedGtfIsInvalidAndExits3EvenWithAGencodeHeader(t *testing.T) {
 		"wrong-columns.gtf": []byte(gencodeHeader + "chr1\tHAVANA\tgene\n"),
 	}
 	for base, data := range cases {
-		got := identifyWith(t, checksumTable("x", data), write(t, dir, base, data))
+		got := identifyWith(t, identity.Table{}, write(t, dir, base, data))
 		if got.Status != StatusInvalid || got.Gencode != nil || got.Checksum != nil || exitOf(got) != ExitIncomplete {
 			t.Errorf("%s: %+v exit=%d", base, got, exitOf(got))
 		}
+	}
+}
+
+func TestTheChecksumASourcePublishedOutranksOnlyAMissingLastLineBreak(t *testing.T) {
+	dir := t.TempDir()
+	full := gencodeGTF()
+	open := bytes.TrimSuffix(full, []byte("\n"))
+	if got := identifyWith(t, checksumTable("x", open), write(t, dir, "open.gtf", open)); got.Status != IdentityIdentified {
+		t.Errorf("a published file without its last line break: %+v", got)
+	}
+	broken := []byte(gencodeHeader + "chr1\tHAVANA\tgene\n")
+	if got := identifyWith(t, checksumTable("x", broken), write(t, dir, "broken.gtf", broken)); got.Status != StatusInvalid || got.Checksum != nil {
+		t.Errorf("a broken file with a known checksum: %+v", got)
 	}
 }
 

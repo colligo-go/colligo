@@ -67,7 +67,7 @@ func TestALongReadCutAnywhereIsCaught(t *testing.T) {
 	raw, _ := longFastq(nanoporeAndPacBio[:2], "\n")
 	seqStart := bytes.IndexByte(raw, '\n') + 1
 	quality := bytes.Index(raw, []byte("\n+\n")) + 3
-	for _, at := range []int{seqStart + 70_000, seqStart + 1<<20, quality - 1, quality + 1<<20, len(raw) - 1} {
+	for _, at := range []int{seqStart + 70_000, seqStart + 1<<20, quality - 1, quality + 1<<20, len(raw) - 2} {
 		res, err := Compute(context.Background(), bytes.NewReader(raw[:at]), Options{})
 		if err != nil {
 			t.Fatal(err)
