@@ -482,7 +482,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | tracked real fixture (`git ls-files testdata/real`)                                                                                           | PR and `main` | runs today                   |
 | `gofmt`, `go build`, `go vet`, and `go vet` for macOS and Windows, which compile and are not tested | PR and `main` | runs today |
 | `secret` type analyzer (`noleak`)                                                                                                             | PR and `main` | runs today                   |
-| `go test -race -count=2 ./...`, which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
+| `go test -race -count=2 -timeout 20m` over every package, in two jobs (`packages`), which includes the import-graph and two-doors rule tests, the Python verifier and the comparison with `b3sum` | PR and `main` | runs today                   |
 | `Fuzz*` targets running only the corpus seed (inside `go test`)                                                                               | PR and `main` | runs today                   |
 | TLC over `spec/resume.tla`: the model, its liveness and one mutant per defence (`spec/check.sh`, `model` job, not required)                      | PR and `main` touching `spec/` | runs today |
 | `staticcheck`, pinned by version | PR and `main` | runs today |
@@ -499,5 +499,9 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | mutation testing                                                                                                                              | quarterly     | planned                      |
 
 CI runs on `pull_request` and on `push` to `main`, never on the push of a branch without a PR. The weekly workflow runs on `schedule` and `workflow_dispatch`. GitHub disables scheduled workflows after 60 days without activity in the repository; a quiet repository needs a manual `workflow_dispatch` (or any commit) to bring the weekly job back.
+
+**One check is required.** The branch rule asks for `test` alone, a job that runs nothing but the question whether `checks` (names, secrets, formatting, vet, analyzers) and `packages` (the tests) passed. It runs even when one of them failed (`if: always()`): GitHub counts a skipped job as passed, so without it the failure would let the merge through. A new job that must block a merge goes into its `needs`.
+
+**The slowest packages have a job of their own.** `downloader`, `facts` and `cmd/colligo` take 6 to 8 minutes each beside the others, and `go test` gives up at 10 by default: a slower runner failed them without a defect. They run apart, and every package has 20 minutes. The rest is what `go list` gives without those three, so a new package is always in one of the two.
 
 **Never in CI:** any test with the `restricted` build tag.

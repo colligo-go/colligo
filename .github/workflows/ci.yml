@@ -10,10 +10,17 @@ permissions:
 
 jobs:
   test:
+    if: always()
+    needs: [checks, packages]
     runs-on: ubuntu-24.04
-    env:
-      COLLIGO_REQUIRE_PYTHON: "1"
-      COLLIGO_REQUIRE_B3SUM: "1"
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, since a skipped one would not block the merge
+        run: test "${{ join(needs.*.result, ' ') }}" = "success success"
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,19 +41,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-
-      - name: Independent verifier dependencies
-        run: |
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install blake3==1.0.11
-          echo "COLLIGO_PYTHON=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
-
-      - name: b3sum from source
-        run: cargo install b3sum --version 1.8.7 --locked
 
       - name: Secrets in history
         run: |
@@ -79,8 +73,44 @@ jobs:
           go build -o "$RUNNER_TEMP/noleak" ./internal/noleak/cmd/noleak
           go vet -vettool="$RUNNER_TEMP/noleak" ./...
 
+  packages:
+    name: packages (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: slow, match: -E }
+          - { part: others, match: -vE }
+    env:
+      COLLIGO_REQUIRE_PYTHON: "1"
+      COLLIGO_REQUIRE_B3SUM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Independent verifier dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install blake3==1.0.11
+          echo "COLLIGO_PYTHON=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: b3sum from source
+        run: cargo install b3sum --version 1.8.7 --locked
+
       - name: Tests
-        run: go test -race -count=2 ./...
+        shell: bash
+        run: |
+          go list ./... | grep ${{ matrix.match }} '/(downloader|facts|cmd/colligo)$' > "$RUNNER_TEMP/packages"
+          xargs go test -race -count=2 -timeout 20m < "$RUNNER_TEMP/packages"
 
   vulnerabilities:
     runs-on: ubuntu-24.04
