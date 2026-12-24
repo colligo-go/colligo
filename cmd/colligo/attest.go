@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/colligo-go/colligo/checksum"
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
+	"github.com/colligo-go/colligo/internal/checksum"
 	"github.com/colligo-go/colligo/internal/fsaccess"
-	"github.com/colligo-go/colligo/lockfile"
-	"github.com/colligo-go/colligo/manifest"
-	jsonout "github.com/colligo-go/colligo/render/json"
-	"github.com/colligo-go/colligo/render/text"
+	"github.com/colligo-go/colligo/internal/lockfile"
+	"github.com/colligo-go/colligo/internal/manifest"
+	jsonout "github.com/colligo-go/colligo/internal/render/json"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 func runAttest(args []string, stdout, stderr io.Writer) int {

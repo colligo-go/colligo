@@ -8,6 +8,8 @@ To add a source: implement `Source`, record synthetic fixtures, and call `source
 
 If it passes, we accept it without auditing your parsing logic line by line. **What guarantees the user is not our review — it is the suite.** If you find a way to pass the suite and still deliver wrong data, that is a bug in the suite and we want to know.
 
+An adapter imports only the public packages: `model`, `secret`, `logf`, `transport`, `source` and, in its test, `sourcetest`. So it can live in a repository of its own.
+
 Adapters are pure: they do not receive a `Store`, do not receive a disk path, do not open files. The worst possible bug in an adapter is returning wrong metadata, which the validator catches. An adapter cannot corrupt the collection, by construction.
 
 ### Running `sourcetest`
@@ -50,7 +52,7 @@ COLLIGO_PYTHON=<python with blake3> COLLIGO_REQUIRE_PYTHON=1 go test -race -coun
 go test -run '^$' -fuzz=Fuzz -fuzztime=60s ./source/<your-source>
 ```
 
-Fuzzing finds cases by chance. When it finds one, in your run, in the PR `fuzz` job or in the weekly job, the input goes into `<package>/testdata/fuzz/<Target>/`, inside the package that owns the target (for example `format/testdata/fuzz/FuzzValidateFastq/`; never in a `testdata/fuzz/` at the repository root, where `go test` does not look), committed together with the fix. `go test`, and so the required `test` check, replays it on every run.
+Fuzzing finds cases by chance. When it finds one, in your run, in the PR `fuzz` job or in the weekly job, the input goes into `<package>/testdata/fuzz/<Target>/`, inside the package that owns the target (for example `internal/format/testdata/fuzz/FuzzValidateFastq/`; never in a `testdata/fuzz/` at the repository root, where `go test` does not look), committed together with the fix. `go test`, and so the required `test` check, replays it on every run.
 
 `gofmt -l .` must print nothing. The independent verifier needs a Python with the `blake3` package; without `COLLIGO_REQUIRE_PYTHON=1` its test is skipped, and CI does not accept that.
 

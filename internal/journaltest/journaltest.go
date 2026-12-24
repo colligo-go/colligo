@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/downloader"
-	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/downloader"
+	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/model"
 )
 

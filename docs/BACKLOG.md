@@ -12,7 +12,7 @@ Rule: every item carries a sentence on "what would unlock it". Without it, the i
 
 Most biologists will not run a command line tool, however polished. Colligo should reach them where they already work, on top of the modular text output of Slice 2 (SPEC §16, "Text output"):
 
-- A self-contained HTML report: one more renderer of `render/`, opened in a browser, with the same blocks as the text report.
+- A self-contained HTML report: one more renderer of `internal/render/`, opened in a browser, with the same blocks as the text report.
 - A Galaxy tool wrapper, so that `check` and `identify` are a form and a button.
 - A quickstart for biologists: three commands with screenshots, a glossary (what *blocking* and *advisory* mean) and common situations ("I downloaded with fastq-dump", "I renamed my files").
 - Usability tests: three tasks for three to five lab users, watched; they decide the order of the rest.
@@ -38,7 +38,7 @@ Unlocks when: someone adopts the wrong file in a real study, or loses the only c
 
 ## Translated diagnostics
 
-Sentences of the `diagnoses/` catalogue in Portuguese and other languages, chosen by locale.
+Sentences of the `internal/diagnoses/` catalogue in Portuguese and other languages, chosen by locale.
 
 Unlocks when: a user needs the sentence in their own language; the identifiers in `--json` are already stable and do not depend on the text.
 

@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/facts"
-	"github.com/colligo-go/colligo/identity"
-	"github.com/colligo-go/colligo/manifest"
+	"github.com/colligo-go/colligo/internal/facts"
+	"github.com/colligo-go/colligo/internal/identity"
+	"github.com/colligo-go/colligo/internal/manifest"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files from the current output")

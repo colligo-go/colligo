@@ -9,15 +9,15 @@ import (
 	"io"
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
-	"github.com/colligo-go/colligo/config"
-	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/internal/config"
+	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/printable"
-	"github.com/colligo-go/colligo/lockfile"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/render/theme"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/render/theme"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/store"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 const lockHelp = `usage: colligo lock --config <colligo.toml> [flags]

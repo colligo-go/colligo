@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 type recordingTransport struct {

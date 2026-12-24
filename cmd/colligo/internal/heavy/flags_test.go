@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/config"
-	"github.com/colligo-go/colligo/store"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/config"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const unnamedENA = "[sources.ena]\nclassification = \"public\"\n"

@@ -8,11 +8,11 @@ import (
 	"os"
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
-	"github.com/colligo-go/colligo/identity"
-	jsonout "github.com/colligo-go/colligo/render/json"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/request"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/identity"
+	jsonout "github.com/colligo-go/colligo/internal/render/json"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func runIdentify(args []string, stdout, stderr io.Writer, table identity.Table) int {

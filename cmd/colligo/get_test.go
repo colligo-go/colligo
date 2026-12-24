@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/acquire"
-	"github.com/colligo-go/colligo/downloader"
-	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/acquire"
+	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/internal/facts"
+	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
-	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 func enaStudy(t *testing.T) (*enafake.Server, transport.Transport) {

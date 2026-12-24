@@ -9,13 +9,13 @@ import (
 
 	"lukechampine.com/blake3"
 
+	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
-	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 func adapterFor(net transport.Transport, log *logf.Logger) (source.Source, error) {

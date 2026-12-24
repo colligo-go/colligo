@@ -11,7 +11,7 @@ import (
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/suggest"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const exitCodes = `exit codes:

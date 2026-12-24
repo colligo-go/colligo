@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func identifyWithStdin(t *testing.T, stdin string, args ...string) (int, string, string) {

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/facts"
-	"github.com/colligo-go/colligo/manifest"
+	"github.com/colligo-go/colligo/internal/facts"
+	"github.com/colligo-go/colligo/internal/manifest"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 func (c *cli) manifest(args ...string) (int, string, string) {

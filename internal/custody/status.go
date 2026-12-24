@@ -1,0 +1,384 @@
+package custody
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"time"
+
+	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
+)
+
+// Custody is the custody state of a file (RELIABILITY.md §3). It is derived
+// each time from the status of the file, its last read that passed, its
+// baseline, the open findings of verify and the window; no column holds it.
+type Custody string
+
+const (
+	CustodyVerified   Custody = "verified"
+	CustodyAdopted    Custody = "adopted"
+	CustodyStale      Custody = "stale"
+	CustodyUnverified Custody = "unverified"
+	CustodyInvalid    Custody = "invalid"
+)
+
+var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
+
+// FileCustody is the custody of one file of the study. Gone says a file
+// under custody is no longer at its path, and Current that nothing tells it
+// from the content of its last read, however old that is.
+type FileCustody struct {
+	store.FileRecord
+	Custody Custody
+	Reason  string
+	Gone    bool
+	Current bool
+}
+
+// SupersededFile is a file the source swapped under the same URL
+// (RELIABILITY.md M2): it stays at Path, outside custody. By is the path of
+// the file that superseded it, empty when none does.
+type SupersededFile struct {
+	ID         store.FileID
+	Source     string
+	Experiment string
+	Sample     string
+	Path       secret.Name
+	By         secret.Name
+}
+
+// Duplicate is one content held under two or more accessions
+// (RELIABILITY.md M19): counted as replicates, they inflate the evidence.
+type Duplicate struct {
+	Root  string
+	Files []store.FileRecord
+}
+
+// SampleSummary is the funnel of one sample: the files declared, those done
+// or adopted and those whose custody is verified. A superseded file is in none.
+type SampleSummary struct {
+	Accession  string
+	Declared   int
+	Downloaded int
+	Verified   int
+}
+
+// ExperimentSummary is the funnel of one experiment, a line for each sample
+// recorded. ExpectedFileCount is -1 when no fetch recorded it, and Adopted
+// counts the files no source declared. Complete follows RELIABILITY.md M6.
+type ExperimentSummary struct {
+	Source            string
+	ID                string
+	Type              string
+	ExpectedFileCount int
+	Adopted           int
+	Declared          int
+	Downloaded        int
+	Verified          int
+	Complete          bool
+	Samples           []SampleSummary
+	Empty             []string
+	Rejected          []string
+}
+
+// Report is the state of the study at At, under a window of Window. Files
+// holds the files under custody, Superseded the ones the source swapped, and
+// Open the discrepancies not resolved, the most severe first.
+type Report struct {
+	At          time.Time
+	Window      time.Duration
+	Experiments []ExperimentSummary
+	Files       []FileCustody
+	Superseded  []SupersededFile
+	Duplicates  []Duplicate
+	Open        []store.OpenDiscrepancy
+	Interrupted *store.Interruption
+}
+
+func (r Report) Counts() map[Custody]int {
+	out := map[Custody]int{}
+	for _, c := range Custodies {
+		out[c] = 0
+	}
+	for _, f := range r.Files {
+		out[f.Custody]++
+	}
+	return out
+}
+
+func (r Report) OpenBySeverity() map[model.Severity]int {
+	out := map[model.Severity]int{model.Fatal: 0, model.Blocking: 0, model.Advisory: 0}
+	for _, d := range r.Open {
+		out[d.Severity]++
+	}
+	return out
+}
+
+// Fatal reports whether something in the study is fatal: an open fatal
+// discrepancy, or a file under custody gone from its path.
+func (r Report) Fatal() bool {
+	if r.OpenBySeverity()[model.Fatal] > 0 {
+		return true
+	}
+	for _, f := range r.Files {
+		if f.Gone {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Report) Complete() bool {
+	for _, e := range r.Experiments {
+		if !e.Complete {
+			return false
+		}
+	}
+	return len(r.Experiments) > 0
+}
+
+// ExitCode is 2 when something is fatal and 0 otherwise: status only
+// reads, and an incomplete study is for --require-complete (Slice 5).
+func (r Report) ExitCode() int {
+	if r.Fatal() {
+		return verifier.ExitFatal
+	}
+	return verifier.ExitOK
+}
+
+// StatusOptions configures Status. Now is the clock the window is measured
+// with, time.Now when nil.
+type StatusOptions struct {
+	Window time.Duration
+	Now    func() time.Time
+}
+
+// Status derives the custody of every file and the funnel of every
+// experiment from the store and the stat of each file under custody. It reads
+// no content and writes nothing.
+func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, error) {
+	now := time.Now
+	if opts.Now != nil {
+		now = opts.Now
+	}
+	report := Report{At: now(), Window: opts.Window, Interrupted: st.Interrupted()}
+	experiments, err := st.Experiments(ctx)
+	if err != nil {
+		return report, err
+	}
+	files, err := st.Files(ctx)
+	if err != nil {
+		return report, err
+	}
+	report.Open, err = st.OpenDiscrepancies(ctx)
+	if err != nil {
+		return report, err
+	}
+	found := findings(report.Open)
+	by := map[store.FileID]secret.Name{}
+	holding := map[string]bool{}
+	for _, f := range files {
+		if f.Supersedes != "" {
+			by[f.Supersedes] = f.Path
+		}
+		holding[sampleKey(f.Experiment, f.Sample)] = true
+	}
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		if f.Status == model.StatusSuperseded {
+			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
+			continue
+		}
+		c := FileCustody{FileRecord: f}
+		c.Custody, c.Reason, c.Gone = notCurrent(f, found[f.ID])
+		if c.Custody == "" {
+			c.Current = true
+			c.Custody, c.Reason = byAge(f, report.At, opts.Window)
+		}
+		report.Files = append(report.Files, c)
+	}
+	report.Experiments = summarize(experiments, report.Files, holding, rejectedRecords(report.Open))
+	report.Duplicates = Duplicates(files)
+	return report, nil
+}
+
+// Duplicates returns each content that files done or adopted under two or more
+// accessions share. A reference is left out: two releases may well publish the
+// same file.
+func Duplicates(files []store.FileRecord) []Duplicate {
+	index := map[string]int{}
+	var all []Duplicate
+	for _, f := range files {
+		if f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
+			continue
+		}
+		i, seen := index[f.Root]
+		if !seen {
+			i = len(all)
+			index[f.Root] = i
+			all = append(all, Duplicate{Root: f.Root})
+		}
+		all[i].Files = append(all[i].Files, f)
+	}
+	return slices.DeleteFunc(all, func(d Duplicate) bool {
+		return !slices.ContainsFunc(d.Files, func(f store.FileRecord) bool { return f.Sample != d.Files[0].Sample })
+	})
+}
+
+func findings(open []store.OpenDiscrepancy) map[store.FileID][]store.OpenDiscrepancy {
+	out := map[store.FileID][]store.OpenDiscrepancy{}
+	for _, d := range open {
+		if d.File != "" && d.Severity != model.Advisory && failedCheck(d) {
+			out[d.File] = append(out[d.File], d)
+		}
+	}
+	return out
+}
+
+func failedCheck(d store.OpenDiscrepancy) bool {
+	if d.Step != "fetch" {
+		return true
+	}
+	_, check := diagnoses.Lookup(d.Field)
+	return check || d.Severity == model.Fatal
+}
+
+func rejectedRecords(open []store.OpenDiscrepancy) map[string][]string {
+	out := map[string][]string{}
+	for _, d := range open {
+		if d.Field == diagnoses.SourceRowRejected && !slices.Contains(out[d.Experiment], d.Declared) {
+			out[d.Experiment] = append(out[d.Experiment], d.Declared)
+		}
+	}
+	return out
+}
+
+func repair(f store.FileRecord) string {
+	if f.Origin == store.OriginAdopted {
+		return "colligo adopt takes it again once the content it had is back at its path"
+	}
+	return "removing it lets fetch download it again"
+}
+
+func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, string, bool) {
+	adopted := f.Origin == store.OriginAdopted
+	verified := "downloaded"
+	if adopted {
+		verified = "adopted"
+	}
+	switch {
+	case f.Status == model.StatusStale:
+		return CustodyInvalid, "a read found that it no longer matches what was verified when it was " + verified + "; it stays where it is, and " + repair(f), false
+	case f.Status == model.StatusInvalid && !adopted:
+		return CustodyInvalid, "its download failed a check; fetch names it", false
+	case len(found) > 0:
+		return CustodyInvalid, fmt.Sprintf("the last %s found %s (%s)", found[0].Step, found[0].Field, found[0].Severity), false
+	case adopted && f.Status == model.StatusPending:
+		return CustodyUnverified, "colligo adopt did not read it yet; run the same colligo adopt again", false
+	case f.Status != model.StatusDone && f.Status != model.StatusAdopted:
+		return CustodyUnverified, fmt.Sprintf("not downloaded (%s)", f.Status), false
+	case f.LastVerifiedAt == "" || f.Baseline == nil:
+		return CustodyUnverified, fmt.Sprintf("%s but never read by content; colligo verify reads it", f.Status), false
+	}
+	current, err := store.StatBaseline(f.Name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && adopted:
+		return CustodyStale, "it is gone from its path; put it back, since no source can send it again", true
+	case errors.Is(err, fs.ErrNotExist):
+		return CustodyStale, "it is gone from its path; fetch downloads it again", true
+	case err != nil:
+		return CustodyStale, fmt.Sprintf("its stat cannot be taken: %v", err), false
+	case current != *f.Baseline:
+		return CustodyStale, "its stat changed since its last read; colligo verify reads it", false
+	}
+	return "", "", false
+}
+
+func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
+	last, err := store.ParseTime(f.LastVerifiedAt)
+	if err != nil {
+		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt)
+	}
+	age := at.Sub(last)
+	if age < 0 {
+		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt)
+	}
+	if age > window {
+		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window))
+	}
+	if f.Status == model.StatusAdopted {
+		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
+	}
+	return CustodyVerified, ""
+}
+
+func roundAge(d time.Duration) string {
+	if d >= 48*time.Hour {
+		return Days(d)
+	}
+	return d.Round(time.Second).String()
+}
+
+// Days writes a duration of whole days as the configuration does ("90d"),
+// and any other as Go does.
+func Days(d time.Duration) string {
+	const day = 24 * time.Hour
+	if d >= day && d%day == 0 || d >= 48*time.Hour {
+		return fmt.Sprintf("%dd", d/day)
+	}
+	return d.String()
+}
+
+func sampleKey(experiment, sample string) string { return experiment + "\x00" + sample }
+
+func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, rejected map[string][]string) []ExperimentSummary {
+	out := make([]ExperimentSummary, 0, len(experiments))
+	for _, e := range experiments {
+		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID]}
+		samples := map[string]int{}
+		for _, f := range files {
+			if f.Experiment != e.ID {
+				continue
+			}
+			i, ok := samples[f.Sample]
+			if !ok {
+				i = len(s.Samples)
+				samples[f.Sample] = i
+				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample})
+			}
+			sample := &s.Samples[i]
+			sample.Declared++
+			s.Declared++
+			if f.Origin == store.OriginAdopted {
+				s.Adopted++
+			}
+			if f.Status == model.StatusDone || f.Status == model.StatusAdopted {
+				sample.Downloaded++
+				s.Downloaded++
+			}
+			if f.Custody == CustodyVerified {
+				sample.Verified++
+				s.Verified++
+			}
+		}
+		for _, accession := range e.Samples {
+			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] {
+				continue
+			}
+			samples[accession] = len(s.Samples)
+			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
+			s.Empty = append(s.Empty, accession)
+		}
+		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0
+		out = append(out, s)
+	}
+	return out
+}

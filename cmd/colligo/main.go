@@ -10,19 +10,19 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/colligo-go/colligo/checksum"
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
-	"github.com/colligo-go/colligo/format"
-	"github.com/colligo-go/colligo/identity"
 	"github.com/colligo-go/colligo/internal/buildinfo"
+	"github.com/colligo-go/colligo/internal/checksum"
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
-	"github.com/colligo-go/colligo/manifest"
-	jsonout "github.com/colligo-go/colligo/render/json"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/request"
+	"github.com/colligo-go/colligo/internal/identity"
+	"github.com/colligo-go/colligo/internal/manifest"
+	jsonout "github.com/colligo-go/colligo/internal/render/json"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 const usage = `usage: colligo <command> [flags] <path or accession>...

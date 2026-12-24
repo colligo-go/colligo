@@ -76,6 +76,14 @@ Cost: an exotic protocol needs a second interface, `Transport`, with a minimal s
 
 Consequence for governance: `source/*` can be merged by any maintainer, precisely because the conformance suite is the gate.
 
+### Only what an adapter needs is public
+
+A package outside `internal/` is a promise: another module can import it, and each change to it breaks someone. Up to `v0.4.0` there were 30 of them, and `store`, `fetch`, `acquire` and `downloader` asked for types that no other module could name, so they were a promise that did not even hold.
+
+Public are the packages that an adapter written outside this repository imports: `model`, `secret`, `logf`, `transport`, `source` and `sourcetest`. The Go documentation recommends `internal/` for the rest, and restic, the closest project in shape, keeps 60 of its 64 packages there. A library entry, when somebody needs one, is the single package of the root (`colligo.Open`, SPEC §1), not the inside of the tool.
+
+Inside `internal/` the packages are side by side, with no folder to group them: in Go a folder is a package, and a group would only make each import longer.
+
 ### `adopt` is as important as `fetch`
 
 Controlled data — dbGaP, institutional — does not arrive over HTTP with `Range`. It arrives through `prefetch`, Globus, or a physical disk. All the range/retry/resume machinery does not apply.
@@ -276,7 +284,7 @@ Correct is not enough. A tool that is only more correct than the others is respe
 
 A check whose report is hard to read gets ignored, and a ✓ that does not say what it covered makes people trust more than was verified. Both are reliability failures, not cosmetic ones. So the text report puts the verdict and the exit code in the first line, states each problem once with its likely cause and what to do, and lists what was checked and what was not. The user who has only `colligo check` and a folder learns, in the report itself, that comparing with the source needs `--source`.
 
-The form will keep changing: more people, other places to show it (an HTML report, Galaxy, MultiQC), other tastes. So presentation is a layer of its own (`render/`) that the checks never know about. One report value feeds every renderer; symbols and colours live in a single theme; the text report is a sequence of blocks, and whether a block is a table or lines of text is the renderer's choice. Restyling then touches one place, and golden files show every change of the text in review, while `--json` stays still for the machines that depend on it.
+The form will keep changing: more people, other places to show it (an HTML report, Galaxy, MultiQC), other tastes. So presentation is a layer of its own (`internal/render/`) that the checks never know about. One report value feeds every renderer; symbols and colours live in a single theme; the text report is a sequence of blocks, and whether a block is a table or lines of text is the renderer's choice. Restyling then touches one place, and golden files show every change of the text in review, while `--json` stays still for the machines that depend on it.
 
 The same holds for what the user types. Many people give up at the command, not at the report: they copy a link instead of an accession, forget the folder, pass an SRA archive. So every form of input — paths, folders, a list file, a samplesheet, a source reference — resolves into one request that the checks receive, and Colligo helps to read it: it accepts the link, deduces the accession of one run from the names, names the common mistakes. It never guesses in silence. Each interpretation is shown, an ambiguity lists the options, and there is no implicit path, because a script with an empty variable must not check another folder and report success.
 

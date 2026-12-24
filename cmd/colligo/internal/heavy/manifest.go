@@ -7,13 +7,13 @@ import (
 	"io"
 	"strings"
 
-	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
-	"github.com/colligo-go/colligo/manifest"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/render/theme"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/render/theme"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 const manifestHelp = `usage: colligo manifest export --out <manifest.json> [flags]

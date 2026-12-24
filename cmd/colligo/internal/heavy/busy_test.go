@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func (c *cli) fetchPaused(accession, base string) (release func() (int, string)) {

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/adopt"
+	"github.com/colligo-go/colligo/internal/adopt"
 	"github.com/colligo-go/colligo/internal/enafake"
-	"github.com/colligo-go/colligo/store"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const publicEGA = publicENA + "\n[sources.ega]\nclassification = \"public\"\n\n[sources.dbgap]\nclassification = \"restricted\"\n\n[experiments.EGAD1]\ntype = \"rnaseq\"\n"

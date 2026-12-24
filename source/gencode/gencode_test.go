@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/identity"
+	"github.com/colligo-go/colligo/internal/identity"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"

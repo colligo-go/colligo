@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- Library: only the packages that an adapter of a source needs stay public: `model`, `secret`, `logf`, `transport`, `source`, `source/ena`, `source/gencode` and `sourcetest`. The other 22 are in `internal/`, where no other module can import them. The command and its installation do not change.
+
 ## [0.4.0] - 2026-12-24
 
 Slice 4: the data that did not come through Colligo. `colligo adopt` takes files already on disk under the custody of a study, and `verify --scrub` reads every night the ones left unread the longest. `colligo lock` and `check --lock` hold an analysis to the exact files it used, and `manifest export` with `attest` shows whether a copy is the one that was sent and which 8 MiB groups differ. `--connections` brings one file over several connections. A damage, or a check that a downloaded file failed, now stays an error of the study until it is solved. A study of `v0.3.0` opens as it is. Tried on archives of the SRA, on ENA runs and on two releases of GENCODE (`docs/VALIDATION.md`).

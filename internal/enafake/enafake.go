@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/facts"
+	"github.com/colligo-go/colligo/internal/facts"
 )
 
 // File is one FASTQ of a run, gzipped as ENA serves it, under its base name.

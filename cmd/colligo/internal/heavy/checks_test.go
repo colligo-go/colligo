@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/enafake"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const (
