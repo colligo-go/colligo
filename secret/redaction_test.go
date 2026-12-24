@@ -1,6 +1,7 @@
 package secret_test
 
 import (
+	"encoding/hex"
 	"fmt"
 	"go/types"
 	"strings"
@@ -29,7 +30,7 @@ func isSecret(t types.Type) bool {
 		return false
 	}
 	switch named.Obj().Name() {
-	case "Name", "Endpoint", "Secret":
+	case "Name", "Endpoint":
 		return true
 	}
 	return false
@@ -86,6 +87,29 @@ func TestNoExportedTypePrintsASecretValueRaw(t *testing.T) {
 	}
 	if seen < 200 {
 		t.Fatalf("only %d types were looked at", seen)
+	}
+}
+
+type holder struct {
+	key  secret.Secret
+	Keys []secret.Secret
+	of   map[string]secret.Secret
+}
+
+func TestNoVerbOfFmtShowsTheValueOfASecret(t *testing.T) {
+	const canary = "CANARY-KEY"
+	key := secret.NewSecret(canary)
+	h := holder{key: key, Keys: []secret.Secret{key}, of: map[string]secret.Secret{"ncbi": key}}
+	for _, verb := range strings.Fields("v +v #v s +s #s q +q #q x X #x d t b o c U e g p T w") {
+		for _, v := range []any{key, &key, h, &h, []any{h}} {
+			text := fmt.Sprintf("%"+verb, v)
+			if strings.Contains(text, canary) || strings.Contains(strings.ToLower(text), hex.EncodeToString([]byte(canary))) {
+				t.Errorf("%%%s of a %T shows the value: %s", verb, v, text)
+			}
+		}
+	}
+	if key.Reveal() != canary || (secret.Secret{}).Reveal() != "" {
+		t.Error("the value is not the one given")
 	}
 }
 
