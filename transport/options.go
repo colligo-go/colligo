@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/logf"
+	"github.com/colligo-go/colligo/secret"
 )
 
 type Option func(*Client) error
@@ -138,6 +139,23 @@ func WithLogger(logger Logger) Option {
 			return fmt.Errorf("transport: logger is required")
 		}
 		c.logger = logger
+		return nil
+	}
+}
+
+// WithKey sends the key of a source in a header of each request to a host and
+// its subdomains, over https alone. No other host receives it, not even when
+// a server redirects to one.
+func WithKey(host, header string, value secret.Secret) Option {
+	return func(c *Client) error {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if header == "" {
+			return fmt.Errorf("transport: name the header that carries the key for %s", host)
+		}
+		if text := value.Reveal(); text == "" || strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' }) {
+			return fmt.Errorf("transport: the key for %s is empty or has a character that no header carries", host)
+		}
+		c.keys = append(c.keys, key{host: host, header: header, value: value})
 		return nil
 	}
 }

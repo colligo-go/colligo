@@ -61,14 +61,17 @@ Three types in the core. No sensitive data travels as a bare `string` at any poi
 Wraps a credential. It implements nothing that prints it.
 
 ```go
-type Secret struct{ v string }
+type Secret struct{ v *string }
+
+func NewSecret(value string) Secret
+func (s Secret) Reveal() string
 
 func (Secret) String() string          { return "[REDACTED]" }
 func (Secret) GoString() string        { return "[REDACTED]" }
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
 ```
 
-Nothing reads the value back yet, because no source needs a credential. The first one that does brings the accessor, reachable only from the transport package, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
+`Reveal` is the only door to the value, and only `transport` goes through it (§3.1), at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction. `fmt` calls no method of a value in a field that is not exported and prints what it holds: that is why the value is behind a pointer, which comes out as an address.
 
 ### `Name`
 
@@ -175,6 +178,8 @@ No source needs a credential yet, so the keys below are refused too, as keys no 
 3. File pointed to by `credential_file`, which must be `0600`.
 
 **Never in `argv`.** Colligo has no flag that accepts a credential. `ps` reveals nothing.
+
+**Only to its host.** `transport.WithKey` takes the key together with the host it goes to, over https alone. Another host of the same source does not receive it, nor does the one a server redirects to. An adapter never sees the key.
 
 **Never in a query string.** The credential goes in a header. If a source only accepts a credential in the query, it is marked `credential_in_query = true`, and in that case the URL is never persisted or logged — the URL is stored with the query removed plus `url_query_stripped = 1`, and the query is reassembled from the config at request time.
 

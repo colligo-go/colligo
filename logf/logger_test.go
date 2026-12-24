@@ -19,7 +19,7 @@ func TestLoggerWritesTypedFieldsRedactedOneLinePerCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	restricted := planted[secret.Name](t, map[string]any{"raw": "/data/" + redactionCanary, "opaque": "file-1", "restricted": true})
-	credential := planted[secret.Secret](t, map[string]any{"v": redactionCanary})
+	credential := secret.NewSecret(redactionCanary)
 	log.Debug("metadata request",
 		Endpoint("url", endpoint),
 		Name("file", restricted),

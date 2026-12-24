@@ -33,7 +33,7 @@ func assertNeverLeaks(t *testing.T, label string, v any) {
 }
 
 func TestSecretNeverLeaks(t *testing.T) {
-	assertNeverLeaks(t, "Secret", Secret{v: canary})
+	assertNeverLeaks(t, "Secret", NewSecret(canary))
 }
 
 func TestRestrictedNameNeverLeaks(t *testing.T) {
