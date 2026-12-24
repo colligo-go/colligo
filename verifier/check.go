@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
-	"os"
-	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -53,43 +50,25 @@ func CheckFile(ctx context.Context, name secret.Name, opts Options) (*FileReport
 		return unreadable(rep, err), nil
 	}
 	defer f.Close()
-	return checkSource(ctx, rep, f, opts)
-}
-
-type readSource interface {
-	io.Reader
-	Stat() (os.FileInfo, error)
+	return checkSource(ctx, rep, countingSource{readSource: f, progress: opts.Progress}, opts)
 }
 
 func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Options) (*FileReport, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return unreadable(rep, statFailure(err)), nil
-	}
-	before := stateOf(info)
-	var reader io.Reader = f
-	if opts.Progress != nil {
-		reader = countingSource{readSource: f, progress: opts.Progress}
-	}
-	res, err := facts.Compute(ctx, reader, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return unreadable(rep, readFailure(err)), nil
-	}
-	observed, err := observedChange(rep.Name, f, before)
-	if err != nil {
-		return unreadable(rep, err), nil
-	}
-	if observed != "" {
+	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure})
+	var changed *changedError
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &changed):
 		rep.Result = res
 		rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
 		rep.Assertions = append(
-			[]model.Assertion{newAssertion(diagnoses.ChangedDuringRead, false, diagnoses.Values{Declared: "unchanged", Observed: observed})},
+			[]model.Assertion{newAssertion(diagnoses.ChangedDuringRead, false, diagnoses.Values{Declared: "unchanged", Observed: changed.observed})},
 			skipped(evaluatedIDs(), diagnoses.ChangedDuringRead)...)
 		rep.finalize()
 		return rep, nil
+	case err != nil:
+		return unreadable(rep, err), nil
 	}
 	return reportFromFacts(rep, res, opts.Expected, opts), nil
 }
@@ -107,27 +86,6 @@ func reportFromFacts(rep *FileReport, res facts.Result, exp Expected, opts Optio
 	rep.publishCounts()
 	rep.finalize()
 	return rep
-}
-
-func observedChange(name secret.Name, f readSource, before fileState) (string, error) {
-	info, err := f.Stat()
-	if err != nil {
-		return "", statFailure(err)
-	}
-	opened := stateOf(info)
-	observed := ""
-	if changed := before.differences(opened); len(changed) > 0 {
-		observed = strings.Join(changed, ", ") + " changed"
-	}
-	switch pathInfo, err := fsaccess.Stat(name.Raw); {
-	case errors.Is(err, fs.ErrNotExist):
-		observed = "removed"
-	case err != nil:
-		return "", err
-	case !opened.sameFile(stateOf(pathInfo)):
-		observed = "replaced"
-	}
-	return observed, nil
 }
 
 func evaluatedIDs() []string {
