@@ -278,6 +278,10 @@ func TestAnAccessionTheSourceDoesNotUnderstandIsAUsageError(t *testing.T) {
 	if code != verifier.ExitFatal || !strings.Contains(stdout, "PRJEB9999") {
 		t.Fatalf("exit %d: %s", code, stdout)
 	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.Contains(stdout, "\n  no experiment: colligo fetch or colligo adopt records one\n") || !strings.Contains(stdout, "INCOMPLETE  no experiment is recorded") {
+		t.Fatalf("status of a study that holds nothing: exit %d\n%s", code, stdout)
+	}
 }
 
 func TestARunWithoutFASTQSaysSoAndPromisesNoResume(t *testing.T) {

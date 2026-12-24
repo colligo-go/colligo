@@ -24,27 +24,31 @@ import (
 
 const statusHelp = `usage: colligo status [flags]
 
-Shows where the study stands, from its database and the stat of each done
-file, reading no content: for each experiment and sample, the files
-declared, downloaded and verified; the custody of every file; whether each
-experiment is complete; the open discrepancies; and a fetch or verify that
-stopped halfway, with the command that resumes it.
+Shows where the study stands, from its database and the stat of each file
+under custody, reading no content: for each experiment and sample, the files
+declared, downloaded or adopted, and verified; the custody of every file;
+whether each experiment is complete; the open discrepancies; the same content
+held under two accessions; and a fetch, an adopt or a verify that stopped
+halfway, with the command that resumes it.
 
 Custody (RELIABILITY.md §3) is derived, never stored:
   verified    read by content and passed, within [verify] scrub_window
+  adopted     the same, for a file adopted without a checksum: nothing says
+              that it arrived whole
   stale       the window expired, the stat changed since the last read, or the file is gone
   unverified  never read by content, or not downloaded
   invalid     its groups diverged, or a check failed
 
-An experiment is complete when every file is done and the source declared
-as many files as the study holds.
+An experiment is complete when every file is done or adopted and the source
+declared as many files as fetch holds. Nobody declared how many files an
+experiment only adopted has, so that one is never said to be complete.
 
 status never creates a database.
 
 exit codes:
   0  nothing is fatal (an incomplete study is still 0: --require-complete is Slice 5)
   1  usage or configuration error, or no study database
-  2  fatal: an open fatal discrepancy, or a done file gone from its path
+  2  fatal: an open fatal discrepancy, or a file under custody gone from its path
 
 flags:
 `
@@ -94,15 +98,15 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		return codeOf(err)
 	}
 	defer st.Close()
-	for _, w := range st.Warnings() {
-		fmt.Fprintf(stderr, "colligo: %s\n", w)
-	}
 	hash, err := cfg.Hash()
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: "status", ArgvShape: argvShape(fs, 0), ConfigHash: hash})
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: "status", ArgvShape: argvShape(fs, "", 0), ConfigHash: hash})
+	for _, w := range st.Warnings() {
+		fmt.Fprintf(stderr, "colligo: %s\n", w)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo status: %v\n", err)
 		return verifier.ExitFatal
@@ -142,6 +146,7 @@ type experimentStatusDoc struct {
 	Source     string            `json:"source"`
 	ID         string            `json:"id"`
 	Expected   *int              `json:"expected_files"`
+	Adopted    int               `json:"adopted"`
 	Declared   int               `json:"declared"`
 	Downloaded int               `json:"downloaded"`
 	Verified   int               `json:"verified"`
@@ -154,6 +159,7 @@ type custodyDoc struct {
 	Path           secret.Name     `json:"path"`
 	Experiment     string          `json:"experiment"`
 	Sample         string          `json:"sample"`
+	Origin         string          `json:"origin"`
 	Status         model.Status    `json:"status"`
 	Custody        custody.Custody `json:"custody"`
 	Reason         string          `json:"reason,omitempty"`
@@ -183,6 +189,7 @@ type interruptionDoc struct {
 	Cancelled   bool   `json:"cancelled"`
 	Running     bool   `json:"running"`
 	NotDone     int    `json:"not_done"`
+	NotAdopted  int    `json:"not_adopted"`
 	NotVerified int    `json:"not_verified"`
 	Stale       int    `json:"stale"`
 }
@@ -196,6 +203,7 @@ type statusDoc struct {
 	Custody       map[custody.Custody]int `json:"custody"`
 	Files         []custodyDoc            `json:"files"`
 	Superseded    []supersededDoc         `json:"superseded"`
+	Duplicates    []duplicateDoc          `json:"duplicates"`
 	Open          map[model.Severity]int  `json:"open_discrepancies"`
 	Discrepancies []discrepancyDoc        `json:"discrepancies"`
 	Interrupted   *interruptionDoc        `json:"interrupted"`
@@ -208,11 +216,11 @@ func experimentToken(source, id string) string {
 
 func statusDocument(r custody.Report, code int) statusDoc {
 	doc := statusDoc{SchemaVersion: 1, At: r.At.UTC().Format(time.RFC3339), Window: custody.Days(r.Window), Complete: r.Complete(),
-		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Superseded: []supersededDoc{}, Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
+		Experiments: []experimentStatusDoc{}, Custody: r.Counts(), Files: []custodyDoc{}, Superseded: []supersededDoc{}, Duplicates: duplicateDocs(r.Duplicates), Open: r.OpenBySeverity(), Discrepancies: []discrepancyDoc{}, ExitCode: code}
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
-		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Status: f.Status, Custody: f.Custody, Reason: f.Reason}
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, Reason: f.Reason}
 		if f.LastVerifiedAt != "" {
 			at := f.LastVerifiedAt
 			d.LastVerifiedAt = &at
@@ -229,7 +237,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -247,7 +255,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Discrepancies = append(doc.Discrepancies, d)
 	}
 	if in := r.Interrupted; in != nil {
-		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, Running: in.Running, NotDone: in.NotDone, NotVerified: in.NotVerified, Stale: in.Stale}
+		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, Running: in.Running, NotDone: in.NotDone, NotAdopted: in.NotAdopted, NotVerified: in.NotVerified, Stale: in.Stale}
 	}
 	return doc
 }
@@ -260,7 +268,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 	}
 	lines := []string{fmt.Sprintf("colligo status: %s, window %s", db, custody.Days(r.Window))}
 	if len(r.Experiments) == 0 {
-		lines = append(lines, "  no experiment: colligo fetch records one")
+		lines = append(lines, "  no experiment: colligo fetch or colligo adopt records one")
 	}
 	for _, e := range r.Experiments {
 		state := "incomplete"
@@ -271,7 +279,15 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		if e.ExpectedFileCount >= 0 {
 			expected = fmt.Sprintf("%d declared by the source", e.ExpectedFileCount)
 		}
-		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d downloaded → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, e.Verified)
+		held := "downloaded"
+		switch {
+		case e.Adopted > 0 && e.Adopted == e.Declared:
+			held = "adopted"
+		case e.Adopted > 0:
+			expected += fmt.Sprintf(", %d adopted", e.Adopted)
+			held = "downloaded or adopted"
+		}
+		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d %s → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, held, e.Verified)
 		if len(e.Empty) > 0 {
 			line += fmt.Sprintf("; %d %s without any file the source lists to download: %s", len(e.Empty), plural(len(e.Empty), "sample", "samples"), strings.Join(e.Empty, ", "))
 		}
@@ -296,6 +312,10 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			}
 		}
 	}
+	if n := counts[custody.CustodyAdopted]; n > 0 {
+		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
+	}
+	lines = append(lines, duplicateLines(r.Duplicates)...)
 	for _, f := range r.Superseded {
 		if f.By.String() == "" {
 			lines = append(lines, fmt.Sprintf("  ~ %s  superseded: the source replaced it before its download ended; colligo fetch downloads the new one beside it", f.Path))
@@ -344,14 +364,30 @@ func statusVerdict(r custody.Report, code int) string {
 	case counts[custody.CustodyVerified] == len(r.Files):
 		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window  " + exit
 	}
-	return fmt.Sprintf("COMPLETE  %d of %d files verified within the window; colligo verify reads the others  %s", counts[custody.CustodyVerified], len(r.Files), exit)
+	verdict := fmt.Sprintf("COMPLETE  %d of %d files verified within the window", counts[custody.CustodyVerified], len(r.Files))
+	if counts[custody.CustodyAdopted] > 0 {
+		verdict += fmt.Sprintf(", %d adopted without a checksum", counts[custody.CustodyAdopted])
+	}
+	if counts[custody.CustodyVerified]+counts[custody.CustodyAdopted] < len(r.Files) {
+		verdict += "; colligo verify reads the others"
+	}
+	return verdict + "  " + exit
 }
 
 func incompleteWhy(r custody.Report) string {
+	why := "no experiment is recorded"
 	for _, e := range r.Experiments {
-		if !e.Complete && len(e.Empty) == 0 {
+		switch {
+		case e.Complete:
+		case len(e.Empty) > 0:
+			why = "a sample has no file the source lists to download"
+		case e.Adopted < e.Declared:
 			return "not every declared file is downloaded"
+		case e.Downloaded < e.Declared:
+			why = "not every adopted file is under custody"
+		default:
+			why = "no source has declared how many files the experiment has"
 		}
 	}
-	return "a sample has no file the source lists to download"
+	return why
 }

@@ -55,8 +55,33 @@ func TestInterruptDuringALargeFileExits4(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
+	stdout, stderr := interrupted(t, "check", p)
+	if stdout != "" || !strings.Contains(stderr, "interrupted") {
+		t.Fatalf("stdout %q stderr %q", stdout, stderr)
+	}
+}
 
-	cmd := exec.Command(binaryPath, "check", p)
+func TestAnAdoptAndAVerifyInterruptedWhileReadingExit4(t *testing.T) {
+	dir := t.TempDir()
+	conf := put(t, dir, "colligo.toml", []byte("[study]\ndb = \"study.db\"\n\n[sources.ega]\nclassification = \"public\"\n"))
+	big := put(t, dir, "big.raw", []byte("the first content\n"))
+	adopt := []string{"adopt", "--config", conf, "--source", "ega", "--experiment", "EGAD1", "--sample", "S1", "--format", "raw", big}
+	if out, err := exec.Command(binaryPath, adopt...).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := os.Truncate(big, 64<<30); err != nil {
+		t.Skipf("no sparse file here: %v", err)
+	}
+	for _, args := range [][]string{adopt, {"verify", "--config", conf}} {
+		if stdout, stderr := interrupted(t, args...); !strings.Contains(stdout, "! INTERRUPTED") {
+			t.Fatalf("%s: stdout %q stderr %q", args[0], stdout, stderr)
+		}
+	}
+}
+
+func interrupted(t *testing.T, args ...string) (string, string) {
+	t.Helper()
+	cmd := exec.Command(binaryPath, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {
@@ -79,14 +104,12 @@ func TestInterruptDuringALargeFileExits4(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	cmd.Process.Signal(syscall.SIGINT)
-	err = cmd.Wait()
+	err := cmd.Wait()
 	var exit *exec.ExitError
 	if err == nil || !asExit(err, &exit) || exit.ExitCode() != verifier.ExitInterrupted {
 		t.Fatalf("want exit 4, got %v\nstdout %s\nstderr %s", err, stdout.String(), stderr.String())
 	}
-	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "interrupted") {
-		t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
-	}
+	return stdout.String(), stderr.String()
 }
 
 func asExit(err error, target **exec.ExitError) bool {

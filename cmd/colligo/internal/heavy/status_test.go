@@ -247,7 +247,7 @@ func TestTheJSONOfAnInterruptionCountsStaleFilesApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"running":false,"not_done":1,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
+	if want := `"interrupted":{"step":"verify","started_at":"2026-12-06T10:00:00Z","cancelled":false,"running":false,"not_done":1,"not_adopted":0,"not_verified":2,"stale":3}`; !strings.Contains(string(out), want) {
 		t.Fatalf("%s: want %s", out, want)
 	}
 }
