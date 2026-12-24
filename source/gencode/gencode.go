@@ -146,6 +146,9 @@ var _ source.Source = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
+func (s Source) String() string   { return "source " + sourceID }
+func (s Source) GoString() string { return s.String() }
+
 // Fetch reads the MD5SUMS of the release and declares one sample, the
 // release, whose files are the assets asked for, with the MD5 GENCODE
 // publishes. GENCODE publishes no size: the size of each file is the one

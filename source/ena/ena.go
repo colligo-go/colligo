@@ -66,6 +66,9 @@ var _ source.Source = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
+func (s Source) String() string   { return "source " + sourceID }
+func (s Source) GoString() string { return s.String() }
+
 func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
 	fetched := source.Fetched{Experiment: model.Experiment{ID: accession, Source: sourceID}}
 	if !accessionPattern.MatchString(accession) {

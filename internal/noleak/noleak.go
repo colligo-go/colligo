@@ -1,8 +1,7 @@
 // Package noleak implements the go/analysis check described in
-// CONFIDENTIALITY.md §3.1: it closes the two side doors the type system
-// alone misses. It bans calling the real-value accessor of secret.* outside
-// internal/fsaccess and transport/, and bans a string field or parameter
-// named like a path, URL or credential in core packages.
+// CONFIDENTIALITY.md §3.1, for what the type system alone misses: the
+// real-value accessor of secret.* called or kept outside the authorized
+// packages, and a string field or parameter named like a path or credential.
 package noleak
 
 import (
@@ -14,6 +13,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 var Analyzer = &analysis.Analyzer{
@@ -67,6 +67,13 @@ func run(pass *analysis.Pass) (any, error) {
 				}
 			}
 		})
+		insp.WithStack([]ast.Node{(*ast.SelectorExpr)(nil)}, func(n ast.Node, push bool, stack []ast.Node) bool {
+			sel := n.(*ast.SelectorExpr)
+			if push && !isTestFile(pass, sel) && keepsAccessor(pass, sel, stack[len(stack)-2]) {
+				pass.Reportf(sel.Pos(), "%s.%s is kept as a value: hand it only to a function of internal/fsaccess or transport/", receiverName(sel.X), sel.Sel.Name)
+			}
+			return true
+		})
 	}
 
 	if !exemptFromStringCheck(pkgPath) {
@@ -88,6 +95,24 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return nil, nil
+}
+
+func keepsAccessor(pass *analysis.Pass, sel *ast.SelectorExpr, parent ast.Node) bool {
+	if sel.Sel.Name != "Raw" && sel.Sel.Name != "Reveal" {
+		return false
+	}
+	if chosen := pass.TypesInfo.Selections[sel]; chosen == nil || chosen.Kind() != types.MethodVal {
+		return false
+	}
+	call, ok := parent.(*ast.CallExpr)
+	if !ok {
+		return true
+	}
+	if call.Fun == sel {
+		return false
+	}
+	callee := typeutil.Callee(pass.TypesInfo, call)
+	return callee == nil || callee.Pkg() == nil || !allowedToReveal(callee.Pkg().Path())
 }
 
 func receiverName(e ast.Expr) string {
