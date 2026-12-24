@@ -341,7 +341,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 | Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \| wc -l` measured and reported | yes, `TestPerformanceFloor`; 107.7% (below) |
 | Full `check` of BAM                        | `samtools view -c`                                           | ≤ 110% of the floor          | no; BAM does not have a validator yet           |
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
-| Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | no; depends on the `stat` gate (Slice 4)        |
+| Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | yes, `TestPerformanceSecondRunOfTenThousandFiles`; 0.5 s with 100 groups a file |
 | Allocations per record in the FASTQ parser | —                                                            | 0                            | yes, `testing.AllocsPerRun` in `format`         |
 | `get` with full verification               | plain `curl`, same file and local server                     | ≤ 105% of the floor          | yes, `TestPerformanceGetAgainstCurl`; see below |
 

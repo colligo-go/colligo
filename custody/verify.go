@@ -221,6 +221,10 @@ func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.Fi
 	if err != nil {
 		return out, err
 	}
+	groups, size, err := st.Groups(ctx, f.ID)
+	if err != nil {
+		return out, err
+	}
 	reuse := f.Root != "" && facts.Reusable(stored)
 	declared := declaredFormat(f.Name)
 	read, after, err := readOnce(ctx, f.Name, declared, reuse)
@@ -234,7 +238,7 @@ func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.Fi
 	case err != nil:
 		return unreadable(out, err.Error()), nil
 	}
-	if finding, diverging := integrity(f, read); finding != nil {
+	if finding, diverging := integrity(f.Root, groups, size, read); finding != nil {
 		if err := run.MarkStale(ctx, f.ID, diverging, *finding); err != nil {
 			return out, err
 		}
@@ -348,26 +352,26 @@ func readOnce(ctx context.Context, name secret.Name, declared string, reuse bool
 	return res, baseline, nil
 }
 
-func integrity(f store.FileRecord, read facts.Result) (*store.Finding, []int) {
+func integrity(root string, groups []string, size int64, read facts.Result) (*store.Finding, []int) {
 	var diverging []int
-	for g, cv := range f.Groups {
+	for g, cv := range groups {
 		if g >= len(read.Groups) || cv != fmt.Sprintf("%x", read.Groups[g]) {
 			diverging = append(diverging, g)
 		}
 	}
 	switch {
-	case read.Size != f.Size:
-		groups := "the groups verified when it was downloaded still match, so bytes were added after them"
+	case read.Size != size:
+		where := "the groups verified when it was downloaded still match, so bytes were added after them"
 		if len(diverging) > 0 {
-			groups = store.GroupList(diverging, len(f.Groups)) + noLongerMatch(diverging)
+			where = store.GroupList(diverging, len(groups)) + noLongerMatch(diverging)
 		}
-		return &store.Finding{Field: "groups_diverged", Declared: fmt.Sprintf("%d bytes", f.Size),
-			Observed: fmt.Sprintf("its size is %d bytes instead of %d, and %s", read.Size, f.Size, groups)}, diverging
+		return &store.Finding{Field: "groups_diverged", Declared: fmt.Sprintf("%d bytes", size),
+			Observed: fmt.Sprintf("its size is %d bytes instead of %d, and %s", read.Size, size, where)}, diverging
 	case len(diverging) > 0:
 		return &store.Finding{Field: "groups_diverged", Declared: "the chaining values of file_groups",
-			Observed: store.GroupList(diverging, len(f.Groups)) + noLongerMatch(diverging)}, diverging
-	case f.Root != "" && read.RootHex() != f.Root:
-		return &store.Finding{Field: "root_mismatch", Declared: f.Root, Observed: "its BLAKE3 root is " + read.RootHex() + ", not the root the study records"}, nil
+			Observed: store.GroupList(diverging, len(groups)) + noLongerMatch(diverging)}, diverging
+	case root != "" && read.RootHex() != root:
+		return &store.Finding{Field: "root_mismatch", Declared: root, Observed: "its BLAKE3 root is " + read.RootHex() + ", not the root the study records"}, nil
 	}
 	return nil, nil
 }

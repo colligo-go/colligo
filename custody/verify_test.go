@@ -281,6 +281,19 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
+func TestTheGroupsAreAskedForOnlyWhenAFileIsRead(t *testing.T) {
+	s := fetched(t)
+	s.exec(`UPDATE file_groups SET idx = idx + 7 WHERE file_id = (SELECT id FROM files WHERE path = ?)`, big)
+	if c := s.verify(Options{Workers: 2}).Counts(); c[Unchanged] != 3 {
+		t.Fatalf("counts %v: the stat gate let no file through", c)
+	}
+	st, run := s.open("verify")
+	defer run.End(0)
+	if _, err := Verify(context.Background(), st, run, Options{Mode: Deep, Workers: 2}); err == nil || !strings.Contains(err.Error(), "does not follow the groups before it") {
+		t.Fatalf("a read against groups that are not contiguous: %v", err)
+	}
+}
+
 func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T) {
 	s := fetched(t)
 	var root string

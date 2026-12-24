@@ -24,12 +24,9 @@ type Declared struct {
 	Bases  *int64
 }
 
-// FileRecord is a file of the study as the store holds it: where it is,
-// its status, its declaration, the root and the chaining values of its
-// verified groups, and what its last read that passed recorded. Name is
-// the absolute path, Path the one relative to the study root. Size is -1
-// while no group is known. Baseline is nil and LastVerifiedAt empty for a
-// file no read has verified.
+// FileRecord is a file of the study as the store holds it. Name is the
+// absolute path, Path the one relative to the study root. Baseline is nil
+// and LastVerifiedAt empty for a file no read has verified.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -40,8 +37,6 @@ type FileRecord struct {
 	Status         model.Status
 	Expected       Declared
 	Root           string
-	Groups         []string
-	Size           int64
 	Baseline       *Baseline
 	LastVerifiedAt string
 	Supersedes     FileID
@@ -59,7 +54,6 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 	}
 	defer rows.Close()
 	var out []FileRecord
-	index := map[FileID]int{}
 	for rows.Next() {
 		var (
 			f                                FileRecord
@@ -82,37 +76,38 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 		if bases.Valid {
 			f.Expected.Bases = &bases.Int64
 		}
-		f.Root, f.LastVerifiedAt, f.Supersedes, f.Size = root.String, at.String, FileID(supersedes.String), -1
+		f.Root, f.LastVerifiedAt, f.Supersedes = root.String, at.String, FileID(supersedes.String)
 		if vsize.Valid && mt.Valid && inode.Valid {
 			f.Baseline = &Baseline{Size: vsize.Int64, MTime: mt.String, Inode: inode.Int64}
 		}
-		index[f.ID] = len(out)
 		out = append(out, f)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	groups, err := s.db.QueryContext(ctx, `SELECT file_id, idx, byte_offset, size, cv FROM file_groups ORDER BY file_id, idx`)
+	return out, rows.Err()
+}
+
+// Groups returns the chaining value of each 8 MiB group of a file and the
+// size they cover, -1 when the store holds none. A study has millions of
+// them, so they are read file by file, and only for a file that is read.
+func (s *Store) Groups(ctx context.Context, id FileID) (cvs []string, size int64, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT idx, byte_offset, size, cv FROM file_groups WHERE file_id = ? ORDER BY idx`, string(id))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer groups.Close()
-	for groups.Next() {
-		var id FileID
+	defer rows.Close()
+	covered := int64(-1)
+	for rows.Next() {
 		var idx int
-		var offset, size int64
+		var offset, length int64
 		var cv sql.NullString
-		if err := groups.Scan(&id, &idx, &offset, &size, &cv); err != nil {
-			return nil, err
+		if err := rows.Scan(&idx, &offset, &length, &cv); err != nil {
+			return nil, 0, err
 		}
-		i, ok := index[id]
-		if !ok || idx != len(out[i].Groups) {
-			return nil, fmt.Errorf("group %d of file %s does not follow the groups before it", idx, id)
+		if idx != len(cvs) {
+			return nil, 0, fmt.Errorf("group %d of file %s does not follow the groups before it", idx, id)
 		}
-		out[i].Groups = append(out[i].Groups, cv.String)
-		out[i].Size = offset + size
+		cvs, covered = append(cvs, cv.String), offset+length
 	}
-	return out, groups.Err()
+	return cvs, covered, rows.Err()
 }
 
 // Finding is what a read of a done file found against what the store

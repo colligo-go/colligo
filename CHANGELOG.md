@@ -21,6 +21,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - `check .` passes an ordinary folder. A README, a VCF, a table of counts or a compressed file of another format is skipped and counted, and no longer taken for a broken FASTQ or GTF. A pipe, a socket or a device in the folder is skipped without being opened, where the command waited for ever.
 - A SAM file is `input_alignment`, as BAM and CRAM are, and no longer a broken FASTQ.
+- `verify` and `status` of a large study: 10 thousand unchanged files of 800 MB took 7.9 s and take 0.6 s. The hashes of the 8 MiB groups were loaded for every file, and are now asked for only when a file is read.
 - A last line without a line break. A FASTQ whose last record is whole, and a FASTA or a GTF that its gzip, its checksum or its size shows to be whole, are valid with the note `final_newline_missing`. They were `structure_invalid`. A plain FASTA or GTF with nothing that shows it is whole stays `structure_invalid`, and the reason says why.
 - A GFF3 with its sequences after `##FASTA` is valid.
 - BGZF content under a `.gz` name is not an `extension_mismatch`.
