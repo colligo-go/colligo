@@ -375,9 +375,53 @@ func TestAByteChangedUnderTheSameStatPassesTheGateAndDeepNamesItsGroup(t *testin
 	if after := s.lastVerified(); after[big] != before[big] {
 		t.Fatalf("last_verified_at moved on a read that failed: %s → %s", before[big], after[big])
 	}
-	again := s.verify(Options{Mode: Deep})
-	if _, read := byPath(again)[big]; read || again.NotDone != 1 {
-		t.Fatalf("a stale file was verified again (%v), %d files not done", read, again.NotDone)
+}
+
+func TestADamagedFileFailsEveryVerifyUntilItIsRepaired(t *testing.T) {
+	s := fetched(t)
+	s.flipKeepingStat(big, facts.GroupSize+12345)
+	if f := byPath(s.verify(Options{Mode: Deep}))[big]; f.Outcome != Stale || f.Read == 0 {
+		t.Fatalf("result %+v", f)
+	}
+	for _, mode := range []Mode{Gated, Deep, TrustMtime, Scrub} {
+		res := s.verify(Options{Mode: mode})
+		f := byPath(res)[big]
+		if f.Outcome != Stale || f.Severity != model.Fatal || f.Read != 0 || res.NotDone != 0 || res.ExitCode(true) != verifier.ExitFatal {
+			t.Errorf("%s: exit %d, %d files not done, %+v", mode, res.ExitCode(true), res.NotDone, f)
+		}
+		for _, want := range []string{"not read again", "group 1 of 3", "removing it lets fetch download it again"} {
+			if !strings.Contains(f.Reason, want) {
+				t.Errorf("%s: no %q in %q", mode, want, f.Reason)
+			}
+		}
+	}
+	s.exec(`DELETE FROM discrepancies`)
+	if f := byPath(s.verify(Options{}))[big]; f.Severity != model.Fatal || !strings.Contains(f.Reason, "it no longer matches what was verified; removing it") {
+		t.Errorf("the status alone tells that the file is damaged: %+v", f)
+	}
+}
+
+func TestAPairThatAdoptFoundWrongIsLeftToStatus(t *testing.T) {
+	s := fetched(t)
+	st, run := s.open("adopt")
+	records, err := st.Files(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.SavePairs(context.Background(), map[store.FileID][]model.Assertion{
+		records[0].ID: {{ID: "pair_count", Severity: model.Blocking}},
+		records[1].ID: {{ID: "pair_same_mate", Severity: model.Advisory}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(run.End(verifier.ExitIncomplete), st.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if res := s.verify(Options{}); res.Counts()[Unchanged] != 3 || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("exit %d, %v", res.ExitCode(false), res.Counts())
+	}
+	if n := s.status(StatusOptions{}).Counts()[CustodyInvalid]; n != 1 {
+		t.Fatalf("%d files invalid in status, want 1", n)
 	}
 }
 
@@ -476,6 +520,36 @@ func TestACheckThatFailsOnTheSameContentStaysOpenUntilAReadPasses(t *testing.T) 
 	}
 	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'checksum_mismatch' AND resolved = 0`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("%d open checksum_mismatch after a read that passed (%v)", open, err)
+	}
+}
+
+func TestAFailedCheckFailsEveryVerifyUntilAReadPasses(t *testing.T) {
+	s := fetched(t)
+	var md5 string
+	if err := s.query(`SELECT md5_expected FROM files WHERE path = ?`, mateOne).Scan(&md5); err != nil {
+		t.Fatal(err)
+	}
+	s.exec(`UPDATE files SET reads_expected = 1 WHERE path = ?`, mateOne)
+	s.verify(Options{Mode: Deep})
+	res := s.verify(Options{})
+	if f := byPath(res)[mateOne]; f.Outcome != Invalid || f.Severity != model.Blocking || f.Read != 0 || res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitOK {
+		t.Fatalf("exit %d, %+v", res.ExitCode(false), f)
+	}
+	s.exec(`UPDATE files SET md5_expected = ? WHERE path = ?`, strings.Repeat("0", 32), mateOne)
+	s.verify(Options{Mode: Deep})
+	s.touch(mateOne)
+	res = s.verify(Options{Mode: TrustMtime})
+	f := byPath(res)[mateOne]
+	if want := "found by an earlier run and not read again: it fails checksum_mismatch, count_mismatch; colligo verify --deep reads it"; f.Reason != want || f.Severity != model.Fatal || f.Read != 0 || res.ExitCode(true) != verifier.ExitFatal {
+		t.Fatalf("exit %d, %+v", res.ExitCode(true), f)
+	}
+	if len(f.Failed) != 2 || f.Failed[0].Declared != strings.Repeat("0", 32) || f.Failed[0].Observed != md5 || f.Failed[1].Severity != model.Blocking {
+		t.Fatalf("failed %+v", f.Failed)
+	}
+	s.exec(`UPDATE files SET md5_expected = ?, reads_expected = NULL WHERE path = ?`, md5, mateOne)
+	s.verify(Options{})
+	if res := s.verify(Options{}); res.Counts()[Unchanged] != 3 || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("exit %d after a read that passed: %v", res.ExitCode(false), res.Counts())
 	}
 }
 

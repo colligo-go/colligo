@@ -39,18 +39,23 @@ and reads nothing, so it never verifies.
 --scrub is for a job that runs every night: it reads the files whose stat
 changed and then the ones left unread the longest, until the next one does
 not fit in [verify] scrub_io_cap (20GB by default). The next scrub goes on
-from there, so in time every file is read. One file is always read, even one
-larger than the ceiling.
+from there, so in time every file is read, those that failed a check after
+the others. One file is always read, even one larger than the ceiling.
 
 A file whose groups no longer match goes to stale, and every result that
-used it is stale with it (CONTRACT.md §6). For loose files without a study,
-use colligo check --expected <md5> <file>.
+used it is stale with it (CONTRACT.md §6). What a verify found is an error
+in every later one, without another read, until it is repaired: fetch
+downloads again a file you removed, adopt takes a file whose content is
+back, and --deep reads again a file that failed a check. For loose files
+without a study, use colligo check --expected <md5> <file>.
 
 exit codes:
-  0  nothing failed in what was read (files with an unchanged stat were not read)
+  0  nothing failed in what was read, and nothing an earlier run found is
+     left to repair (files with an unchanged stat were not read)
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
-  2  fatal: a file changed, is gone, or no longer matches its groups or root
+  2  fatal: a file changed, is gone, or no longer matches its groups or
+     root, now or in an earlier run
   3  blocking: a check failed, a file changed during the read, a stat changed
      and the file was not read (--trust-mtime, or --scrub without room), no
      file is under custody, or the clock is behind the last event of the study

@@ -62,6 +62,7 @@ type verifyOutput struct {
 		Path    string `json:"path"`
 		Outcome string `json:"outcome"`
 		Groups  []int  `json:"diverging_groups"`
+		Read    int64  `json:"bytes_read"`
 	} `json:"files"`
 	ExitCode int `json:"exit_code"`
 }
@@ -125,8 +126,30 @@ func TestVerifyDeepFindsAByteTheGateCannotSee(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if code != verifier.ExitOK || doc.NotDone != 1 || len(doc.Files) != 1 {
+	if code != verifier.ExitFatal || doc.NotDone != 0 || doc.Counts["stale"] != 1 || len(doc.Files) != 2 || doc.Files[1].Outcome != "stale" || doc.Files[1].Read != 0 {
 		t.Fatalf("after the file went stale: exit %d %+v", code, doc)
+	}
+}
+
+func TestVerifyFailsEveryNightUntilFetchRepairsTheFile(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	rel := "ena/PRJEB0001/SRR0000001_2.fastq.gz"
+	c.flipKeepingStat(rel, 40)
+	for night := range 3 {
+		if code, stdout, _ := c.verify("--config", c.conf, "--scrub"); code != verifier.ExitFatal || !strings.Contains(stdout, "✗ "+rel+"  stale: ") || !strings.Contains(stdout, "group 0 of 1 no longer matches") {
+			t.Fatalf("night %d: exit %d\n%s", night, code, stdout)
+		}
+	}
+	if code, stdout, _ := c.verify("--config", c.conf, "--scrub", "--quiet"); code != verifier.ExitFatal || !strings.HasPrefix(stdout, "✗ FAILED") {
+		t.Fatalf("--quiet: exit %d\n%s", code, stdout)
+	}
+	if err := os.Remove(filepath.Join(c.dir, filepath.FromSlash(rel))); err != nil {
+		t.Fatal(err)
+	}
+	c.fetched()
+	if code, stdout, _ := c.verify("--config", c.conf, "--scrub"); code != verifier.ExitOK || !strings.Contains(stdout, "✓ VERIFIED") {
+		t.Fatalf("after fetch downloaded it again: exit %d\n%s", code, stdout)
 	}
 }
 

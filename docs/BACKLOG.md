@@ -30,9 +30,9 @@ Unlocks when: `v0.2.0` is released with the polished text output and the first u
 
 ## Take an adopted file out of a study
 
-No command does it. A file adopted by mistake, or under the wrong sample, stays in the study: `status` counts it, `verify` reads it, and a deleted one is reported as gone every time.
+No command does it. A file adopted by mistake, or under the wrong sample, stays in the study: `status` counts it, `verify` reads it, and a deleted one is reported as gone every time. One that was damaged and has no other copy keeps `verify` and `status` at exit 2.
 
-Unlocks when: someone adopts the wrong file in a real study. It needs a decision first: forgetting a file must leave a trace, or custody would lose files without a word.
+Unlocks when: someone adopts the wrong file in a real study, or loses the only copy of one. It needs a decision first: forgetting a file must leave a trace, or custody would lose files without a word.
 
 ---
 

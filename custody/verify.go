@@ -4,6 +4,7 @@
 package custody
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,11 +60,11 @@ const (
 	// Changed: under TrustMtime, or a Scrub without room for it, a stat that
 	// differs from the baseline, or no baseline; the file was not read.
 	Changed Outcome = "changed"
-	// Stale: read, and its groups or its root no longer match what was
-	// verified: the file is now stale.
+	// Stale: its groups or its root no longer match what was verified, in
+	// this read or in the earlier one that made the file stale.
 	Stale Outcome = "stale"
-	// Invalid: read, the content is the one verified, but a check against
-	// the declaration failed.
+	// Invalid: the content is the one verified, but a check against the
+	// declaration failed, in this read or in an earlier one.
 	Invalid Outcome = "invalid"
 	// Unreadable: gone, not readable, or changed during the read.
 	Unreadable Outcome = "unreadable"
@@ -150,9 +151,9 @@ func (r Result) ExitCode(permissive bool) int {
 	return nothing
 }
 
-// Verify runs the funnel of SPEC §7 over every file under custody, done or
-// adopted, opts.Workers at a time, each read once. It returns an error only
-// when the run cannot go on: a write failed, or ctx was cancelled.
+// Verify runs the funnel of SPEC §7 over every file under custody, each read
+// once, and gives again what an earlier run found and nothing repaired. It
+// returns an error only when a write failed or ctx was cancelled.
 func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) (Result, error) {
 	if opts.Workers < 1 {
 		opts.Workers = 2
@@ -161,24 +162,29 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	if err != nil {
 		return Result{Mode: opts.Mode}, err
 	}
+	open, err := st.OpenDiscrepancies(ctx)
+	if err != nil {
+		return Result{Mode: opts.Mode}, err
+	}
+	found := findings(open)
 	var held []store.FileRecord
 	res := Result{Mode: opts.Mode}
 	for _, f := range all {
 		switch f.Status {
-		case model.StatusDone, model.StatusAdopted:
+		case model.StatusDone, model.StatusAdopted, model.StatusStale:
 			held = append(held, f)
 		case model.StatusSuperseded:
 		default:
 			res.NotDone++
 		}
 	}
-	modes := modesOf(held, opts)
+	modes := modesOf(held, found, opts)
 	res.Files = make([]FileResult, len(held))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Workers)
 	for i, f := range held {
 		g.Go(func() error {
-			out, err := verifyFile(gctx, st, run, f, modes[i])
+			out, err := verifyFile(gctx, st, run, f, found[f.ID], modes[i])
 			res.Files[i] = out
 			return err
 		})
@@ -209,7 +215,7 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	return res, nil
 }
 
-func modesOf(held []store.FileRecord, opts Options) []Mode {
+func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrepancy, opts Options) []Mode {
 	modes := make([]Mode, len(held))
 	if opts.Mode != Scrub {
 		for i := range modes {
@@ -217,47 +223,73 @@ func modesOf(held []store.FileRecord, opts Options) []Mode {
 		}
 		return modes
 	}
+	const (
+		urgent = iota
+		inTurn
+		knownToFail
+	)
 	type candidate struct {
-		index  int
-		size   int64
-		urgent bool
+		index int
+		size  int64
+		turn  int
 	}
 	now := time.Now()
 	var queue []candidate
 	for i, f := range held {
 		modes[i] = TrustMtime
+		if f.Status == model.StatusStale {
+			continue
+		}
 		if current, err := store.StatBaseline(f.Name); err == nil {
+			turn := inTurn
 			last, err := store.ParseTime(f.LastVerifiedAt)
-			queue = append(queue, candidate{index: i, size: current.Size, urgent: err != nil || last.After(now) || f.Baseline == nil || *f.Baseline != current})
+			switch {
+			case err != nil || last.After(now) || f.Baseline == nil || *f.Baseline != current:
+				turn = urgent
+			case len(failedBefore(found[f.ID])) > 0:
+				turn = knownToFail
+			}
+			queue = append(queue, candidate{index: i, size: current.Size, turn: turn})
 		}
 	}
 	slices.SortStableFunc(queue, func(a, b candidate) int {
-		if a.urgent != b.urgent {
-			if a.urgent {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(held[a.index].LastVerifiedAt, held[b.index].LastVerifiedAt)
+		return cmp.Or(a.turn-b.turn, strings.Compare(held[a.index].LastVerifiedAt, held[b.index].LastVerifiedAt))
 	})
-	room := opts.Ceiling
-	for i, c := range queue {
-		if i > 0 && c.size > room {
+	room, first := opts.Ceiling, true
+	for _, c := range queue {
+		if !first && c.size > room {
 			break
 		}
 		modes[c.index] = Deep
-		room -= c.size
+		file, err := fsaccess.Open(held[c.index].Name.Raw)
+		if err != nil {
+			continue
+		}
+		file.Close()
+		room, first = room-c.size, false
 	}
 	return modes
 }
 
-func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.FileRecord, mode Mode) (FileResult, error) {
+const notReadAgain = "found by an earlier run and not read again: "
+
+func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.FileRecord, found []store.OpenDiscrepancy, mode Mode) (FileResult, error) {
 	out := FileResult{ID: f.ID, Name: f.Name, Path: f.Path}
+	if f.Status == model.StatusStale {
+		out.Outcome, out.Severity, out.Reason = Stale, model.Fatal, notReadAgain+divergence(found)+"; "+repair(f)
+		return out, nil
+	}
 	current, err := store.StatBaseline(f.Name)
 	if err != nil {
 		return unreadable(out, gone(f, err)), nil
 	}
-	if mode != Deep && f.Baseline != nil && *f.Baseline == current {
+	unchanged := mode != Deep && f.Baseline != nil && *f.Baseline == current
+	if failed := failedBefore(found); len(failed) > 0 && (unchanged || mode == TrustMtime) {
+		out.Outcome, out.Severity, out.Failed = Invalid, failed[0].Severity, failed
+		out.Reason = notReadAgain + "it fails " + failedIDs(failed) + "; colligo verify --deep reads it"
+		return out, nil
+	}
+	if unchanged {
 		out.Outcome = Unchanged
 		out.Reason = "its stat equals the baseline of its last read, so it was not read"
 		return out, nil
@@ -322,6 +354,25 @@ func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.Fi
 	}
 	out.Outcome = Verified
 	return out, nil
+}
+
+func divergence(found []store.OpenDiscrepancy) string {
+	for _, d := range found {
+		if d.Field == "groups_diverged" || d.Field == "root_mismatch" {
+			return d.Observed
+		}
+	}
+	return "it no longer matches what was verified"
+}
+
+func failedBefore(found []store.OpenDiscrepancy) []model.Assertion {
+	var out []model.Assertion
+	for _, d := range found {
+		if d.Step == "verify" {
+			out = append(out, model.Assertion{ID: d.Field, Severity: d.Severity, Declared: d.Declared, Observed: d.Observed})
+		}
+	}
+	return out
 }
 
 func unreadable(out FileResult, reason string) FileResult {
