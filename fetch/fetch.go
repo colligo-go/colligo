@@ -152,6 +152,22 @@ func (e *SwappedError) Error() string {
 
 func (*SwappedError) Severity() model.Severity { return model.Blocking }
 
+// ReplacedError is a file the source replaced before its download ended:
+// what arrived of the old one stays in its .part, and the next fetch
+// downloads the new one beside it.
+type ReplacedError struct {
+	Name secret.Name
+	Err  error
+}
+
+func (e *ReplacedError) Error() string {
+	return fmt.Sprintf("%v; what arrived of the old one stays in %s, and the next colligo fetch downloads the new one beside it", e.Err, e.Name.WithSuffix(".part"))
+}
+
+func (e *ReplacedError) Unwrap() error { return e.Err }
+
+func (*ReplacedError) Severity() model.Severity { return model.Blocking }
+
 // SourceFailedError is a source whose metadata could not be read: nothing
 // was downloaded.
 type SourceFailedError struct {
@@ -261,6 +277,9 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 	var swapped []int
 	for i := from; i < len(res.Files); i++ {
 		f := &res.Files[i]
+		if f.Status == model.StatusSuperseded && f.Err != nil {
+			f.Err = &ReplacedError{Name: f.Name, Err: f.Err}
+		}
 		if f.Facts == nil || f.Status != model.StatusDone {
 			continue
 		}
@@ -304,9 +323,9 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		if !ok {
 			return fmt.Errorf("%s: the source no longer declares the file it swapped", old.Name)
 		}
-		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID, Supersedes: recorded.ID()}
-		sub := secret.NewName(fsaccess.Within(d.dir.Raw, string(f.ID())[:8]))
-		f.Name = secret.NewName(fsaccess.Within(sub.Raw, a.Name.String()))
+		beside := secret.NewName(fsaccess.Within(d.dir.Raw, a.Name.String()))
+		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Name: beside, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}.InPlaceOf(recorded.ID())
+		sub := secret.NewName(fsaccess.Resolve(f.Name.Raw, "."))
 		if err := fsaccess.MkdirAll(sub.Raw); err != nil {
 			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
 		}

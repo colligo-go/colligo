@@ -297,11 +297,11 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		}
 	}
 	for _, f := range r.Superseded {
-		by := "no file yet"
-		if f.By.String() != "" {
-			by = f.By.String()
+		if f.By.String() == "" {
+			lines = append(lines, fmt.Sprintf("  ~ %s  superseded: the source replaced it before its download ended; colligo fetch downloads the new one beside it", f.Path))
+			continue
 		}
-		lines = append(lines, fmt.Sprintf("  ~ %s  superseded by %s: the source swapped it under the same URL; it stays where it is, outside custody, and every result that used it is stale", f.Path, by))
+		lines = append(lines, fmt.Sprintf("  ~ %s  superseded by %s: the source swapped it under the same URL; it stays where it is, outside custody, and every result that used it is stale", f.Path, f.By))
 	}
 	open := r.OpenBySeverity()
 	lines = append(lines, fmt.Sprintf("open discrepancies: %d fatal, %d blocking, %d advisory", open[model.Fatal], open[model.Blocking], open[model.Advisory]))

@@ -154,6 +154,14 @@ type File struct {
 
 func (f File) ID() FileID { return FileIDFor(f.Sample, f.URL, f.Supersedes) }
 
+// InPlaceOf is f as the row that supersedes old, in a directory of its own
+// named after its id, so that nothing of the old file is ever overwritten.
+func (f File) InPlaceOf(old FileID) File {
+	f.Supersedes = old
+	f.Name = secret.NewName(fsaccess.Below(f.Name.Raw, string(f.ID())[:8]))
+	return f
+}
+
 // Redeclaration is how the declaration of a file already recorded under
 // the same URL differs from what its source declares now (RELIABILITY.md
 // M2). Changes is empty when nothing differs. Recorded is the file as it
@@ -184,7 +192,8 @@ type Change struct {
 // each change is an advisory discrepancy. A done file is never written: its
 // declaration stays the one its bytes were downloaded against, and only a
 // declared value that is new or different counts as a change, for the
-// caller to compare with the bytes.
+// caller to compare with the bytes. When the row that stands for the file
+// was superseded before its download ended, f is recorded in its place.
 func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
 	if err != nil {
@@ -199,6 +208,14 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 			return err
 		case !found:
 			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source")
+		case head.status == string(model.StatusSuperseded):
+			f = f.InPlaceOf(head.id)
+			out.Recorded = f
+			rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+			if err != nil {
+				return err
+			}
+			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source in place of "+string(head.id))
 		}
 		recorded := f
 		recorded.Name = head.name
@@ -241,7 +258,7 @@ type row struct {
 
 func currentRow(ctx context.Context, tx *sql.Tx, root func(fsaccess.FSAccess) string, sample SampleID, url secret.Endpoint) (row, bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected
-		FROM files WHERE sample_id = ? AND url = ? AND status != 'superseded'`, string(sample), url.String())
+		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), url.String())
 	if err != nil {
 		return row{}, false, err
 	}

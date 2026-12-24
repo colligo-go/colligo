@@ -370,7 +370,10 @@ func (s *session) fail(ctx context.Context, err error) error {
 		return errors.Join(err, s.saveSafeOffset(ctx))
 	case superseded(err):
 		s.cause = err
-		return s.moveTo(ctx, model.StatusSuperseded, Lazy, s.withValidator)
+		return s.moveTo(ctx, model.StatusSuperseded, Lazy, func(st *State) {
+			s.withValidator(st)
+			st.LastError = err.Error()
+		})
 	case errors.As(err, &unsupported):
 		s.lastErr = err
 		s.d.logger.Warn("the server does not resume downloads; the file is abandoned and its .part kept", logf.Name("file", s.req.Name), logf.Err(err))
@@ -387,8 +390,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 func superseded(err error) bool {
 	var swapped *transport.SupersededError
 	var resized *SizeChangedError
-	var declared *DeclaredSizeError
-	return errors.As(err, &swapped) || errors.As(err, &resized) || errors.As(err, &declared)
+	return errors.As(err, &swapped) || errors.As(err, &resized)
 }
 
 func permanent(err error) bool {
@@ -400,13 +402,14 @@ func permanent(err error) bool {
 		retryAfter  *transport.RetryAfterError
 		endpoint    *transport.UnsupportedEndpointError
 		unknown     *SizeUnknownError
+		declared    *DeclaredSizeError
 		exhausted   *transport.RetryExhaustedError
 	)
 	if errors.As(err, &exhausted) {
 		return false
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
-		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown)
+		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared)
 }
 
 var errChanged = errors.New("it changed while it was read")

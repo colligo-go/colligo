@@ -268,7 +268,7 @@ func TestSizeChangedUnderTheSameValidatorIsSuperseded(t *testing.T) {
 	}
 }
 
-func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T) {
+func TestServedSizeOtherThanTheDeclaredOneFailsBeforeAnyByteAndIsAskedForAgain(t *testing.T) {
 	r := newRig(t, smallContent())
 	served := int64(len(r.origin.content))
 	declared := served + 313
@@ -278,7 +278,7 @@ func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T
 	if !errors.As(err, &size) || size.Declared != declared || size.Served != served || size.Severity() != model.Blocking {
 		t.Fatalf("error %v", err)
 	}
-	if res.Status != model.StatusSuperseded || r.durableState().Status() != model.StatusSuperseded {
+	if res.Status != model.StatusFailed || r.durableState().Status() != model.StatusFailed {
 		t.Fatalf("status %s, journal %s", res.Status, r.durableState().Status())
 	}
 	if part, _ := r.part(); len(part) != 0 {
@@ -287,10 +287,8 @@ func TestServedSizeOtherThanTheDeclaredOneIsSupersededBeforeAnyByte(t *testing.T
 	if n := r.origin.requestCount(); n != 1 {
 		t.Fatalf("%d requests for a file the source does not describe", n)
 	}
-
-	same := newRig(t, smallContent())
-	same.req.Expected.Size = &served
-	same.expectDone(same.get())
+	r.req.Expected.Size = &served
+	r.expectDone(r.get())
 }
 
 func TestThrottlingIsRetriedUntilDone(t *testing.T) {

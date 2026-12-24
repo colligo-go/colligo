@@ -134,6 +134,7 @@ var domainTypes = map[string]reflect.Type{
 	"fetch.SourceSetError":         reflect.TypeOf(fetch.SourceSetError{}),
 	"fetch.Asset":                  reflect.TypeOf(fetch.Asset{}),
 	"fetch.Options":                reflect.TypeOf(fetch.Options{}),
+	"fetch.ReplacedError":          reflect.TypeOf(fetch.ReplacedError{}),
 	"fetch.Request":                reflect.TypeOf(fetch.Request{}),
 	"fetch.Result":                 reflect.TypeOf(fetch.Result{}),
 	"fetch.SourceFailedError":      reflect.TypeOf(fetch.SourceFailedError{}),

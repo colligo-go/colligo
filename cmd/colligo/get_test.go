@@ -193,7 +193,7 @@ func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 	if code != verifier.ExitIncomplete {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"2 of 3 files done", "the source replaced the file", "nothing was deleted", "no samplesheet.csv or colligo.lock was written"} {
+	for _, want := range []string{"2 of 3 files done", "the source declares", "run colligo get again: it asks the source again what it declares", "no samplesheet.csv or colligo.lock was written"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("no %q in:\n%s", want, out)
 		}
@@ -215,7 +215,7 @@ func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if code != verifier.ExitOK || doc.Complete || doc.Samplesheet == nil || doc.ExitCode != 0 || doc.Downloads[2].Status != "superseded" || doc.Downloads[2].Action == "" {
+	if code != verifier.ExitOK || doc.Complete || doc.Samplesheet == nil || doc.ExitCode != 0 || doc.Downloads[2].Status != "failed" || doc.Downloads[2].Action == "" {
 		t.Fatalf("exit %d, %+v", code, doc)
 	}
 	data, _ := os.ReadFile(*doc.Samplesheet)

@@ -35,6 +35,13 @@ func Resolve(name func(FSAccess) string, rel string) string {
 	return filepath.Join(filepath.Dir(Reveal(name)), rel)
 }
 
+// Below returns the path of name moved into the directory sub beside it,
+// ready for secret.NewName.
+func Below(name func(FSAccess) string, sub string) string {
+	path := Reveal(name)
+	return filepath.Join(filepath.Dir(path), sub, filepath.Base(path))
+}
+
 // Within returns the file base placed inside the directory dir, ready for
 // secret.NewName.
 func Within(dir func(FSAccess) string, base string) string {

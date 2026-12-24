@@ -255,6 +255,7 @@ func actionFor(f acquire.File) string {
 		recheck     *downloader.RecheckError
 		abandoned   *downloader.AbandonedError
 		full        *downloader.DiskSpaceError
+		size        *downloader.DeclaredSizeError
 	)
 	part, journal := f.Name.WithSuffix(".part"), downloader.StateFileFor(f.Name)
 	switch {
@@ -268,6 +269,8 @@ func actionFor(f acquire.File) string {
 		return fmt.Sprintf("the progress recorded in %s does not match the disk; to start over, remove %s", journal, journal)
 	case errors.As(f.Err, &recheck):
 		return fmt.Sprintf("the file on disk is not the one downloaded; to download it again, remove %s and %s", f.Name, journal)
+	case errors.As(f.Err, &size):
+		return "run colligo get again: it asks the source again what it declares"
 	case errors.As(f.Err, &full):
 		return "free some space and run colligo get again: the bytes already verified are kept"
 	case errors.As(f.Err, &abandoned) || f.Status == model.StatusAbandoned:
