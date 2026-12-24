@@ -20,7 +20,7 @@ Scope:
 
 - `secret/`: `Secret`, `Name`, `Endpoint`, with redaction by construction.
 - `logf`: typed fields; no generic `string` field for path, URL or credential.
-- `checksum/`: known vectors of BLAKE3, MD5 and SHA-256 run at start-up.
+- `internal/checksum/`: known vectors of BLAKE3, MD5 and SHA-256 run at start-up.
 - A `go/analysis` analyzer in CI that forbids a raw `string` where the domain requires `secret.*`.
 
 Definition of done:
@@ -39,14 +39,14 @@ The smallest useful unit. No database, no TOML, no state.
 
 Scope:
 
-- `facts/`: a single streaming read that produces BLAKE3 root (Bao outboard, 8 MiB group), MD5, SHA-256 and the format facts.
-- `format/`: validators for gzip, bgzf, fastq, fasta and gtf, which also extract facts — count of records and bases, first and last ID, sequence names.
+- `internal/facts/`: a single streaming read that produces BLAKE3 root (Bao outboard, 8 MiB group), MD5, SHA-256 and the format facts.
+- `internal/format/`: validators for gzip, bgzf, fastq, fasta and gtf, which also extract facts — count of records and bases, first and last ID, sequence names.
 - Pair invariant over the facts: same count, compatible IDs.
 - `cmd/colligo check` and `validate`: loose files, `--expected`, `--json`, exit codes of `RELIABILITY.md` §1.
 - `--cross-check` with output compatible with `b3sum` and `sha256sum`.
 - Single read distributed in parallel, without `io.MultiWriter`; allocation-free FASTQ parser; `check --quick`.
 - Performance benchmark against the pure-Go gunzip floor, with `zcat | wc -l` reported (`TESTING.md` §7.1).
-- `check .` with format and pair discovery; `diagnoses/` catalogue with one entry per assertion.
+- `check .` with format and pair discovery; `internal/diagnoses/` catalogue with one entry per assertion.
 - `check --certificate` and the independent verifier `tools/verify_cert.py`.
 
 Definition of done:
@@ -75,9 +75,9 @@ Scope:
 - `colligo identify`: Sequence Collection digest for FASTA; GENCODE GTF release by the header; hash against official checksums where they exist.
 - `colligo check --samplesheet`: nf-core pipeline samplesheet checked against the content.
 - MultiQC module that reads the `--json` of `check` and shows the result in the report the user already opens.
-- Polished, modular text output (SPEC §16, "Text output"): the verdict first, each problem once with its likely cause and what to do, what was checked and what was not, and `colligo explain`. Rendering lives in `render/`, apart from the checks, so the presentation (tables or lines, colours, symbols, order of the blocks) can change later without touching them.
+- Polished, modular text output (SPEC §16, "Text output"): the verdict first, each problem once with its likely cause and what to do, what was checked and what was not, and `colligo explain`. Rendering lives in `internal/render/`, apart from the checks, so the presentation (tables or lines, colours, symbols, order of the blocks) can change later without touching them.
 - A weekly drift job for the ENA fixtures (RELIABILITY M14): it repeats every recorded request, compares the structure and the values Colligo uses, and opens an issue on divergence. First deferred to Slice 3, brought back once `check --source` came to depend on the ENA API.
-- Friendly, modular input (SPEC §16, "Input"; implemented): every form of input resolves into one request in `request/`; `--files-from` lists; `--source` takes a copied ENA link or deduces the accession of one run from the file names; common mistakes (an SRA archive, a spreadsheet) are named; an unknown flag gets "did you mean". Nothing is guessed in silence, and there is no implicit path.
+- Friendly, modular input (SPEC §16, "Input"; implemented): every form of input resolves into one request in `internal/request/`; `--files-from` lists; `--source` takes a copied ENA link or deduces the accession of one run from the file names; common mistakes (an SRA archive, a spreadsheet) are named; an unknown flag gets "did you mean". Nothing is guessed in silence, and there is no implicit path.
 
 Definition of done:
 
@@ -105,11 +105,11 @@ Scope:
 - `colligo get`: accession → download → `samplesheet.csv` + `colligo.lock`, without a database, with resume state next to the files (done in 3.5: the `acquire` package, fail closed with `--permissive`, the attempt budget reset by progress, an abandoned file revived by a new run, a `done` file read again, the free-space guard of M10).
 - Verification overlapped with the download; adaptive concurrency per domain (SPEC §12).
 - Database opening per `CONTRACT.md` §2, identical to Scribo's: journal mode by filesystem, `_txlock=immediate`, `tool_runs` with the contract's DDL (done in 3.6: `store.Open`, with the contract tables checked against a `tool_runs` that Scribo created).
-- SQLite `model/` and `store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table (done in 3.6: the schema of SPEC §3 in one embedded migration, `STRICT` everywhere, facts keyed by root, kind and extractor version and never recomputed).
+- SQLite `model/` and `internal/store/` per SPEC, with PRAGMAs in the DSN read back and the `facts` table (done in 3.6: the schema of SPEC §3 in one embedded migration, `STRICT` everywhere, facts keyed by root, kind and extractor version and never recomputed).
 - Writer goroutine with error and flush; `tool_runs` with `run_id` in every event; detection of an interrupted run (done in 3.6: batches of 100 events or 50 ms, durable and `fatal` commits unbatched, the store journal of the downloader, M7 reported with the command that resumes).
 - `source/gencode/` with `Fetch` and `Resolve`, pure (done in 3.6, with `sourcetest`, the conformance suite every adapter runs).
 - `transport/` with `Range`, `If-Range`, retry and rate limit.
-- `downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7, then cut from it and moved to Slice 4).
+- `internal/downloader/`: streaming to `.part` feeding the same fact extraction as Slice 1 (done in 3.4, with resume state next to the file, the crash harness and adaptive concurrency per domain); several connections per file aligned to groups, off by default (moved to 3.7, then cut from it and moved to Slice 4).
 - Resume with reconciliation against the disk using the Bao outboard (done for the download in 3.6: the store journal keeps the chaining value of each 8 MiB group in `file_groups`, and a resume reads the `.part` against them before asking for the rest, SPEC §5; the outboard file itself, for `verify` and scrub, comes with Slice 4).
 - `cmd/colligo` with `fetch`, `verify` and `status` (`fetch` done in 3.6, for ENA and GENCODE; `verify` with the database done in 3.6b: the stat gate, `--deep`, `--trust-mtime`, diverging groups take a file `done → stale`; `status` done in 3.6b: the funnel declared → downloaded → verified per experiment and sample, the custody of every file derived from its status, last read, baseline and window, and the interruption of M7). A file the source swapped under the same URL is found and `blocking` (M2), and since 3.7 a new row supersedes it, with the new file downloaded in the same run to a directory of its own beside the old one, which is never moved; `status` lists the superseded file with the one that replaced it, and the source set of M6 compares identities (sample, URL), so a superseding row is no change of the set.
 - The order of the reads of a pair: a digest of the sequence of read IDs of each mate, taken in the same read, so that two mates with the same count and the same first and last ID but reads swapped or reordered in the middle no longer pass (`RELIABILITY.md` M5). The normalisation of the IDs (`/1` and `/2`, the SRA and Illumina forms) is measured on real runs before the check is built, and its severity is decided from that measurement (done: `read_order`, `pair_order` `blocking`, measured on 35 real pairs, `VALIDATION.md` "Mate IDs").
@@ -138,7 +138,7 @@ Definition of done:
 
 What unlocks the terabytes that arrive from outside.
 
-Scope: several connections per file (SPEC §12 "Multi-connection download", done in 4.3), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `adopt/` individual and in batch by CSV (done in 4.1); `stat` gate that decides what to read, without declaring anything verified (done in 3.6b); amortised scrub by `last_verified_at` (done in 4.1: `verify --scrub`, up to `[verify] scrub_io_cap`); `manifest/` with root and outboard, `attest`, `colligo lock` and `check --lock` (done in 4.2); duplicate across accessions by root (M19, done in 4.1); the clock check of M13 (done in 4.1: a current time earlier than the last recorded event is `blocking`, with the difference), since the amortised scrub orders files by `last_verified_at`.
+Scope: several connections per file (SPEC §12 "Multi-connection download", done in 4.3), cut from session 3.7: slices aligned to 8 MiB groups verified out of order are the machinery the outboard of this slice keeps, and the genome FASTA of GENCODE took 6 h awake on one connection, abandoned twice while every connection died before a group arrived (`VALIDATION.md` "GENCODE genome FASTA"); `internal/adopt/` individual and in batch by CSV (done in 4.1); `stat` gate that decides what to read, without declaring anything verified (done in 3.6b); amortised scrub by `last_verified_at` (done in 4.1: `verify --scrub`, up to `[verify] scrub_io_cap`); `internal/manifest/` with root and outboard, `attest`, `colligo lock` and `check --lock` (done in 4.2); duplicate across accessions by root (M19, done in 4.1); the clock check of M13 (done in 4.1: a current time earlier than the last recorded event is `blocking`, with the difference), since the amortised scrub orders files by `last_verified_at`.
 
 Criterion: adopt a file coming from `prefetch` and reverify it later pointing at the corrupted slice (done in 4.1, on an SRA archive made for the test, `TestAnAdoptedFileThatIsDamagedLaterIsNamedByItsGroup`); export a manifest, corrupt one byte, and the attestation points at the exact index (done in 4.2, `TestAStudyAttestsAgainstItsOwnManifestAndACorruptedGroupIsNamed`); change the release of a reference and the diff of `colligo.lock` shows only that line (done in 4.2, `TestTradingOneReleaseForAnotherChangesOneLineOfTheLock`); a second run over 10 thousand unchanged files within the target of `TESTING.md` §7.1 (done: 0.5 s against 5 s, `TestPerformanceSecondRunOfTenThousandFiles`). Before the release the first three were run on real files and the fourth was measured again (`VALIDATION.md` "`colligo adopt`, the scrub and the attestation").
 
@@ -148,7 +148,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 Scope:
 
-- First, before any feature: only the packages that an adapter needs stay public (`model`, `secret`, `logf`, `transport`, `source/*` and `sourcetest`), and the others move to `internal/`. A public package is an interface to keep, and version 0 is the time to take one back.
+- First, before any feature: only the packages that an adapter needs stay public (`model`, `secret`, `logf`, `transport`, `source/*` and `sourcetest`), and the others move to `internal/` (done in 5.1). A public package is an interface to keep, and version 0 is the time to take one back.
 - `colligo recheck --upstream`: re-runs the metadata part of the adapters and compares with what was stored. M16 of `RELIABILITY.md`.
 - Credentials, before the first source that takes an API key (`CONFIDENTIALITY.md` §5.4, brought forward from Slice 6): the TOML says where the key is and never holds it; only `transport` opens it, for the hosts its source declares and over https; an end-to-end test looks for a canary key in every output; `gitleaks` in pre-commit; what to do when a key leaks, in `SECURITY.md`.
 - `source/geo/` via E-utilities; small-file path; profiles `rnaseq`, `tabular` and `singlecell`.

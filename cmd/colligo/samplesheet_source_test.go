@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func TestSamplesheetWithSourceQueriesTheSourceOnceForTheRunTheSheetNames(t *testing.T) {

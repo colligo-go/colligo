@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func TestVerifyOfAStudyWithoutADoneFileVerifiesNothingAndSaysWhatIsNotDone(t *testing.T) {

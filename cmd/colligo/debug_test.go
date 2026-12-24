@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const canary = "COLLIGO_CANARY_7f3a"

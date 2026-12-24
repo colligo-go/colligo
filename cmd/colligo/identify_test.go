@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/identity"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/identity"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 const cliFasta = ">chrA first record\nACGTACGT\nacgtNN\n>chrB\nGGGGCCCC\n\n>chrC desc\nTTTT\n"

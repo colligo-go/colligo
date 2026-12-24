@@ -46,12 +46,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: FuzzComputeGzip, package: ./facts }
-          - { target: FuzzValidateFastq, package: ./format }
-          - { target: FuzzValidateFasta, package: ./format }
-          - { target: FuzzValidateGTF, package: ./format }
-          - { target: FuzzCollectorChunking, package: ./identity }
-          - { target: FuzzParse, package: ./config }
+          - { target: FuzzComputeGzip, package: ./internal/facts }
+          - { target: FuzzValidateFastq, package: ./internal/format }
+          - { target: FuzzValidateFasta, package: ./internal/format }
+          - { target: FuzzValidateGTF, package: ./internal/format }
+          - { target: FuzzCollectorChunking, package: ./internal/identity }
+          - { target: FuzzParse, package: ./internal/config }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

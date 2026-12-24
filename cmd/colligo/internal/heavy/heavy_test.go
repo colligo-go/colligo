@@ -14,12 +14,12 @@ import (
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/store"
 	"github.com/colligo-go/colligo/transport"
-	"github.com/colligo-go/colligo/verifier"
 
-	"github.com/colligo-go/colligo/config"
+	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/source/ena"
 	_ "modernc.org/sqlite"
 )

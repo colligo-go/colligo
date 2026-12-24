@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,24 +82,39 @@ func mustNotReach(t *testing.T, all map[string]*packages.Package, from, target s
 
 func TestARuleAboutAPackageThatDoesNotExistIsAnError(t *testing.T) {
 	all := load(t)
-	for _, rule := range [][2]string{{"nowhere", "store"}, {"facts", "nowhere"}} {
+	for _, rule := range [][2]string{{"internal/nowhere", "internal/store"}, {"internal/facts", "internal/nowhere"}} {
 		if hits, err := reaches(all, module+"/"+rule[0], module+"/"+rule[1]); err == nil {
 			t.Errorf("%s to %s: %v with no error", rule[0], rule[1], hits)
 		}
 	}
 }
 
+func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
+	want := []string{"logf", "model", "secret", "source", "source/ena", "source/gencode", "sourcetest", "transport"}
+	var public []string
+	for path := range load(t) {
+		name, ours := strings.CutPrefix(path, module+"/")
+		if ours && !strings.HasPrefix(name, "cmd/") && !strings.HasPrefix(name, "internal/") {
+			public = append(public, name)
+		}
+	}
+	slices.Sort(public)
+	if !slices.Equal(public, want) {
+		t.Errorf("public packages %q, want %q: a package that no adapter needs belongs in internal/", public, want)
+	}
+}
+
 func TestCoreDoesNotImportSources(t *testing.T) {
 	all := load(t)
-	for _, core := range []string{"model", "store", "downloader", "verifier", "facts", "format", "checksum", "identity", "samplesheet", "request", "acquire", "custody", "adopt", "lockfile", "manifest"} {
+	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
 		mustNotReach(t, all, core, "source")
 	}
 }
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"verifier", "facts", "format", "lockfile", "manifest", "diagnoses", "identity", "samplesheet", "request", "source/ena", "source/gencode", "sourcetest", "transport", "acquire", "config"} {
-		mustNotReach(t, all, light, "store")
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config"} {
+		mustNotReach(t, all, light, "internal/store")
 	}
 }
 
@@ -130,8 +146,8 @@ func TestTheLightCommandsOfTheCLIDoNotReachTheStore(t *testing.T) {
 				continue
 			}
 			if strings.HasPrefix(path, module+"/") {
-				hits, err := reaches(all, path, module+"/store")
-				if err != nil || len(hits) > 0 || strings.HasPrefix(path, module+"/store") {
+				hits, err := reaches(all, path, module+"/internal/store")
+				if err != nil || len(hits) > 0 || strings.HasPrefix(path, module+"/internal/store") {
 					t.Errorf("cmd/colligo/%s imports %s, which reaches the store %v %v", name, path, hits, err)
 				}
 			}
@@ -178,19 +194,19 @@ func TestTheLightCommandsOfTheCLIDoNotReachTheStore(t *testing.T) {
 }
 
 func TestDownloaderKeepsItsJournalOutsideTheStore(t *testing.T) {
-	mustNotReach(t, load(t), "downloader", "store")
+	mustNotReach(t, load(t), "internal/downloader", "internal/store")
 }
 
 func TestRequestKnowsNothingOfTheChecksTheStoreOrTheNetwork(t *testing.T) {
 	all := load(t)
-	for _, forbidden := range []string{"verifier", "facts", "store", "transport", "source", "render"} {
-		mustNotReach(t, all, "request", forbidden)
+	for _, forbidden := range []string{"internal/verifier", "internal/facts", "internal/store", "transport", "source", "internal/render"} {
+		mustNotReach(t, all, "internal/request", forbidden)
 	}
 }
 
 func TestTransportDoesNotImportStoreOrSources(t *testing.T) {
 	all := load(t)
-	for _, forbidden := range []string{"store", "source"} {
+	for _, forbidden := range []string{"internal/store", "source"} {
 		mustNotReach(t, all, "transport", forbidden)
 	}
 }
@@ -245,7 +261,7 @@ func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 
 func TestIdentityIsPure(t *testing.T) {
 	all := load(t)
-	pkg, ok := all[module+"/identity"]
+	pkg, ok := all[module+"/internal/identity"]
 	if !ok {
 		t.Fatal("identity package not found")
 	}
@@ -268,7 +284,7 @@ func TestENAAdapterStaysPure(t *testing.T) {
 	if !ok {
 		t.Fatal("source/ena was not loaded")
 	}
-	mustNotReach(t, all, "source/ena", "store")
+	mustNotReach(t, all, "source/ena", "internal/store")
 	for _, forbidden := range []string{"os", "net/http"} {
 		if _, direct := ena.Imports[forbidden]; direct {
 			t.Errorf("source/ena imports %s", forbidden)

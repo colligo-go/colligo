@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
-	"github.com/colligo-go/colligo/store"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func (c *cli) status(args ...string) (int, string, string) {

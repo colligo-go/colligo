@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func (c *cli) lock(args ...string) (int, string, string) {

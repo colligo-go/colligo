@@ -6,9 +6,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/colligo-go/colligo/diagnoses"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func runExplain(args []string, stdout, stderr io.Writer) int {

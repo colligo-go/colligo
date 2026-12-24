@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds identity/checksums.json from the checksum files that official
+"""Builds internal/identity/checksums.json from the checksum files that official
 sources publish.
 
 Usage: python3 -I tools/gen_checksums.py tools/checksums/sources.tsv

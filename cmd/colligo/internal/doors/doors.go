@@ -11,11 +11,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/colligo-go/colligo/downloader"
-	"github.com/colligo-go/colligo/lockfile"
+	"github.com/colligo-go/colligo/internal/downloader"
+	"github.com/colligo-go/colligo/internal/lockfile"
+	"github.com/colligo-go/colligo/internal/render/format"
+	"github.com/colligo-go/colligo/internal/request"
 	"github.com/colligo-go/colligo/logf"
-	"github.com/colligo-go/colligo/render/format"
-	"github.com/colligo-go/colligo/request"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/transport"
 )

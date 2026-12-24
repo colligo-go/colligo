@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/colligo-go/colligo/internal/render/format"
+	"github.com/colligo-go/colligo/internal/render/progress"
+	"github.com/colligo-go/colligo/internal/render/text"
+	"github.com/colligo-go/colligo/internal/render/theme"
+	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/logf"
-	"github.com/colligo-go/colligo/render/format"
-	"github.com/colligo-go/colligo/render/progress"
-	"github.com/colligo-go/colligo/render/text"
-	"github.com/colligo-go/colligo/render/theme"
-	"github.com/colligo-go/colligo/verifier"
 )
 
 type presentation struct {

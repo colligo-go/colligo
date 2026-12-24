@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/identity"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/identity"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func pin(table identity.Table, args ...string) (int, string, string) {

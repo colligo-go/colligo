@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/exttool"
-	"github.com/colligo-go/colligo/verifier"
+	"github.com/colligo-go/colligo/internal/verifier"
 )
 
 func fastq(prefix string, reads int) []byte {
