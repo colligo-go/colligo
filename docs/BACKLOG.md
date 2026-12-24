@@ -157,7 +157,7 @@ Unlocks when: there is a real user on native Windows and a stable Windows CI.
 
 An alternative implementation of the `Store` interface for consortium scale.
 
-Status: the `Store` interface has been an abstraction from the start, and `storetest` is the gate any alternative implementation must pass. Keep the interface narrow, but do not invest speculatively.
+Status: the `Store` interface has been an abstraction from the start, and `storetest`, written together with the second implementation, is the gate it must pass. Keep the interface narrow, but do not invest speculatively.
 
 Unlocks when: a real case exceeds what SQLite comfortably handles AND there is a need for concurrent multi-process writes.
 

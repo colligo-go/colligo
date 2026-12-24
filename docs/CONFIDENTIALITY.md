@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Before that there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -221,7 +221,7 @@ Export of a restricted study to a path outside the study root → a warning with
 ### 5.9 Repository
 
 - `.gitignore`: `testdata/real/`, `*.local.toml`, `*.db`, `*.db-wal`, `*.db-shm`, `.colligo/`.
-- Pre-commit hook with `gitleaks` on the diff.
+- Pre-commit hook with `gitleaks` on the diff (Slice 5). CI runs it over the whole history today.
 - CI check: `git ls-files` matched against forbidden patterns; any tracked file under `testdata/real/` **fails the build**.
 - Nothing institution-specific in code: host, project, internal field name and controlled-study identifier are configuration. See `CONTRIBUTING.md` §Adapter for a private source.
 
@@ -238,7 +238,7 @@ A test failure involving a real fixture prints hash and offset, never content.
 
 ### 5.11 Network
 
-Colligo has no telemetry, crash reporting, version check or analytics. This is a guarantee, not an intention, and it has a test:
+Colligo has no telemetry, crash reporting, version check or analytics. This is a guarantee, not an intention, and it gets a test in Slice 6:
 
 The HTTP client's `DialContext` is instrumented in test to record every host contacted. The suite fails if the set of hosts is not a subset of the configured sources. No additional host, ever.
 

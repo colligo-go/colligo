@@ -194,6 +194,39 @@ On 2026-12-24, from the same machine and over a faster link than the one of Dece
 - **The same genome, one connection, right after.** Stopped with Ctrl-C at 15 min, with 75 of the 101 groups `verified` and 7 failed attempts, each of which lost the group on its way. Four connections were about 1.5 times faster that morning. What they change more is a link where no connection lasts for a whole group, as on December 7 from 12:50: there one connection does not advance. No such link was found on this day, so that case rests on `TestAFileArrivesThoughNoConnectionLastsAWholeGroup`.
 - **A file of the ENA.** `colligo get --connections 4 DRR035769` (34,363,073 bytes, 5 groups), killed after 22 s with 2 groups `verified`. The second `get` asked from `bytes=16777216-` and ended with exit 0 in 56 s. The MD5 equals the `fastq_md5` of a fresh filereport, and `zcat | awk` counts 1,093,545 reads and 44,835,345 bases, equal to `read_count` and `base_count`. `ftp.sra.ebi.ac.uk` refused new connections for a few seconds in both runs, as in the review of session 3.4.
 
+## `colligo adopt`, the scrub and the attestation
+
+On 2026-12-24, on archives of the SRA and FASTQ files of the ENA downloaded with `curl` and laid out as `prefetch` leaves them (`SRR390728/SRR390728.sra`); `prefetch` itself was not run. No command below used the network. Colligo is the branch of session 4.5.
+
+| File | Bytes | Groups | MD5 = published |
+| --- | --- | --- | --- |
+| `SRR390728.sra` | 195,174,182 | 24 | yes, NCBI |
+| `DRR021374.sra` | 1,814,552 | 1 | yes, NCBI |
+| `DRR021374_1.fastq.gz` | 730,247 | 1 | yes, ENA |
+| `DRR021374_2.fastq.gz` | 935,734 | 1 | yes, ENA |
+
+- **Independent counts.** `zcat | awk` counts 13,767 reads in each FASTQ and 3,454,158 bases in both, equal to `read_count` and `base_count`. The four BLAKE3 roots equal the ones of the Python package `blake3`.
+- **Adopt.** `adopt --manifest` took the four files with the MD5 of each, exit 0, and said that nothing about the content of an `.sra` was checked. The same command again read 0 bytes.
+- **A damage that a `stat` does not show.** One bit of `SRR390728.sra` was inverted at byte 100,000,000, with size and modification time kept.
+
+| Run | Outcome |
+| --- | --- |
+| `verify` before any scrub | 0 bytes read, 4 not read, exit 0: the gate cannot see it, and the output says it did not look |
+| `verify --scrub`, first night | 198,654,715 bytes read, `group 11 of 24 no longer matches`, exit 2 |
+| `verify --scrub`, second and third nights | the damaged file is named again and not read, the other three are verified, exit 2 |
+| `verify`, without `--scrub` | the damaged file is named, exit 2 |
+| `lock --config` | not written, exit 2 |
+| `adopt` of the damaged file | refused, `group 11 of 24`, exit 2 |
+| `adopt` with the byte put back | 195,174,182 bytes read, under custody again, exit 0 |
+| `verify --scrub` after it | 4 verified, exit 0 |
+
+Before session 4.5 the second night ended with exit 0 and "every file under custody was read and matches". This run is what found it.
+
+- **Attestation.** `manifest export` wrote the manifest and one outboard. On a copy of the four files with no database, `attest` answered `CONFORMS`, exit 0. With one bit inverted at byte 150,000,000 it answered `group 17 of 24 differs`, exit 3.
+- **`check` on the same archives.** `input_sra`, blocking, exit 3, for both: they are not FASTQ, and nothing about their reads was checked.
+- **One release for another.** `gencode.v43.primary_assembly.annotation.gtf.gz` and the one of release 44, both with the MD5 of the official `MD5SUMS`, were pinned in turn under one name, beside the two FASTQ files. `check --lock` refused the exchange with `lock_mismatch`, exit 2, and the two locks differ in that line alone. Only the line of release 44 says `release=`: release 43 is not in the table of official checksums, and a lock does not repeat what a header merely declares.
+- **Ten thousand unchanged files.** `TestPerformanceSecondRunOfTenThousandFiles` took 0.6 s, for a target of 5 s, on a machine busy with other work.
+
 ## GENCODE
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
@@ -204,4 +237,4 @@ The plugin was run on the `--json` of real runs: verified with and without `--so
 
 ## Not covered
 
-No run with a real index-read file was found in the ENA, so index reads are not measured. The `.sra` case used a stub, not a downloaded archive.
+No run with a real index-read file was found in the ENA, so index reads are not measured. Nothing here ran on macOS, on Windows or on a network filesystem.
