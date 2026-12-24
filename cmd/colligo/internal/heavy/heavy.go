@@ -59,6 +59,7 @@ type fetchSettings struct {
 	db          string
 	journalMode string
 	jobs        int
+	connections int
 	jsonOut     bool
 	debug       bool
 	quiet       bool
@@ -100,6 +101,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
 	fs.IntVar(&s.jobs, "jobs", 0, "files downloaded at the same time; overrides [download] workers")
+	fs.IntVar(&s.connections, "connections", 0, "connections one file arrives over, within the limit of its server; overrides [download] connections")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.debug, "debug", false, "log each request and each step of each download to standard error; never a response body")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
@@ -152,7 +154,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return code
 	}
 	defer st.Close()
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax)}}
+	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
 		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
@@ -237,6 +239,12 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	}
 	if jobs && s.command == "fetch" {
 		flags.Jobs = s.jobs
+	}
+	if given(fs, "connections") {
+		if s.connections < 1 {
+			return cfg, errors.New("--connections takes a number of connections above 0")
+		}
+		flags.Connections = s.connections
 	}
 	if err := cfg.ApplyFlags(flags); err != nil {
 		return cfg, err

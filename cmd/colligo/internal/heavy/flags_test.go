@@ -97,6 +97,33 @@ func TestJobsBelowOneIsAUsageError(t *testing.T) {
 	}
 }
 
+func TestTheConnectionsOfAFileComeFromTheConfigurationAndThenTheFlag(t *testing.T) {
+	const three = publicENA + "\n[download]\nconnections = 3\n"
+	for _, k := range []struct {
+		toml  string
+		flags []string
+		first string
+	}{
+		{publicENA, nil, "bytes=0-"},
+		{publicENA, []string{"--connections", "2"}, "bytes=0-8388607"},
+		{three, nil, "bytes=0-8388607"},
+		{three, []string{"--connections", "1"}, "bytes=0-"},
+	} {
+		c := newCLI(t, k.toml)
+		args := append([]string{"--config", c.conf}, append(k.flags, "ena:PRJEB0001")...)
+		if code, stdout, stderr := c.fetch(args...); code != verifier.ExitOK {
+			t.Fatalf("%q: exit %d\n%s\n%s", k.flags, code, stdout, stderr)
+		}
+		if got := c.ena.Ranges(); len(got) != 2 || got[0] != k.first || got[1] != k.first {
+			t.Errorf("%q over %q: ranges %v, want %s for each file", k.flags, k.toml, got, k.first)
+		}
+	}
+	c := newCLI(t, publicENA)
+	if code, _, stderr := c.fetch("--config", c.conf, "--connections", "0", "ena:PRJEB0001"); code != verifier.ExitUsage || !strings.Contains(stderr, "--connections takes a number of connections above 0") || len(c.ena.Requests()) != 0 {
+		t.Fatalf("exit %d, %q, %d requests", code, stderr, len(c.ena.Requests()))
+	}
+}
+
 func TestADatabaseThatCannotBeOpenedStopsEveryHeavyCommandBeforeItStarts(t *testing.T) {
 	c := newCLI(t, publicENA)
 	blocker := filepath.Join(c.dir, "blocker")
