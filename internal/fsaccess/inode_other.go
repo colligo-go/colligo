@@ -1,6 +1,6 @@
 //go:build !linux
 
-package store
+package fsaccess
 
 import "os"
 

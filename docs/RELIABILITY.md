@@ -27,7 +27,7 @@ Colligo fails closed. Three severities:
 | Code | Meaning                                                                   |
 | ---- | ------------------------------------------------------------------------- |
 | 0    | Complete and verified                                                     |
-| 1    | Usage or configuration error (nothing was attempted)                      |
+| 1    | Usage or configuration error, or another colligo process at work on the same directory or study (nothing was attempted) |
 | 2    | `fatal`: integrity, identity, authentication, disk                        |
 | 3    | Incomplete: `blocking` pending                                            |
 | 4    | Interrupted: cancelled, state saved, resumable                            |
@@ -170,6 +170,8 @@ Divergence → `blocking` on both files, with `pair_count` (different counts), `
 Ctrl+C, three days pass, you come back and forgot that partial state was left.
 
 **Defence.** `tool_runs` records start, end and exit code. A run without an end record is an interrupted one. On opening the database, **without being asked**, Colligo reports: when it was, how many files were left outside `done`, and the exact command to resume.
+
+**A run still going is not a killed one.** A run without an end record may simply not have ended yet. The lock of the study (SPEC §5) tells the two apart: while a process holds it, `status` says that the run started at that time is still running and gives no command to resume it, and a second `fetch` or `verify` stops with exit 1. Tests: `TestAStatusRunsWhileAFetchHoldsTheStudyAndSaysItIsRunning` (`store/`), `TestWhileAFetchRunsNoOtherOneStartsAndStatusSaysSo` (`cmd/colligo/internal/heavy`).
 
 **What the store does (session 3.6).** `store.Open` reads the last row of `tool_runs` that Colligo wrote for a `fetch` or a `verify` (the command is in `step`). When it has no `ended_at`, because the process was killed, or ended with exit 4, because it was interrupted, and some file of the study is outside `done`, `Store.Interrupted` returns when that run started, whether it was killed or interrupted, how many files are outside `done` and the experiments they belong to. A `status` run in between does not hide it, and `status` reports it too, with the command that resumes it (`TestStatusReportsAnInterruptedFetch`); the next `fetch` or `verify` that ends does. Tests: `TestAKilledFetchIsReportedOnTheNextOpening`, `TestAnInterruptedFetchIsReportedUntilAFetchEnds`, `TestNothingIsReportedWhenEveryFileIsDone`.
 
@@ -339,6 +341,8 @@ Every other commit may stay lazy. Losing a commit that adds a claim (a group `ve
 
 **Premises the code must guarantee.** The model assumes them and cannot detect their violation. This list is the checklist of sessions 3.4 (`get`, the state file) and 3.6 (`fetch`, the database).
 
+- **One session at a time.** The model has one session. The chaining value of a group comes from the bytes the session received and wrote, so it holds only while no other process writes the same `.part` or commits to the same diary.
+
 - **Atomic diary commit.** A commit is all or nothing and survives a killed process. Any SQLite transaction does. The state file of `get` is written to a temporary file, synced, renamed over the old one, and its directory synced.
 - **Durable commits where the order asks for them.** SQLite in WAL mode with `synchronous=NORMAL` (`CONTRACT.md` §2) keeps a commit across a crash of the process but can roll the last ones back on a power loss. The commits of rules 6 and 8 must be durable when they return, without changing the opening of `CONTRACT.md` §2 (a checkpoint, for example, syncs the WAL first); 3.6 picks the mechanism and measures it.
 - **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, checked by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
@@ -350,6 +354,8 @@ Inside these premises the diary never claims what the disk does not hold, so the
 
 **What each premise became in `get` (`downloader/`, `internal/fsaccess/`).** Session 3.6 fills in the same list for `fetch`.
 
+- **One session at a time.** `acquire.Hold` locks the directory before the first read and until `get` returns (SPEC §5). A second `get` ends with `acquire.BusyError`. Test: `TestASecondGetInTheSameDirectoryIsRefusedAndTheFirstArrivesWhole`. A program that is not Colligo can still write there, and a filesystem without locks gives only a warning.
+
 - **Atomic diary commit.** `downloader.StateFile` writes `<name>.colligo.json.tmp`, checks for a short write, syncs it, renames it over the old file with `fsaccess.FS.Replace`, and syncs the directory. `Load` reads strict JSON (no unknown field, nothing after the object, every event a transition of SPEC §4), so a state file that does not parse is a fatal `JournalError`, never a fresh start. `TestStateFileCommitIsAtomicAtEveryCrashPoint` kills each step of a commit and reads back the old state or the new one.
 - **Durable commits where the order asks for them.** Every commit of the state file is durable, so `Lazy` and `Durable` (the `downloader.Durability` passed to `Journal.Commit`) behave the same in `get`. The distinction is kept in the interface for the database of 3.6.
 - **Atomic rename on one filesystem.** The `.part` sits next to the final name (`<name>.part`), so both are on one filesystem by construction. The directory is synced after the `.part` is opened, once per session (rule 1, `session.download`), and after the rename (rule 9).
@@ -360,6 +366,8 @@ Inside these premises the diary never claims what the disk does not hold, so the
 The `downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsaccess.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
 
 **What each premise became in `fetch` (`store/`).**
+
+- **One session at a time.** `store.BeginRun` locks the study for `fetch` and `verify`, and `fetch` locks the directory of each experiment as `get` does, which covers two databases in one root and a `get` into the directory of a study. The lock files are never the database or its `-wal` and `-shm`: closing a second descriptor of those would drop the locks SQLite holds on them.
 
 - **Atomic diary commit.** Each commit of the journal is an event of the writer goroutine and lands in one SQLite transaction; the worker gets the acknowledgement only after the transaction committed, so an acknowledged commit survives a killed process. Several commits of one batch share a transaction, which is still all or nothing.
 - **Durable commits where the order asks for them.** A `Durable` commit (rules 6 and 8) closes its batch and, after the transaction, is made durable without touching the PRAGMAs of `CONTRACT.md` §2: in `WAL`, `PRAGMA wal_checkpoint(FULL)` on the writer's connection, accepted only when it was not blocked and moved every frame; in `DELETE`, an `fsync` of the directory of the database, which is what `synchronous=EXTRA` would add. Anything else is a `store.WriteError` and ends the run. Measured cost per durable commit on btrfs: 33–35 ms in `WAL`, 43–45 ms in `DELETE` (SPEC §8). `TestADurableCommitIsInTheDatabaseFileAndALazyOneMayNotBe` stands for a power loss by copying the database file without its WAL; `TestADurableCommitSyncsTheDirectoryInDeleteMode` and `TestADurableCommitFailsWhenTheCheckpointIsBlocked` cover the other two paths.

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Path is how a secret.Name hands its real value to this package: pass
@@ -20,7 +21,21 @@ type File interface {
 	Sync() error
 	Truncate(size int64) error
 	Size() (int64, error)
+	Stamp() (Stamp, error)
 	Close() error
+}
+
+// Stamp is what a stat tells two versions of a file apart by. Inode is 0
+// where the system has none.
+type Stamp struct {
+	Size    int64
+	ModTime time.Time
+	Inode   int64
+}
+
+// StampOf is the stamp of a stat.
+func StampOf(info os.FileInfo) Stamp {
+	return Stamp{Size: info.Size(), ModTime: info.ModTime().UTC(), Inode: inodeOf(info)}
 }
 
 // FS is the seam of every write the downloader and its journal make: the
@@ -28,7 +43,7 @@ type File interface {
 type FS interface {
 	Open(p Path) (File, error)
 	// OpenWrite opens for reading and writing, creating the file when it is
-	// missing and never truncating it.
+	// missing, never truncating it and never following a symbolic link.
 	OpenWrite(p Path) (File, error)
 	Exists(p Path) (bool, error)
 	// Rename never replaces: when the target exists it fails with an error
@@ -40,6 +55,10 @@ type FS interface {
 	// renamed and removed in it.
 	SyncDir(p Path) error
 	Remove(p Path) error
+	// Lock takes the lock file at p for this process until Close, which
+	// removes it. It fails with ErrLocked while another process holds it, and
+	// with errors.ErrUnsupported where the filesystem has no locks.
+	Lock(p Path) (io.Closer, error)
 	// Space reports the free and the total bytes of the filesystem that
 	// holds the directory of p, as an unprivileged user may write them. It
 	// fails with errors.ErrUnsupported where the system cannot tell.
@@ -93,6 +112,14 @@ func (o osFile) Size() (int64, error) {
 	return info.Size(), nil
 }
 
+func (o osFile) Stamp() (Stamp, error) {
+	info, err := o.f.Stat()
+	if err != nil {
+		return Stamp{}, sanitize(err)
+	}
+	return StampOf(info), nil
+}
+
 func (OS) Open(p Path) (File, error) {
 	f, err := os.Open(Reveal(p))
 	if err != nil {
@@ -102,7 +129,7 @@ func (OS) Open(p Path) (File, error) {
 }
 
 func (OS) OpenWrite(p Path) (File, error) {
-	f, err := os.OpenFile(Reveal(p), os.O_RDWR|os.O_CREATE, 0o644)
+	f, err := os.OpenFile(Reveal(p), os.O_RDWR|os.O_CREATE|noFollow, 0o644)
 	if err != nil {
 		return nil, sanitize(err)
 	}

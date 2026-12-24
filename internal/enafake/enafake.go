@@ -48,6 +48,7 @@ type Server struct {
 	etag     map[string]string
 	status   map[string]int
 	cut      map[string]int
+	pauses   map[string]*pause
 	noRange  map[string]bool
 	requests []string
 	ranges   []string
@@ -55,7 +56,7 @@ type Server struct {
 
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{t: t, groups: map[string][]string{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, noRange: map[string]bool{}}
+	s := &Server{t: t, groups: map[string][]string{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, pauses: map[string]*pause{}, noRange: map[string]bool{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -200,6 +201,22 @@ func (s *Server) CutOnce(accession, base string, after int) {
 	s.cut[filePath(accession, base)] = after
 }
 
+type pause struct {
+	after   int
+	reached chan struct{}
+	resume  chan struct{}
+}
+
+// Pause holds the next response for a file after the given number of body
+// bytes: reached is closed when it gets there, and resume lets it go on.
+func (s *Server) Pause(accession, base string, after int) (reached <-chan struct{}, resume func()) {
+	p := &pause{after: after, reached: make(chan struct{}), resume: make(chan struct{})}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pauses[filePath(accession, base)] = p
+	return p.reached, sync.OnceFunc(func() { close(p.resume) })
+}
+
 // IgnoreRanges answers every request for a file with the whole file and a
 // 200, as a server that does not resume does.
 func (s *Server) IgnoreRanges(accession, base string) {
@@ -304,6 +321,8 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 	etag, status := s.etag[req.URL.Path], s.status[req.URL.Path]
 	cut, hasCut := s.cut[req.URL.Path]
 	delete(s.cut, req.URL.Path)
+	held := s.pauses[req.URL.Path]
+	delete(s.pauses, req.URL.Path)
 	if s.noRange[req.URL.Path] {
 		req.Header.Del("Range")
 		req.Header.Del("If-Range")
@@ -319,6 +338,9 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		if hasCut {
 			w = &cutWriter{ResponseWriter: w, left: cut}
+		}
+		if held != nil {
+			w = &pausedWriter{ResponseWriter: w, held: held, gone: req.Context().Done()}
 		}
 		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
 	}
@@ -370,6 +392,36 @@ func (c *cutWriter) Write(p []byte) (int, error) {
 		f.Flush()
 	}
 	panic(http.ErrAbortHandler)
+}
+
+type pausedWriter struct {
+	http.ResponseWriter
+	held *pause
+	sent int
+	gone <-chan struct{}
+}
+
+func (p *pausedWriter) Write(b []byte) (int, error) {
+	if p.held == nil || p.sent+len(b) <= p.held.after {
+		n, err := p.ResponseWriter.Write(b)
+		p.sent += n
+		return n, err
+	}
+	head, err := p.ResponseWriter.Write(b[:p.held.after-p.sent])
+	if err != nil {
+		return head, err
+	}
+	if f, ok := p.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+	close(p.held.reached)
+	select {
+	case <-p.held.resume:
+	case <-p.gone:
+	}
+	p.held = nil
+	rest, err := p.ResponseWriter.Write(b[head:])
+	return head + rest, err
 }
 
 func contains(list []string, want string) bool {

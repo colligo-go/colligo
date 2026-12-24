@@ -38,10 +38,12 @@ type Request struct {
 }
 
 // Result is where the file stands when Get returns. Facts and Assertions
-// are those of the validation, when it ran in this call.
+// are those of the validation, when it ran in this call, and Stamp is the
+// stat the open file had when those bytes were written or read.
 type Result struct {
 	Status     model.Status
 	Facts      facts.Result
+	Stamp      fsaccess.Stamp
 	Assertions []model.Assertion
 }
 

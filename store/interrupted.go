@@ -13,12 +13,14 @@ import (
 // neither stale nor superseded; Stale the files verify found no longer
 // matching, which no command resumes; a superseded file counts nowhere.
 // Experiments are the ones with files not done, for the command that
-// resumes them.
+// resumes them. Running means that the run did not end because another
+// process is still at it.
 type Interruption struct {
 	RunID       int64
 	Step        string
 	StartedAt   string
 	Cancelled   bool
+	Running     bool
 	NotDone     int
 	NotVerified int
 	Stale       int
@@ -35,7 +37,22 @@ type ExperimentRef struct {
 // fetch or verify ended, or when every file is done.
 func (s *Store) Interrupted() *Interruption { return s.interrupted }
 
+func (s *Store) heldElsewhere() (bool, error) {
+	if s.lock != nil {
+		return false, nil
+	}
+	held, err := s.lockHeld()
+	if errors.Is(err, errors.ErrUnsupported) {
+		return false, nil
+	}
+	if err != nil {
+		return false, &OpenError{Name: s.name, Reason: "cannot read its lock", Err: err}
+	}
+	return held, nil
+}
+
 func (s *Store) findInterruption(ctx context.Context) error {
+	s.interrupted = nil
 	var (
 		in    Interruption
 		step  sql.NullString
@@ -54,6 +71,11 @@ func (s *Store) findInterruption(ctx context.Context) error {
 	in.Cancelled = ended.Valid && code.Valid && code.Int64 == 4
 	if ended.Valid && !in.Cancelled {
 		return nil
+	}
+	if !ended.Valid {
+		if in.Running, err = s.heldElsewhere(); err != nil {
+			return err
+		}
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id JOIN experiments e ON e.id = s.experiment_id
 		WHERE f.status NOT IN ('done', 'stale', 'superseded') GROUP BY e.source, e.id ORDER BY e.id`)
@@ -81,7 +103,7 @@ func (s *Store) findInterruption(ctx context.Context) error {
 			return &OpenError{Name: s.name, Reason: "cannot count the files the interrupted verify did not read", Err: err}
 		}
 	}
-	if in.NotDone > 0 || in.NotVerified > 0 || in.Stale > 0 {
+	if in.Running || in.NotDone > 0 || in.NotVerified > 0 || in.Stale > 0 {
 		s.interrupted = &in
 	}
 	return nil

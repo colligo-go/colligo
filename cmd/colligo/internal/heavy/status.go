@@ -181,6 +181,7 @@ type interruptionDoc struct {
 	Step        string `json:"step"`
 	StartedAt   string `json:"started_at"`
 	Cancelled   bool   `json:"cancelled"`
+	Running     bool   `json:"running"`
 	NotDone     int    `json:"not_done"`
 	NotVerified int    `json:"not_verified"`
 	Stale       int    `json:"stale"`
@@ -246,7 +247,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Discrepancies = append(doc.Discrepancies, d)
 	}
 	if in := r.Interrupted; in != nil {
-		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, NotDone: in.NotDone, NotVerified: in.NotVerified, Stale: in.Stale}
+		doc.Interrupted = &interruptionDoc{Step: in.Step, StartedAt: in.StartedAt, Cancelled: in.Cancelled, Running: in.Running, NotDone: in.NotDone, NotVerified: in.NotVerified, Stale: in.Stale}
 	}
 	return doc
 }

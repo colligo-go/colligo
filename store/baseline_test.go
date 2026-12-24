@@ -41,6 +41,9 @@ func TestOnlyADoneFileCanBeMarkedVerified(t *testing.T) {
 	if err := run.MarkVerified(ctx, f.ID(), root, b); err == nil || !strings.Contains(err.Error(), "not done") {
 		t.Fatalf("a pending file marked verified: %v", err)
 	}
+	if err := run.End(2); err == nil {
+		t.Fatal("a run with a failed write ended without an error")
+	}
 	_, next := runOn(t, s.name)
 	if _, err := s.db.Exec(`UPDATE files SET status = 'done' WHERE id = ?`, string(f.ID())); err != nil {
 		t.Fatal(err)

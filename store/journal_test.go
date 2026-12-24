@@ -60,7 +60,7 @@ func TestStoreJournalPassesTheJournalContract(t *testing.T) {
 		return journaltest.Subject{
 			Journal: run.Journal(f.ID(), f.Name),
 			Reopen: func(t *testing.T) downloader.Journal {
-				_, next := runOn(t, name)
+				_, next := runOn(t, name, withLock(noLocks))
 				return next.Journal(f.ID(), f.Name)
 			},
 			PowerLoss: func(t *testing.T) downloader.Journal {

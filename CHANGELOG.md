@@ -4,6 +4,15 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- One colligo process at a time in a directory and on a study. `get` and `fetch` lock each directory they download into, and `fetch` and `verify` lock the study, from the start to the end of the run. A second one ends at once with exit 1 and says why. The lock goes away with the process, so a killed run blocks nobody. Where the filesystem has no locks, a warning says to run one colligo at a time.
+- `status` during a `fetch` or a `verify` says it is still running, instead of reporting it as killed; its JSON has `interrupted.running`.
+
+### Fixed
+
+- `fetch` records each file (its facts, its root, its baseline) as soon as the file ends, and no longer after the last one of the accession, so an interrupted `fetch` leaves the files already done verified. The baseline is the `stat` of the read that verified the bytes.
+
 ### Changed
 
 - CONTRACT.md version 3, changed together with Scribo. The journal mode is `WAL` only on a filesystem that §2 lists as local, and `DELETE`, with a warning that names it, on any other. Before, a filesystem outside a list of network ones got `WAL`, CephFS and BeeGFS among them, and `WAL` on a network filesystem corrupts in silence. macOS is told by `f_fstypename` (`apfs` and `hfs` are local), where every filesystem used to get `DELETE` while Scribo chose `WAL` for the same database. A symbolic link to the database is followed before the filesystem is looked at. §3 lists every table Colligo creates and more of the columns Scribo reads. No table changed. `tool_runs.contract_version` is now 3.

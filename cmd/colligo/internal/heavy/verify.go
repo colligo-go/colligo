@@ -41,7 +41,8 @@ without a study, use colligo check --expected <md5> <file>.
 
 exit codes:
   0  nothing failed in what was read (files with an unchanged stat were not read)
-  1  usage or configuration error, or no study database
+  1  usage or configuration error, no study database, or another colligo
+     process is working on the study
   2  fatal: a file changed, is gone, or no longer matches its groups or root
   3  blocking: a check failed, a file changed during the read, (--trust-mtime) a stat changed, or no file is done
   4  interrupted
@@ -111,12 +112,6 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 		return codeOf(err)
 	}
 	defer st.Close()
-	for _, w := range st.Warnings() {
-		fmt.Fprintf(stderr, "colligo: %s\n", w)
-	}
-	if in := st.Interrupted(); in != nil {
-		fmt.Fprintln(stderr, interruption(in, s))
-	}
 	hash, err := cfg.Hash()
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
@@ -125,8 +120,9 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	run, err := st.BeginRun(ctx, store.RunMeta{Step: "verify", ArgvShape: argvShape(fs), ConfigHash: hash})
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo verify: %v\nnothing was read\n", err)
-		return verifier.ExitFatal
+		return codeOf(err)
 	}
+	announce(st, s, stderr)
 	res, err := custody.Verify(ctx, st, run, custody.Options{Mode: mode, Workers: cfg.Verify.Workers})
 	code := res.ExitCode(s.permissive)
 	switch {

@@ -186,10 +186,14 @@ func getSourceFailed(ref request.SourceRef, err error, stderr io.Writer) int {
 
 func getFailed(err error, stderr io.Writer) int {
 	var low *downloader.LowSpaceError
+	var busy *acquire.BusyError
 	switch {
 	case errors.Is(err, context.Canceled):
 		fmt.Fprintln(stderr, "colligo: interrupted; every file keeps the bytes already verified, and colligo get resumes from them")
 		return verifier.ExitInterrupted
+	case errors.As(err, &busy):
+		fmt.Fprintf(stderr, "colligo get: %v\nnothing was downloaded\n", err)
+		return verifier.ExitUsage
 	case errors.As(err, &low):
 		fmt.Fprintf(stderr, "colligo get: %v\nnothing was downloaded; free some space or choose another --dir\n", err)
 		return verifier.ExitFatal

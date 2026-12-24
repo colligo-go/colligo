@@ -199,12 +199,17 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err := fsaccess.MkdirAll(dir.Raw); err != nil {
 		return res, &downloader.DiskError{Name: dir, Op: "mkdir", Err: err}
 	}
+	release, err := acquire.Hold(acquire.Options{Dir: dir, FS: opts.FS, Logger: opts.Logger})
+	if err != nil {
+		return res, err
+	}
+	defer release()
 	declared, err := declare(ctx, run, req, fetched, dir)
 	if err != nil {
 		return res, err
 	}
 	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
-	got, err := acquire.Download(ctx, net, decl, declared.options(opts, run))
+	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
 	res.Files, res.Empty, res.Report, res.Complete = got.Files, got.Empty, got.Report, got.Complete
 	if declared.set.Changed {
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
@@ -220,7 +225,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	return res, declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
 }
 
-func (d *declaration) options(opts Options, run *store.Run) acquire.Options {
+func (d *declaration) options(ctx context.Context, opts Options, run *store.Run) acquire.Options {
 	return acquire.Options{
 		Dir:        d.dir,
 		Jobs:       opts.Jobs,
@@ -240,6 +245,13 @@ func (d *declaration) options(opts Options, run *store.Run) acquire.Options {
 			}
 			return run.Journal(store.IdentityFor(store.SampleIDFor(d.experiment, sample), a.URL), name)
 		},
+		Finished: func(f acquire.File) error {
+			ctx := context.WithoutCancel(ctx)
+			if err := run.SaveFacts(ctx, *f.Facts); err != nil || f.Status != model.StatusDone {
+				return err
+			}
+			return run.MarkVerified(ctx, d.files[f.Name.String()].ID(), f.Facts.RootHex(), store.BaselineOf(f.Stamp))
+		},
 	}
 }
 
@@ -249,23 +261,10 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 	var swapped []int
 	for i := from; i < len(res.Files); i++ {
 		f := &res.Files[i]
-		if f.Facts == nil {
+		if f.Facts == nil || f.Status != model.StatusDone {
 			continue
 		}
 		file := d.files[f.Name.String()]
-		if err := run.SaveFacts(ctx, *f.Facts); err != nil {
-			return swapped, err
-		}
-		if f.Status != model.StatusDone || f.Err != nil {
-			continue
-		}
-		baseline, err := store.StatBaseline(f.Name)
-		if err != nil {
-			return swapped, &downloader.DiskError{Name: f.Name, Op: "stat", Err: err}
-		}
-		if err := run.MarkVerified(ctx, file.ID(), f.Facts.RootHex(), baseline); err != nil {
-			return swapped, err
-		}
 		if re, ok := d.done[f.Name.String()]; ok {
 			if err := recordSwap(ctx, run, d.experiment, file, f, re); err != nil {
 				return swapped, err
@@ -328,7 +327,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		samples[k].Artifacts = append(samples[k].Artifacts, a)
 	}
 	from := len(res.Files)
-	got, err := acquire.Download(ctx, net, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: samples}, d.options(opts, run))
+	got, err := acquire.Download(ctx, net, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: samples}, d.options(ctx, opts, run))
 	res.Files = append(res.Files, got.Files...)
 	if err != nil {
 		return err

@@ -14,7 +14,7 @@ import (
 
 const exitCodes = `exit codes:
   0  nothing wrong was found
-  1  usage error: nothing was read
+  1  usage error, or for get another colligo writing in the folder: nothing was read
   2  fatal: a file could not be read, or does not match what was declared
   3  blocking: a problem that stops the data from being called checked
   4  interrupted

@@ -341,10 +341,11 @@ func readOnce(ctx context.Context, name secret.Name, declared string, reuse bool
 	if err != nil {
 		return res, store.Baseline{}, fmt.Errorf("its stat failed: %w", err)
 	}
-	if store.BaselineOf(before) != store.BaselineOf(after) || res.Size != after.Size() {
+	baseline := store.BaselineOf(fsaccess.StampOf(after))
+	if store.BaselineOf(fsaccess.StampOf(before)) != baseline || res.Size != after.Size() {
 		return res, store.Baseline{}, errChanged
 	}
-	return res, store.BaselineOf(after), nil
+	return res, baseline, nil
 }
 
 func integrity(f store.FileRecord, read facts.Result) (*store.Finding, []int) {

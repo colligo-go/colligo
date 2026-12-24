@@ -88,6 +88,32 @@ func TestGetWritesASamplesheetThatCheckAcceptsAgainstTheSource(t *testing.T) {
 	}
 }
 
+func TestASecondGetInTheSameDirectoryDownloadsNothingAndSaysWhy(t *testing.T) {
+	server, net := enaStudy(t)
+	dir := t.TempDir()
+	reached, resume := server.Pause("SRR0000001", "SRR0000001_1.fastq.gz", 0)
+	defer resume()
+	type ended struct {
+		code int
+		out  string
+	}
+	first := make(chan ended, 1)
+	go func() {
+		var out, errb bytes.Buffer
+		code := runGet([]string{"--dir", dir, "--color", "never", "PRJEB0001"}, &out, &errb, net)
+		first <- ended{code, out.String() + errb.String()}
+	}()
+	<-reached
+	code, _, errs := get(t, net, "--dir", dir, "PRJEB0001")
+	resume()
+	if code != verifier.ExitUsage || !strings.Contains(errs, "another colligo process is writing in "+dir) || !strings.Contains(errs, "nothing was downloaded") {
+		t.Errorf("a second get in the same directory: exit %d\n%s", code, errs)
+	}
+	if got := <-first; got.code != verifier.ExitOK || !strings.Contains(got.out, "3 of 3 files done") {
+		t.Errorf("the first get: exit %d\n%s", got.code, got.out)
+	}
+}
+
 func TestGetFailsClosedAndTellsTheWayOut(t *testing.T) {
 	server, net := enaStudy(t)
 	server.Replace("SRR0000002", "SRR0000002.fastq.gz", enafake.Gzip(t, enafake.FASTQ("SRR0000002", 13, 70, 'G')))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
@@ -23,8 +22,8 @@ type Baseline struct {
 }
 
 // BaselineOf is the baseline of a stat.
-func BaselineOf(info os.FileInfo) Baseline {
-	return Baseline{Size: info.Size(), MTime: info.ModTime().UTC().Format(mtimeLayout), Inode: inodeOf(info)}
+func BaselineOf(stat fsaccess.Stamp) Baseline {
+	return Baseline{Size: stat.Size, MTime: stat.ModTime.Format(mtimeLayout), Inode: stat.Inode}
 }
 
 // StatBaseline is the baseline of the file name points to now.
@@ -33,7 +32,7 @@ func StatBaseline(name secret.Name) (Baseline, error) {
 	if err != nil {
 		return Baseline{}, err
 	}
-	return BaselineOf(info), nil
+	return BaselineOf(fsaccess.StampOf(info)), nil
 }
 
 // MarkVerified records what a read of a done file that passed every check
