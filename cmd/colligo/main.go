@@ -33,6 +33,8 @@ commands:
   validate   structural validation of the format only
   get        download the FASTQ files of an ENA accession, verified, with
              an nf-core samplesheet.csv and a colligo.lock
+  lock       pin the files of an analysis, or of a study, in a colligo.lock
+             to keep in version control beside it
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
   fetch      download ENA runs and GENCODE releases into a study database,

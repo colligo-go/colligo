@@ -74,7 +74,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", secret.NewName(fs.Arg(0)))
 		return verifier.ExitUsage
 	}
 	cfg, err := settle(s, fs)

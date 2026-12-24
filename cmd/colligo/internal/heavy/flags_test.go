@@ -60,6 +60,11 @@ func TestNoPathOfAStudyActsOnTheTerminal(t *testing.T) {
 		{c.fetch, []string{"--" + act}},
 		{c.verify, []string{"--" + act}},
 		{c.status, []string{"--" + act}},
+		{c.lock, []string{"--db", db}},
+		{c.lock, []string{"--" + act}},
+		{c.verify, []string{act}},
+		{c.status, []string{act}},
+		{c.lock, []string{act}},
 	} {
 		_, stdout, stderr := step.run(step.args...)
 		if stdout+stderr == "" {

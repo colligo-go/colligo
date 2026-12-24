@@ -1,8 +1,12 @@
 package facts
 
 import (
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/colligo-go/colligo/format"
 	"github.com/colligo-go/colligo/model"
@@ -45,6 +49,62 @@ func Reusable(stored []model.Fact) bool {
 		}
 	}
 	return true
+}
+
+// Kept returns what a study kept of the content of a root, as a read of it
+// would: its digests, and what the newest version of each extractor found.
+func Kept(root string, stored []model.Fact) (Result, error) {
+	sum, err := Digest(root)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Root: sum, Size: -1}
+	newest := map[string]int{}
+	for _, f := range stored {
+		extractor, version := extractorOf(f)
+		newest[extractor] = max(newest[extractor], version)
+	}
+	for _, f := range stored {
+		if extractor, version := extractorOf(f); version != newest[extractor] {
+			continue
+		}
+		res.Facts = append(res.Facts, f)
+		if f.Kind != "digests" {
+			continue
+		}
+		var v digestsValue
+		if err := json.Unmarshal(f.Value, &v); err != nil {
+			return Result{}, err
+		}
+		md5, err := hex.DecodeString(v.MD5)
+		if err != nil || len(md5) != len(res.MD5) {
+			return Result{}, fmt.Errorf("the MD5 kept for %s is not one", root)
+		}
+		if res.SHA256, err = Digest(v.SHA256); err != nil {
+			return Result{}, fmt.Errorf("the SHA-256 kept for %s is not one", root)
+		}
+		res.MD5, res.Size = [16]byte(md5), v.Size
+	}
+	if res.Size < 0 {
+		return Result{}, fmt.Errorf("the study kept no digest for %s", root)
+	}
+	return res, nil
+}
+
+// Digest reads a root, the chaining value of a group or a SHA-256 written in
+// hexadecimal.
+func Digest(text string) ([32]byte, error) {
+	raw, err := hex.DecodeString(text)
+	if err != nil || len(raw) != 32 {
+		return [32]byte{}, fmt.Errorf("%q is not the 64 hexadecimal digits of a digest", text)
+	}
+	return [32]byte(raw), nil
+}
+
+func extractorOf(f model.Fact) (string, int) {
+	i := strings.LastIndexByte(f.ExtractorVersion, '-')
+	version, _ := strconv.Atoi(f.ExtractorVersion[i+1:])
+	return f.ExtractorVersion[:max(i, 0)], version
 }
 
 // WithStored completes a read that ran no extractor (Options.SkipExtractors)

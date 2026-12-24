@@ -1038,6 +1038,20 @@ The `--json` output of `check` and `validate` is an object with `schema_version`
 
 The `--json` document of `get` (`render/json.GetSchemaVersion`, 1) is an object with `schema_version`, `accession`, `complete`, `downloads[]` (`run`, `name`, `status`, `error`, `action`), `samplesheet` and `lock` (the paths written, absent when not written), `removed[]`, `kept[]` (`name`, `edited`), `excluded[]` (`run`, `reason`), `files[]` and `source` as in `check`, and `exit_code`.
 
+### `lock`
+
+`colligo lock [flags] <path>...` pins files in a `colligo.lock` (§13), and `colligo check --lock` checks them later. With `--config` or `--db` it pins the files of a study: that is the heavy door, and `main.go` sends it there.
+
+**The files of a study.** `colligo lock --config colligo.toml` takes what the last read of each file found and reads none again; `--db`, `--journal-mode` and `COLLIGO_DB_PATH` are as for `fetch`. The lock is, byte for byte, the one of the same files given as paths, but for `release=`, which here comes from the study (`reference_assets`, `confirmed` only), and `seqcol=`, which a study does not record until Slice 6. A file can be pinned while nothing tells it from the content of its last read: it is under custody, at its path, with the `stat` of its baseline and without an open `blocking` or `fatal` row of `discrepancies`. A read older than the window still counts, with a line that says how many are. With a file that cannot be pinned the lock is not written, and the file is named with its custody and the reason; `--permissive` pins the others. The run is a row of `tool_runs` with `step` `lock`. `--json` writes `{schema_version: 1, lock, files, stale, changes: {new, added, removed, changed}, left_out[]: {path, custody, reason}, exit_code}`; `changes` is `null` when the lock was not written.
+
+| Exit | When                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- |
+| 0    | the lock pins every file of the study                                                                                      |
+| 1    | usage or configuration, no study database, or another colligo process working on the study (§5)                             |
+| 2    | fatal: a file is gone or no longer matches what was verified, even when `--permissive` pins the others; the database failed |
+| 3    | blocking: a file cannot be pinned, the study holds none, or the clock is behind the last event of the study (M13)           |
+| 4    | interrupted                                                                                                                |
+
 ### `identify`
 
 `colligo identify [--json] [--files-from <file>] <path>...` reads each file once and names it by its content. No database, no TOML; it does not import `store`. Three signals can name a file, from the weakest to the strongest: the header of a GENCODE GTF (`declared`), the digest of a sequence collection and the checksum its source published (`identified`).

@@ -83,6 +83,24 @@ func (r *Run) SaveReferenceAsset(ctx context.Context, a ReferenceAsset) error {
 	})
 }
 
+// ReferenceAssets returns the asset of each file of a reference release.
+func (s *Store) ReferenceAssets(ctx context.Context) (map[FileID]ReferenceAsset, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT file_id, experiment_id, asset_kind, assembly, coalesce(release, ''), release_confidence FROM reference_assets`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[FileID]ReferenceAsset{}
+	for rows.Next() {
+		var a ReferenceAsset
+		if err := rows.Scan(&a.File, &a.Experiment, &a.Kind, &a.Assembly, &a.Release, &a.Confidence); err != nil {
+			return nil, err
+		}
+		out[a.File] = a
+	}
+	return out, rows.Err()
+}
+
 // Discrepancy is a row of discrepancies: what the source declared against
 // what was observed, with its severity.
 type Discrepancy struct {
