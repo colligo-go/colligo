@@ -255,7 +255,7 @@ The `model` job of `ci.yml` runs `spec/check.sh` on every PR and push to `main` 
 
 ## 6.3 Certificate and independent verifier
 
-For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file. The verifier recomputes `read_order` on its own (the BLAKE3 of every normalised ID followed by `\n`), so a certificate with a tampered order digest is rejected, and `read_order` is never reported as unchecked.
+For every file of the synthetic corpus and of the mutants, `check --certificate` and `tools/verify_cert.py` are executed; the verifier must agree with each hash and count of the certificate, and reject every tampered certificate, including the `passed` of the assertions of an invalid file. The verifier recomputes `read_order` on its own (the BLAKE3 of every normalised ID followed by `\n`), so a certificate with a tampered order digest is rejected, and `read_order` is never reported as unchecked. It does the same with the four counts of `barcode`.
 
 ## 6.4 Adaptive concurrency
 

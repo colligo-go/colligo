@@ -112,6 +112,7 @@ class Fastq:
         self.mates = set()
         self.reads = blake3.blake3()
         self.called = False
+        self.after_umi = {"after_umi_10": {"reads": 0, "t": 0}, "after_umi_12": {"reads": 0, "t": 0}}
         self.no_final_newline = False
         self.problem = None
 
@@ -120,6 +121,14 @@ class Fastq:
 
     def reads_digest(self):
         return self.reads.hexdigest() if self.called else ""
+
+    def count_after_umi(self, sequence):
+        bases = sequence.upper()
+        after_10, after_12 = bases[26:28] == b"TT", bases[28:31] == b"TTT"
+        for name, end, t in (("after_umi_10", 28, after_10), ("after_umi_12", 31, after_12 and not after_10)):
+            if len(bases) >= end:
+                self.after_umi[name]["reads"] += 1
+                self.after_umi[name]["t"] += t
 
 
 COMPARED_READS = 1000
@@ -196,6 +205,7 @@ def parse_fastq(path):
                     if out.records < COMPARED_READS:
                         out.reads.update(line + b"\n")
                         out.called = out.called or bool(line.strip(b"Nn."))
+                    out.count_after_umi(line)
                     state = 2
                 elif state == 2:
                     if not line.startswith(b"+"):
@@ -276,6 +286,8 @@ def verify(cert, path):
                 expect("read_ends.reads", fact["value"]["reads"], reads)
             for fact in facts_of(cert, "read_order", "fastq"):
                 expect("read_order.blake3", fact["value"]["blake3"], parsed.order.hexdigest())
+            for fact in facts_of(cert, "barcode", "fastq"):
+                expect("barcode", fact["value"], parsed.after_umi)
 
     if is_gzip(path):
         decompresses = decompresses_cleanly(path)
@@ -353,6 +365,7 @@ RECALCULATED_FACTS = {
     "records": ("fastq",),
     "read_ends": ("fastq",),
     "read_order": ("fastq",),
+    "barcode": ("fastq",),
 }
 RECALCULATED_ASSERTIONS = {"checksum_mismatch", "size_mismatch", "count_mismatch", "structure_invalid", "bgzf_eof_missing", "final_newline_missing"}
 

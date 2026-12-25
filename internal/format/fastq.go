@@ -51,6 +51,7 @@ type fastqExtractor struct {
 	mate     int
 	reads    hash.Hash
 	called   bool
+	barcode  barcodeValue
 	returnAt int64
 }
 
@@ -129,6 +130,7 @@ func (f *fastqExtractor) line(line []byte, length int, offset int64) {
 			f.reads.Write(newline)
 			f.called = f.called || len(bytes.Trim(line, "Nn.")) > 0
 		}
+		f.barcode.count(line)
 		f.state = 2
 	case 2:
 		if length == 0 || line[0] != '+' {
@@ -258,7 +260,11 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []model.Fact{structure, records, ends, order}, nil
+	barcode, err := model.NewFact("barcode", barcodeVersion, f.barcode)
+	if err != nil {
+		return nil, err
+	}
+	return []model.Fact{structure, records, ends, order, barcode}, nil
 }
 
 // EndsOnFastqRecord reports whether the end of a FASTQ closes a record: its

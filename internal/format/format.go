@@ -59,6 +59,15 @@ func Registry() []FormatValidator {
 	return []FormatValidator{gzipValidator{}, bgzfValidator{}, fastqValidator{}, fastaValidator{}, gtfValidator{}}
 }
 
+// Versions are the ones that the extractors write their facts with.
+func Versions() []string {
+	out := []string{barcodeVersion}
+	for _, v := range Registry() {
+		out = append(out, v.Version())
+	}
+	return out
+}
+
 func Lookup(label string) (FormatValidator, bool) {
 	for _, v := range Registry() {
 		if v.Format() == label {

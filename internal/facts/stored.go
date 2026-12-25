@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,14 +15,6 @@ import (
 
 type structureLabel struct {
 	Format string `json:"format"`
-}
-
-func currentVersions() map[string]bool {
-	out := map[string]bool{}
-	for _, v := range format.Registry() {
-		out[v.Version()] = true
-	}
-	return out
 }
 
 // Reusable reports whether the facts kept for a root were taken by the current
@@ -112,7 +105,7 @@ func extractorOf(f model.Fact) (string, int) {
 // the one they were kept for.
 func WithStored(read Result, stored []model.Fact) Result {
 	out := read
-	current := currentVersions()
+	current := format.Versions()
 	out.Facts = nil
 	for _, f := range read.Facts {
 		if f.Kind == "digests" {
@@ -120,7 +113,7 @@ func WithStored(read Result, stored []model.Fact) Result {
 		}
 	}
 	for _, f := range stored {
-		if !current[f.ExtractorVersion] {
+		if !slices.Contains(current, f.ExtractorVersion) {
 			continue
 		}
 		out.Facts = append(out.Facts, f)
