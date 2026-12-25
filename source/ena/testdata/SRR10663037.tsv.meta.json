@@ -1,6 +1,6 @@
 {
-  "url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR10663037&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,read_count,base_count,status&format=tsv",
-  "captured_at": "2026-10-31",
-  "recorded_with": "curl 8.22.0",
-  "sha256": "3e41a38cf04e7ec6a963008d84f6de5b6e3d61effbfb78fd5c23afcc8c7803b3"
+  "url": "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=SRR10663037&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,read_count,base_count,status,experiment_alias,library_strategy,library_source&format=tsv",
+  "captured_at": "2026-12-25",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "7c294af474ff8cc272c4759a08bd0247d74beb9db594e0dd06a333a41baedc8d"
 }

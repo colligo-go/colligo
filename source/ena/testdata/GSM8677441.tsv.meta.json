@@ -1,0 +1,7 @@
+{
+  "url": "https://www.ebi.ac.uk/ena/portal/api/search?result=read_run&query=sample_alias%3D%22GSM8677441%22%20OR%20experiment_alias%3D%22GSM8677441_r1%22%20OR%20experiment_alias%3D%22GSM8677441%22&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,read_count,base_count,status,experiment_alias,library_strategy,library_source&format=tsv&limit=0",
+  "accession": "GSM8677441",
+  "captured_at": "2026-12-25",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "07aec36e4e19c48dc8675f2e47728292ae5bb840f113462d8a7177bf55022033"
+}

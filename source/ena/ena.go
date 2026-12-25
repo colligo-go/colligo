@@ -76,7 +76,8 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 	if s.transport == nil {
 		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoTransport, Detail: "the adapter was built without a transport"}
 	}
-	raw, err := s.get(ctx, s.base.Join(reportQuery(accession), "filereport"))
+	endpoint, query := reportRequest(accession)
+	raw, err := s.get(ctx, s.base.Join(query, endpoint))
 	if raw != nil {
 		fetched.Raw = append(fetched.Raw, *raw)
 	}
@@ -91,13 +92,16 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 	fetched.Issues = issues
 	for _, r := range runs {
 		fetched.Samples = append(fetched.Samples, model.Sample{
-			ID:           r.accession,
-			ExperimentID: accession,
-			Accession:    r.accession,
-			Layout:       r.layout,
-			SourceStatus: r.status,
-			Declared:     r.counts,
-			Artifacts:    r.artifacts,
+			ID:              r.accession,
+			ExperimentID:    accession,
+			Accession:       r.accession,
+			GEOSample:       r.geoSample,
+			Layout:          r.layout,
+			LibraryStrategy: r.strategy,
+			LibrarySource:   r.material,
+			SourceStatus:    r.status,
+			Declared:        r.counts,
+			Artifacts:       r.artifacts,
 		})
 	}
 	if len(fetched.Samples) == 0 {
@@ -126,13 +130,22 @@ func (s *Source) Resolve(ctx context.Context, sample model.Sample) ([]model.Arti
 	return nil, &model.NotFoundError{Source: sourceID, Accession: sample.Accession}
 }
 
-func reportQuery(accession string) url.Values {
-	query := url.Values{}
-	query.Set("accession", accession)
+func reportRequest(accession string) (endpoint string, query url.Values) {
+	query = url.Values{}
 	query.Set("result", "read_run")
 	query.Set("fields", strings.Join(requiredColumns, ","))
 	query.Set("format", "tsv")
-	return query
+	switch {
+	case strings.HasPrefix(accession, "GSE"):
+		query.Set("query", `study_alias="`+accession+`"`)
+	case strings.HasPrefix(accession, "GSM"):
+		query.Set("query", `sample_alias="`+accession+`" OR experiment_alias="`+accession+`_r1" OR experiment_alias="`+accession+`"`)
+	default:
+		query.Set("accession", accession)
+		return "filereport", query
+	}
+	query.Set("limit", "0")
+	return "search", query
 }
 
 func (s *Source) get(ctx context.Context, endpoint secret.Endpoint) (*model.RawResponse, error) {

@@ -57,9 +57,10 @@ var helpTexts = map[string]helpText{
 		},
 	},
 	"get": {
-		does: "Downloads the FASTQ files an ENA accession lists (a run, an experiment, a sample or a study), checks each one as it arrives against\nthe size, MD5 and counts ENA declares, and writes samplesheet.csv for nf-core/rnaseq and colligo.lock. A new run resumes\nwhere the last one stopped and reads every finished file again. Without every file done, it writes neither, unless --permissive.",
+		does: "Downloads the FASTQ files an accession lists (a run, an experiment, a sample or a study of the ENA, or a series or sample of GEO),\nchecks each one as it arrives against the size, MD5 and counts ENA declares, and writes samplesheet.csv for nf-core/rnaseq and\ncolligo.lock. A new run resumes where the last one stopped and reads every finished file again. Without every file done, it writes\nneither, unless --permissive.",
 		examples: []string{
 			"colligo get PRJEB12345                    download a study into this folder",
+			"colligo get GSE12345                      download the runs of a GEO series",
 			"colligo get --dir reads ena:SRR1234567    one run into reads/",
 			"colligo get --permissive PRJEB12345       keep the samplesheet of the runs that are done",
 			"colligo check --samplesheet samplesheet.csv --source ena:PRJEB12345   check what get wrote, later",

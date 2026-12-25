@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +38,9 @@ type run struct {
 	files     []File
 	readCount string
 	baseCount string
+	alias     string
+	strategy  string
+	material  string
 }
 
 type Server struct {
@@ -113,7 +117,7 @@ func Large(t *testing.T, accession string, groups int) []byte {
 // file, as ENA declares for a pair; base_count is the bases of every file.
 func (s *Server) AddRun(study, accession, layout string, files ...File) {
 	s.t.Helper()
-	r := &run{accession: accession, layout: layout, status: "public", files: files}
+	r := &run{accession: accession, layout: layout, status: "public", files: files, strategy: "RNA-Seq", material: "TRANSCRIPTOMIC"}
 	var reads, bases int64
 	for i, f := range files {
 		n, b := count(s.t, f.Data)
@@ -220,7 +224,8 @@ func ServeAsNCBI(w http.ResponseWriter, req *http.Request, changed time.Time, li
 }
 
 // Declare changes what the filereport says about a run without changing
-// what is served: column is status or base_count.
+// what is served: column is status, base_count or one that says what the
+// library is. A run is of the sample of GEO that its experiment_alias names.
 func (s *Server) Declare(accession, column, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -231,6 +236,12 @@ func (s *Server) Declare(accession, column, value string) {
 				r.status = value
 			case "base_count":
 				r.baseCount = value
+			case "experiment_alias":
+				r.alias = value
+			case "library_strategy":
+				r.strategy = value
+			case "library_source":
+				r.material = value
 			default:
 				s.t.Fatalf("enafake: cannot declare %s", column)
 			}
@@ -409,14 +420,17 @@ func (s *Server) report(w http.ResponseWriter, req *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	accession := req.URL.Query().Get("accession")
-	members, ok := s.groups[accession]
-	if !ok {
+	if strings.HasPrefix(accession, "GS") {
 		w.Header().Set("Content-Type", "text/plain")
-		io.WriteString(w, "run_accession\tlibrary_layout\tfastq_ftp\tfastq_md5\tfastq_bytes\tread_count\tbase_count\tstatus\n")
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	s.table(w, s.groups[accession])
+}
+
+func (s *Server) table(w http.ResponseWriter, members []string) {
 	var b strings.Builder
-	b.WriteString("run_accession\tlibrary_layout\tfastq_ftp\tfastq_md5\tfastq_bytes\tread_count\tbase_count\tstatus\n")
+	b.WriteString("run_accession\tlibrary_layout\tfastq_ftp\tfastq_md5\tfastq_bytes\tread_count\tbase_count\tstatus\texperiment_alias\tlibrary_strategy\tlibrary_source\n")
 	for _, r := range s.runs {
 		if !slices.Contains(members, r.accession) {
 			continue
@@ -428,16 +442,32 @@ func (s *Server) report(w http.ResponseWriter, req *http.Request) {
 			sums = append(sums, hex.EncodeToString(sum[:]))
 			sizes = append(sizes, fmt.Sprint(len(f.Data)))
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.accession, r.layout,
-			strings.Join(urls, ";"), strings.Join(sums, ";"), strings.Join(sizes, ";"), r.readCount, r.baseCount, r.status)
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.accession, r.layout,
+			strings.Join(urls, ";"), strings.Join(sums, ";"), strings.Join(sizes, ";"), r.readCount, r.baseCount, r.status, r.alias, r.strategy, r.material)
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	io.WriteString(w, b.String())
 }
 
+var aliasClause = regexp.MustCompile(`(study|sample|experiment)_alias="([^"]*)"`)
+
 func (s *Server) search(w http.ResponseWriter, req *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if clauses := aliasClause.FindAllStringSubmatch(req.URL.Query().Get("query"), -1); clauses != nil {
+		var found []string
+		for _, r := range s.runs {
+			sample, _, _ := strings.Cut(r.alias, "_")
+			listed := slices.Contains(s.groups[r.accession], r.accession)
+			for _, clause := range clauses {
+				if of, name := clause[1], clause[2]; of == "study" && slices.Contains(s.groups[name], r.accession) || listed && (of == "sample" && sample == name || of == "experiment" && r.alias == name) {
+					found = append(found, r.accession)
+				}
+			}
+		}
+		s.table(w, found)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain")
 	io.WriteString(w, "run_accession\n")
 	for _, run := range strings.Split(req.URL.Query().Get("includeAccessions"), ",") {

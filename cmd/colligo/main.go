@@ -154,7 +154,7 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 		fs.StringVar(&s.samplesheet, "samplesheet", "", "check an nf-core samplesheet (CSV) against the content of the files it lists")
 		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
 		fs.StringVar(&s.root, "root", "", "folder where the files of --lock are, when it is not the folder of the lock")
-		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study), an ENA address, or ena alone to deduce the accession of one run from the file names")
+		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study, or a GEO series or sample), an ENA address, or ena alone to deduce the accession of one run from the file names")
 	}
 	return fs, s
 }

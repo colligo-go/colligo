@@ -74,10 +74,10 @@ const fetchHelp = `usage: colligo fetch [flags] <source>:<accession>...
 
 Downloads what a source declares for each accession into the study, with the
 study database keeping the progress of every file, its facts and the
-responses of the source: ena:<accession> (a run, experiment, sample or study;
-a bare accession and an address of the ENA browser are ENA) and
-gencode:<release> (GENCODE 44, 44, M33). Every source needs its
-classification in the configuration:
+responses of the source: ena:<accession> (a run, experiment, sample or study,
+or a series or sample of GEO, such as GSE12345; a bare accession and an address
+of the ENA browser are ENA) and gencode:<release> (GENCODE 44, 44, M33). Every
+source needs its classification in the configuration:
 
   [sources.ena]
   classification = "public"

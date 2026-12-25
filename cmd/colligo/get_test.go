@@ -94,6 +94,42 @@ func TestGetWritesASamplesheetThatCheckAcceptsAgainstTheSource(t *testing.T) {
 	}
 }
 
+func seriesOfGEO(t *testing.T) (*enafake.Server, transport.Transport) {
+	t.Helper()
+	server, net := enaStudy(t)
+	for _, run := range []string{"SRR0000013", "SRR0000011", "SRR0000012"} {
+		server.AddRun("GSE100", run, "SINGLE", enafake.File{Base: run + ".fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ(run, 10, 40, 'G'))})
+	}
+	server.Declare("SRR0000011", "experiment_alias", "GSM2_r1")
+	server.Declare("SRR0000012", "experiment_alias", "GSM1")
+	server.Declare("SRR0000013", "experiment_alias", "GSM2_r1")
+	return server, net
+}
+
+func TestGetAndCheckTakeTheNumberOfASeriesOrOfASampleOfGEO(t *testing.T) {
+	for accession, files := range map[string]string{"GSE100": "3 of 3 files", "gsm2": "2 of 2 files", "ena:GSM1": "1 of 1 file"} {
+		_, net := seriesOfGEO(t)
+		dir := t.TempDir()
+		number := strings.ToUpper(strings.TrimPrefix(accession, "ena:"))
+		if code, out, errs := get(t, net, "--dir", dir, "--color", "never", accession); code != verifier.ExitOK || !strings.Contains(out, "colligo get "+number+": "+files+" done") {
+			t.Errorf("get %s: exit %d\n%s\n%s", accession, code, out, errs)
+		}
+		var out, errs bytes.Buffer
+		if code := runCheck([]string{"--source", "ena:" + number, "--color", "never", dir}, &out, &errs, false, net); code != verifier.ExitOK || !strings.Contains(out.String(), "VERIFIED") {
+			t.Errorf("check %s: exit %d\n%s\n%s", number, code, out.String(), errs.String())
+		}
+	}
+}
+
+func TestASeriesOfGEOWithoutRunsSaysWhatItMayBe(t *testing.T) {
+	_, net := seriesOfGEO(t)
+	dir := t.TempDir()
+	code, out, errs := get(t, net, "--dir", dir, "GSE47792")
+	if code != verifier.ExitFatal || out != "" || !strings.HasPrefix(errs, "colligo get: source ena: accession GSE47792 not found: the number may be mistyped, or be that of a SuperSeries") || !strings.HasSuffix(errs, "\nnothing was downloaded\n") {
+		t.Errorf("exit %d\n%s\n%s", code, out, errs)
+	}
+}
+
 type network func(*http.Request) (*http.Response, error)
 
 func (n network) RoundTrip(r *http.Request) (*http.Response, error) { return n(r) }

@@ -52,6 +52,10 @@ func (e *NotListedError) reason() string {
 		return Why(e.Status, nil)
 	case e.Unconfirmed != nil:
 		return fmt.Sprintf("the number may be mistyped, or withdrawn by the archive, which could not be asked: %v", e.Unconfirmed)
+	case strings.HasPrefix(accession, "GSE"):
+		return "the number may be mistyped, or be that of a SuperSeries, which only joins other series: give the number of each one; a series of microarrays has no reads, and a few series are listed only under the BioProject that their page at GEO names"
+	case strings.HasPrefix(accession, "GSM"):
+		return "the number may be mistyped, or be that of a microarray, which has no reads, or the archive withdrew every run of it; the number of one of its runs tells which"
 	case len(accession) < 3 || accession[1:3] != "RR":
 		return "the number may be mistyped, or the archive withdrew every run of it; the number of one of its runs tells which"
 	}

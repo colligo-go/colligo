@@ -23,16 +23,23 @@ var requiredColumns = []string{
 	"read_count",
 	"base_count",
 	"status",
+	"experiment_alias",
+	"library_strategy",
+	"library_source",
 }
 
 var (
-	md5Pattern  = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	matePattern = regexp.MustCompile(`_[12]\.f(ast)?q\.gz$`)
+	md5Pattern       = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	matePattern      = regexp.MustCompile(`_[12]\.f(ast)?q\.gz$`)
+	geoSamplePattern = regexp.MustCompile(`^GSM[0-9]+`)
 )
 
 type run struct {
 	accession string
+	geoSample string
 	layout    string
+	strategy  string
+	material  string
 	status    string
 	counts    model.RunCounts
 	artifacts []model.Artifact
@@ -153,7 +160,10 @@ func parseRow(subject string, fields map[string]string) (run, []model.Validation
 	}
 	return run{
 		accession: fields["run_accession"],
+		geoSample: geoSamplePattern.FindString(fields["experiment_alias"]),
 		layout:    fields["library_layout"],
+		strategy:  fields["library_strategy"],
+		material:  fields["library_source"],
 		status:    fields["status"],
 		counts:    model.RunCounts{ReadCount: readCount, BaseCount: baseCount},
 		artifacts: artifacts,

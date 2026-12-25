@@ -49,7 +49,7 @@ func TestParseSourceAcceptsWhatPeopleType(t *testing.T) {
 func TestParseSourceRefusesWhatItCannotReadWithAMessageThatHelps(t *testing.T) {
 	cases := map[string]string{
 		"":         "--source takes",
-		"geo:GSE1": "only source today is ena",
+		"geo:GSE1": "only source today is ena, which also takes a number of GEO",
 		"ena:":     "needs an accession",
 		"https://www.ncbi.nlm.nih.gov/sra/SRR10663037":                 "not an ENA address",
 		"https://www.ebi.ac.uk/ebisearch/search?db=x":                  "not a page of the ENA",

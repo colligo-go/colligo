@@ -13,14 +13,18 @@ type RunCounts struct {
 	BaseCount *int64 `json:"base_count"`
 }
 
-// Sample is one run as the source describes it. Layout is the source's own
-// label and is not verified against the files.
+// Sample is one run as the source describes it. Layout and what the library is
+// are the source's own labels and are not verified against the files. GEOSample
+// is the GSM that the run is of, empty when the run is not of GEO.
 type Sample struct {
-	ID           string     `json:"id"`
-	ExperimentID string     `json:"experiment_id"`
-	Accession    string     `json:"accession"`
-	Layout       string     `json:"layout"`
-	SourceStatus string     `json:"source_status"`
-	Declared     RunCounts  `json:"declared"`
-	Artifacts    []Artifact `json:"artifacts"`
+	ID              string     `json:"id"`
+	ExperimentID    string     `json:"experiment_id"`
+	Accession       string     `json:"accession"`
+	GEOSample       string     `json:"geo_sample"`
+	Layout          string     `json:"layout"`
+	LibraryStrategy string     `json:"library_strategy"`
+	LibrarySource   string     `json:"library_source"`
+	SourceStatus    string     `json:"source_status"`
+	Declared        RunCounts  `json:"declared"`
+	Artifacts       []Artifact `json:"artifacts"`
 }

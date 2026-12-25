@@ -154,6 +154,12 @@ The word comes from the NCBI. Its daily list of runs, `SRA_Run_Members.tab`, ope
 
 `colligo recheck --upstream` re-runs only the metadata part of the adapters — cheap, with no download, pure — and compares with what was stored: record status, set of files, published checksums. A divergence becomes a `discrepancy`. It is watching on the source side, a complement to the scrub on the disk side.
 
+### GEO is opened through the ENA
+
+GEO keeps the description of a study, and its reads are in the SRA, which the ENA copies together with the names GEO gave to the study and to each library. So the number of a series is one more thing to ask the ENA, in one request, and what comes back is what every other accession gives: the files, their MD5 and their counts. An adapter for GEO over the E-utilities would take several requests to reach the same runs, and would then have to ask the ENA for the MD5 all the same.
+
+Measured on 2026-12-24 and 25: of 100 series of RNA-seq drawn at random, 88 open by their number and 3 only by the BioProject that their page names; 7 of the other 9 are a SuperSeries, which only joins other series. In 10,543 runs of 170 series, the name of the experiment always begins with the `GSM`, and the names Colligo asks for find every run of every sample. What this route does not give is the supplementary files of GEO and the description of the samples.
+
 ### Structural validation before the rename
 
 The `.part` only becomes the final name after checksum **and** structural validation. This means that the existence of the file under the final name is itself an assertion: "this file passed everything". No downstream pipeline can pick up a half-validated file by accident, because it does not exist under that name.

@@ -31,6 +31,9 @@ func (l live) Get(_ context.Context, endpoint secret.Endpoint, _ *transport.Byte
 		return nil, err
 	}
 	accession := target.Query().Get("accession")
+	if _, search, found := strings.Cut(target.Query().Get("query"), `_alias="`); found {
+		accession, _, _ = strings.Cut(search, `"`)
+	}
 	body, err := os.ReadFile(filepath.Join(fixtures, accession+".tsv"))
 	if err != nil {
 		body, err = os.ReadFile(filepath.Join(fixtures, "ERR0000001-not-found.tsv"))
@@ -56,7 +59,7 @@ func TestUnchangedSourceIsClean(t *testing.T) {
 	if code != exitClean || strings.Contains(out, "DRIFT") {
 		t.Errorf("code %d\n%s", code, out)
 	}
-	if strings.Count(out, "ok ") != 6 {
+	if strings.Count(out, "ok ") != 9 {
 		t.Errorf("every fixture should be reported:\n%s", out)
 	}
 }
@@ -72,7 +75,7 @@ func TestRenamedColumnIsReportedWithoutValues(t *testing.T) {
 	if code != exitDrift {
 		t.Fatalf("code %d\n%s", code, out)
 	}
-	for _, want := range []string{"DRIFT  DRR021374.tsv", "column disappeared: base_count", "column appeared: total_bases", "1 of 6"} {
+	for _, want := range []string{"DRIFT  DRR021374.tsv", "column disappeared: base_count", "column appeared: total_bases", "1 of 9"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -143,6 +146,19 @@ func TestEmptyDirectoryStopsTheJob(t *testing.T) {
 	}
 }
 
+func TestAnAnswerOfNoAccessionStopsTheJob(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{"x.tsv": "", "x.tsv.meta.json": `{"url": "https://www.ebi.ac.uk/ena/portal/api/search?query=1"}`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, errOut := execute(t, dir, live{})
+	if code != exitFailure || !strings.Contains(errOut, "x.tsv: neither the recorded url nor the meta file has an accession") {
+		t.Errorf("code %d\n%s", code, errOut)
+	}
+}
+
 func replaceIn(target, old, replacement string) func(string, []byte) []byte {
 	return func(accession string, body []byte) []byte {
 		if accession != target {
@@ -159,10 +175,13 @@ func TestAStatusChangeIsDriftAndNamesTheValues(t *testing.T) {
 	}
 }
 
-func TestAChangedCountOrMD5IsDrift(t *testing.T) {
+func TestAChangedValueIsDrift(t *testing.T) {
 	for name, mutate := range map[string]func(string, []byte) []byte{
-		"base_count": replaceIn("DRR021374", "\t3454158\t", "\t3454157\t"),
-		"md5":        replaceIn("DRR021374", "8f8e57d7be5e2ad58b836563fe99457e", "0f8e57d7be5e2ad58b836563fe99457e"),
+		"base_count":                           replaceIn("DRR021374", "\t3454158\t", "\t3454157\t"),
+		"md5":                                  replaceIn("DRR021374", "8f8e57d7be5e2ad58b836563fe99457e", "0f8e57d7be5e2ad58b836563fe99457e"),
+		"sample of GEO was empty, is now GSM1": replaceIn("DRR021374", "\tDRX019527\t", "\tGSM1\t"),
+		"library_strategy was AMPLICON, is now WGS":      replaceIn("DRR021374", "\tAMPLICON\t", "\tWGS\t"),
+		"library_source was METAGENOMIC, is now GENOMIC": replaceIn("DRR021374", "\tMETAGENOMIC", "\tGENOMIC"),
 	} {
 		code, out, _ := execute(t, fixtures, live{mutate: mutate})
 		if code != exitDrift || !strings.Contains(out, "DRIFT  DRR021374.tsv") || !strings.Contains(out, name) {
