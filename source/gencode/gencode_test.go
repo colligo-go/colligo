@@ -198,8 +198,8 @@ func TestReleasesAreReadInEveryUsualSpelling(t *testing.T) {
 
 func sourceError(t *testing.T, err error, kind model.SourceErrorKind) {
 	t.Helper()
-	var se *model.SourceError
-	if !errors.As(err, &se) || se.Kind != kind {
+	var sourceErr *model.SourceError
+	if !errors.As(err, &sourceErr) || sourceErr.Kind != kind {
 		t.Fatalf("error %v, want %s", err, kind)
 	}
 }

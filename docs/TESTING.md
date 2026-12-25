@@ -455,6 +455,8 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
 | No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
+| Names of files, JSON keys, flags   | test in `internal/archtest`                        | runs                         |
+| Case of initialisms, receivers     | `staticcheck`, with `staticcheck.conf`             | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
 | Secret in the history              | `gitleaks` in CI and before each commit            | runs                         |
