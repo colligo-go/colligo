@@ -1,8 +1,8 @@
 {% set name = "colligo" %}
-{% set version = "0.3.0" %}
+{% set version = "0.4.0" %}
 {# Filled at release, from the tag: sha256sum of the tarball below, and git rev-list -n 1 v<version>. #}
-{% set sha256 = "d86bf06fc05bc550451ef4be2bccb3e7278faec3a1ef5adc2f128be07a3a5674" %}
-{% set commit = "bd1c7e559d0d8d0838a974b32480399f895cf7c5" %}
+{% set sha256 = "45edfa73deb58d2287a548b2f66fa5b49648865c3835cfa1eb518579edc7e209" %}
+{% set commit = "aeb8ce30b3edc2ddfb8ac52fb8224e7087fe42e8" %}
 
 package:
   name: {{ name }}

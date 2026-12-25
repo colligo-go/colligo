@@ -2,7 +2,7 @@
 
 Two drafts that live here until they are submitted upstream. Neither is a build input of Colligo and neither has been submitted: the bioconda-recipes and nf-core/modules pull requests are separate steps.
 
-Both target `v0.3.0`, the latest release, tagged on 2026-12-07; the recipe pins its tarball. `v0.2.0` was the first release with `--source` and the `schema_version` 2 report that the recipe test and the nf-core module rely on.
+Both target `v0.4.0`, the latest release, tagged on 2026-12-24; the recipe pins its tarball. `v0.2.0` was the first release with `--source` and the `schema_version` 2 report that the recipe test and the nf-core module rely on.
 
 ## `bioconda/`
 
@@ -10,7 +10,7 @@ Both target `v0.3.0`, the latest release, tagged on 2026-12-07; the recipe pins 
 
 **Source: the release tarball, with its checksum.** bioconda requires a checksum for every source, so the recipe downloads the GitHub tarball of tag `v{{ version }}` and pins its `sha256`. A tarball has no `.git`, so `go build` writes no VCS stamp; `build.sh` therefore injects the version and the commit of the tag with `-ldflags -X` into `internal/buildinfo`, which uses them only when the binary has no stamp (a git checkout and `go install …@v…` keep reading the stamp). The code still holds no version constant: without stamp or injection the binary says `colligo dev (unknown)`.
 
-At each release, fill the two values at the top of `meta.yaml`: `sha256` (`sha256sum` of the tarball) and `commit` (`git rev-list -n 1 v<version>`). For `v0.3.0` they are filled: the commit inside the GitHub tarball (`git get-tar-commit-id`) equals the commit of the tag, and `conda-build` 26.9.1 passed against the real GitHub tarball on 2026-12-07, with the version guard of `build.sh` and the three recipe tests (channel conda-forge alone, Go 1.27.4 from `go-nocgo`, `go-licenses` 2.0.1; the bioconda build configuration and `bioconda-utils lint` were not run this time). `v0.2.0` passed the same way on 2026-11-01, with the bioconda build configuration. `build.sh` refuses to build when `commit` is not a 40-character commit, and fails when `colligo version` is not exactly `colligo v<version> (<commit>)`, so a recipe with a missing or wrong value never ships a binary with a wrong version.
+At each release, fill the two values at the top of `meta.yaml`: `sha256` (`sha256sum` of the tarball) and `commit` (`git rev-list -n 1 v<version>`). For `v0.4.0` they are filled: the commit inside the GitHub tarball (`git get-tar-commit-id`) equals the commit of the tag, and `conda-build` 26.11.0 passed against the real GitHub tarball on 2026-12-24, with the version guard of `build.sh` and the three recipe tests (channel conda-forge alone, Go 1.27.5 from `go-nocgo`, `go-licenses` 2.0.1; the bioconda build configuration and `bioconda-utils lint` were not run this time). `v0.3.0` passed the same way on 2026-12-07, and `v0.2.0` on 2026-11-01, with the bioconda build configuration. `build.sh` refuses to build when `commit` is not a 40-character commit, and fails when `colligo version` is not exactly `colligo v<version> (<commit>)`, so a recipe with a missing or wrong value never ships a binary with a wrong version.
 
 Tested on 2026-10-31 with conda-build 25.7.0 and the bioconda build configuration of bioconda-utils 4.1.0, against a tarball made by `git archive` (as GitHub makes its release tarballs) of the branch, with its `sha256` and commit filled in:
 
@@ -43,6 +43,6 @@ Spec consulted on 2026-10-31: [nf-core modules specifications](https://nf-co.re/
 ## What is missing to submit
 
 1. Open the PR to `bioconda/bioconda-recipes` with the recipe under `recipes/colligo/` (the maintainer's action), and confirm there that the bioconda CI may download Go modules during the build (otherwise vendor them).
-2. Once `colligo=0.3.0` is published, add the container lines to `main.nf`, run `nf-test` inside nf-core/modules to create `tests/main.nf.test.snap`, and run `nf-core modules lint` again.
+2. Once `colligo=0.4.0` is published, add the container lines to `main.nf`, run `nf-test` inside nf-core/modules to create `tests/main.nf.test.snap`, and run `nf-core modules lint` again.
 3. Add the `identifier` (bio.tools) to `meta.yml` once Colligo has one.
 4. Open the PR in `nf-core/modules` (the maintainer's action).

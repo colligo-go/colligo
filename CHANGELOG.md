@@ -18,6 +18,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - Library: only the packages that an adapter of a source needs stay public: `model`, `secret`, `logf`, `transport`, `source`, `source/ena`, `source/gencode` and `sourcetest`. The other 22 are in `internal/`, where no other module can import them. The command and its installation do not change.
 - `fetch` leaves out a file that the source declares with a name no disk can hold, longer than 255 bytes, not in UTF-8 or with a control character, as `get` does, and says so. It stayed pending for ever.
 - `colligo attest` reads a manifest of at most 256 MiB, about 300 thousand files, and `colligo manifest export` writes none larger.
+- The bioconda recipe draft pins the `v0.4.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.4.0`.
 
 ## [0.4.0] - 2026-12-24
 
