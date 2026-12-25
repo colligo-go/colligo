@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,10 +88,6 @@ var recordedRuns = []wantRun{
 		{"DRR021374_1.fastq.gz", 730247, "8f8e57d7be5e2ad58b836563fe99457e", true},
 		{"DRR021374_2.fastq.gz", 935734, "670182accbd67c947b86a2d4d8b3aef3", true},
 	}},
-	{"ERR12477684", "PAIRED", 3524, 528600, []wantFile{
-		{"ERR12477684_1.fastq.gz", 102067, "02a4a06a9c0e449b4ec1a3a62f98e127", true},
-		{"ERR12477684_2.fastq.gz", 123411, "06e65620b3ab8992821b8ca985deb125", true},
-	}},
 	{"ERR5060520", "SINGLE", 8014, 1862354, []wantFile{
 		{"ERR5060520_1.fastq.gz", 179620, "a1838e1e2131672cdc59cbd563608ea2", true},
 		{"ERR5060520_2.fastq.gz", 200969, "ac3444e11fd3fa6ebd812aee53428686", true},
@@ -99,6 +96,10 @@ var recordedRuns = []wantRun{
 		{"ERR5514981.fastq.gz", 684, "d3ec59dbfe77d2611589c04903e317f9", false},
 		{"ERR5514981_1.fastq.gz", 90319, "c26407607b230b54ba4111eb1d417d1e", true},
 		{"ERR5514981_2.fastq.gz", 93286, "f7cfd9bc4b536670201509faa4eb5737", true},
+	}},
+	{"ERR12477684", "PAIRED", 3524, 528600, []wantFile{
+		{"ERR12477684_1.fastq.gz", 102067, "02a4a06a9c0e449b4ec1a3a62f98e127", true},
+		{"ERR12477684_2.fastq.gz", 123411, "06e65620b3ab8992821b8ca985deb125", true},
 	}},
 	{"SRR10663037", "PAIRED", 12859, 6454967, []wantFile{
 		{"SRR10663037.fastq.gz", 252, "ee8e642d6f9844f3cf1ae077b1c63058", false},
@@ -447,6 +448,36 @@ func TestFetchSeveralRunsFromOneStudy(t *testing.T) {
 	}
 	if fetched.Experiment.ID != "PRJEB1" || fetched.Experiment.Source != "ena" {
 		t.Errorf("experiment = %+v", fetched.Experiment)
+	}
+}
+
+func TestFetchGivesOneOrderToTheRunsOfAStudy(t *testing.T) {
+	header, one, _ := strings.Cut(string(fixture(t, "DRR021374.tsv")), "\n")
+	_, two, _ := strings.Cut(string(fixture(t, "ERR12477684.tsv")), "\n")
+	_, three, _ := strings.Cut(string(fixture(t, "SRR10663037.tsv")), "\n")
+	bad := strings.Replace(two, "\tPAIRED\t", "\t\t", 1)
+	worse := strings.Replace(strings.Replace(three, "\t12859\t", "\tmany\t", 1), "\tPAIRED\t", "\t\t", 1)
+	nine, ten := strings.ReplaceAll(one, "DRR021374", "DRR9999999"), strings.ReplaceAll(one, "DRR021374", "DRR10000000")
+	var first source.Fetched
+	for i, rows := range [][]string{{one, bad, nine, ten, worse}, {worse, ten, one, nine, bad}, {bad, worse, ten, nine, one}} {
+		body := []byte(header + "\n" + strings.Join(rows, ""))
+		fetched, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "PRJEB1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = fetched
+		}
+		if len(fetched.Issues) != 3 || !reflect.DeepEqual(fetched.Samples, first.Samples) || !slices.Equal(fetched.Issues, first.Issues) {
+			t.Errorf("the rows in another order gave the samples %+v and the issues %+v, and first %+v and %+v", fetched.Samples, fetched.Issues, first.Samples, first.Issues)
+		}
+	}
+	var order []string
+	for _, sample := range first.Samples {
+		order = append(order, sample.Accession)
+	}
+	if want := []string{"DRR021374", "DRR9999999", "DRR10000000", "ERR12477684"}; !slices.Equal(order, want) {
+		t.Errorf("the runs are in the order %v, want %v", order, want)
 	}
 }
 

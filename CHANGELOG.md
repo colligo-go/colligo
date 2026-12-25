@@ -40,6 +40,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.
 - When a study cannot record a run, as on a full disk, the verdict says so, exit 2 as before. `status`, `verify` and `adopt` said that a file was gone or was not the right one, and `recheck` that nothing had changed.
 - `status` shows the command that resumes an interrupted run on a line of its own. It came after a literal `\n`, in the middle of a line.
+- The runs of a study are always in the order of their number. The ENA lists them in another order in each answer, so two `get` of the same study wrote the lines of `samplesheet.csv` in different orders.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
 
 ## [0.4.0] - 2026-12-24

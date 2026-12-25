@@ -2,9 +2,11 @@ package ena
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -79,7 +81,13 @@ func parseReport(body []byte) ([]run, []model.ValidationIssue, error) {
 			runs = append(runs, parsed)
 		}
 	}
+	slices.SortFunc(runs, func(a, b run) int { return byNumber(a.accession, b.accession) })
+	slices.SortStableFunc(issues, func(a, b model.ValidationIssue) int { return byNumber(a.Subject, b.Subject) })
 	return runs, issues, nil
+}
+
+func byNumber(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
 }
 
 type columns struct {
