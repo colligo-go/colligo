@@ -63,13 +63,17 @@ type Duplicate struct {
 	Files []store.FileRecord
 }
 
-// SampleSummary is the funnel of one sample: the files declared, those done
-// or adopted and those whose custody is verified. A superseded file is in none.
+// SampleSummary is the funnel of one sample: the files declared, those done or
+// adopted and those verified, but for the superseded. When the configuration names
+// results, they are Expected of it, and Unprocessed is why it does not have them.
 type SampleSummary struct {
-	Accession  string
-	Declared   int
-	Downloaded int
-	Verified   int
+	Accession   string
+	Reference   bool
+	Declared    int
+	Downloaded  int
+	Verified    int
+	Expected    bool
+	Unprocessed string
 }
 
 // ExperimentSummary is the funnel of an experiment, with the Reason it is not
@@ -109,6 +113,20 @@ type Report struct {
 	Duplicates  []Duplicate
 	Open        []store.OpenDiscrepancy
 	Interrupted *store.Interruption
+}
+
+// Processed counts the samples that have their results, and the ones they are
+// expected of.
+func (e ExperimentSummary) Processed() (processed, expected int) {
+	for _, s := range e.Samples {
+		if s.Expected {
+			expected++
+			if s.Unprocessed == "" {
+				processed++
+			}
+		}
+	}
+	return processed, expected
 }
 
 func (r Report) Counts() map[Custody]int {
@@ -204,11 +222,13 @@ func (r Report) ExitCode(requireComplete bool) int {
 	return verifier.ExitOK
 }
 
-// StatusOptions configures Status. A RecheckWindow of 0 is no window, and Now is
-// the clock both windows are measured with, time.Now when nil.
+// StatusOptions configures Status. A RecheckWindow of 0 is no window, Results
+// without a Table expects none, and Now is the clock both windows are measured
+// with, time.Now when nil.
 type StatusOptions struct {
 	Window        time.Duration
 	RecheckWindow time.Duration
+	Results       Results
 	Now           func() time.Time
 }
 
@@ -282,6 +302,9 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		}
 	}
 	report.Duplicates = Duplicates(files)
+	if opts.Results.Table != "" {
+		return report, expectResults(ctx, st, opts.Results, report.Experiments, all, signals)
+	}
 	return report, nil
 }
 
@@ -460,7 +483,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			if !ok {
 				i = len(s.Samples)
 				samples[f.Sample] = i
-				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample})
+				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, Reference: f.Role == "reference"})
 			}
 			sample := &s.Samples[i]
 			sample.Declared++

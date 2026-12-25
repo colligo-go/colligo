@@ -399,7 +399,7 @@ Colligo guarantees the inputs before the pipeline; Scribo observes the results a
 - **Evidence after the pipeline.** Colligo does not align reads, by decision. A sample with an alignment rate far from the others suggests a swapped organism or a wrong file; Scribo detects the deviation (robust z-score) and records a `suspect` signal. Colligo consumes it as one more assertion, without crossing the boundary of the analysis.
 - **Identity confirmed by genotype.** Output of somalier or NGSCheckMate, compared with the declared, becomes `identity_confirmed` or `identity_mismatch` in custody.
 - **Reprocessing plan.** When `recheck --upstream` invalidates an input, Scribo knows which results and stages depended on it and generates the samplesheet with only the affected samples.
-- **End-to-end completeness.** `status` comes to show the funnel up to "processed".
+- **End-to-end completeness.** `status` shows the funnel up to "processed" (SPEC §14.1).
 - **Scrub priority and `gc` with provenance** (postponed, `BACKLOG.md`), from `result_inputs`.
 - **Corpus of real failures**, from the signals and violations recorded.
 

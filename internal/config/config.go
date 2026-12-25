@@ -75,7 +75,8 @@ type Reference struct {
 	Assets []string
 }
 
-// Results is the [results] section, which only Scribo reads (CONTRACT.md §7).
+// Results is the [results] section: the table that Scribo writes and the fields
+// that every sample must have in it (CONTRACT.md §7).
 type Results struct {
 	Table  string
 	Fields []string
@@ -415,6 +416,9 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		text("table", &cfg.Results.Table)
 		if v, ok := k["fields"]; ok {
 			cfg.Results.Fields = v.list
+		}
+		if cfg.Results.Table == "" || len(cfg.Results.Fields) == 0 {
+			return &KeyError{Line: t.line, Entry: "[results]", Reason: "needs both table and fields, the columns of it that every sample must have a value in"}
 		}
 	case "experiments":
 		var e Experiment

@@ -111,9 +111,18 @@ func TestTheSubsetOfTOML(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Results.Fields, []string{"a", "b"}) || cfg.Results.Table != "té\"" {
 		t.Fatalf("results %+v", cfg.Results)
 	}
-	empty := parse(t, "[results]\nfields = []\n")
-	if empty.Results.Fields == nil || len(empty.Results.Fields) != 0 {
-		t.Fatalf("empty array %#v", empty.Results.Fields)
+	empty := parse(t, "[reference]\nassets = []\n")
+	if empty.Reference.Assets == nil || len(empty.Reference.Assets) != 0 {
+		t.Fatalf("empty array %#v", empty.Reference.Assets)
+	}
+}
+
+func TestAResultsSectionNamesATableAndItsFields(t *testing.T) {
+	for _, src := range []string{"[results]\n", "[results]\ntable = \"qc\"\n", "[results]\nfields = [\"a\"]\n", "[results]\ntable = \"qc\"\nfields = []\n"} {
+		var key *KeyError
+		if _, err := Parse([]byte("[study]\nname = \"demo\"\n"+src), base); !errors.As(err, &key) || key.Line != 3 || key.Entry != "[results]" {
+			t.Errorf("%q: %v", src, err)
+		}
 	}
 }
 

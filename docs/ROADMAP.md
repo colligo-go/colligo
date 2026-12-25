@@ -154,7 +154,7 @@ Scope:
 - Restricted names, before the first restricted source (brought forward from Slice 6, done in 5.10): a name made from a restricted one is restricted too, and no decision reads what a name prints (`CONFIDENTIALITY.md` §3.1); what is created with it is `0600`, a folder `0700` (§5.2); messages and certificates quote no name of its content (§5.7). No restricted study can be opened yet.
 - `source/geo/` via E-utilities; small-file path; profiles `rnaseq`, `tabular` and `singlecell`.
 - `source/encode/`: the ENCODE portal publishes an MD5 per file and marks files `revoked` or `archived`, the condemnation that `recheck --upstream` (M16) exists for.
-- Integration with Scribo (SPEC §14.1): `input_signals` signals in custody (done in 5.11), completeness funnel with `[results]`, scrub prioritised by dependents (done in 5.11).
+- Integration with Scribo (SPEC §14.1): `input_signals` signals in custody, completeness funnel with `[results]`, scrub prioritised by dependents (done in 5.11).
 - Single-cell chemistry declared × observed (M17) and coherence of the supplementary matrix against the GSMs (M18).
 - Local Phase 1 and remote Phase 2 validation; `discrepancies` with severity; `expected_set_hash` (done early, in 3.6b: `fetch` records it, a changed set is `blocking` with the diff in `discrepancies`, and `status` shows a study that holds more or fewer files than the source declares as incomplete); `status --require-complete`, and an export that refuses an incomplete study (done in 5.11).
 

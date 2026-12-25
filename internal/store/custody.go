@@ -38,6 +38,7 @@ type FileRecord struct {
 	Experiment     string
 	Sample         string
 	Role           string
+	SourceStatus   string
 	Origin         string
 	Format         string
 	Name           secret.Name
@@ -55,7 +56,7 @@ type FileRecord struct {
 // Files returns every file of the study, and the ones left out of it, by
 // experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, coalesce(sm.source_status, ''), f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
 		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+leftOut+`
 		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
@@ -73,7 +74,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			size, reads, bases, vsize, inode sql.NullInt64
 			status, url                      string
 		)
-		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
+		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.SourceStatus, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
 			&root, &at, &vsize, &mt, &inode, &supersedes, &f.LeftOut); err != nil {
 			return nil, err
 		}

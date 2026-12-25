@@ -49,6 +49,10 @@ configuration leaves out is named with its reason, and counts for nothing. Nobod
 declared how many files an experiment only adopted has, so that one is never said
 to be complete; colligo verify is what fails when one of its files changes.
 
+When [results] names the table that Scribo writes in the database of the study,
+and the fields of it, every sample must have been processed too: its record is in
+the table, with a value in each field, and none is stale (CONTRACT.md §7).
+
 Nothing on the disk tells that a source withdrew a run or swapped a file, so an
 experiment whose source was last asked longer ago than [upstream]
 recheck_window is said too; colligo recheck --upstream asks it again.
@@ -131,7 +135,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo status: %v\n", err)
 		return verifier.ExitFatal
 	}
-	report, err := custody.Status(ctx, st, custody.StatusOptions{Window: window, RecheckWindow: recheck})
+	report, err := custody.Status(ctx, st, custody.StatusOptions{Window: window, RecheckWindow: recheck, Results: custody.Results(cfg.Results)})
 	code := report.ExitCode(*requireComplete)
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -159,6 +163,8 @@ type sampleStatusDoc struct {
 	Declared   int    `json:"declared"`
 	Downloaded int    `json:"downloaded"`
 	Verified   int    `json:"verified"`
+	Processed  *bool  `json:"processed"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 type experimentStatusDoc struct {
@@ -170,6 +176,7 @@ type experimentStatusDoc struct {
 	Declared   int                `json:"declared"`
 	Downloaded int                `json:"downloaded"`
 	Verified   int                `json:"verified"`
+	Processed  *int               `json:"processed"`
 	Complete   bool               `json:"complete"`
 	Reason     string             `json:"reason,omitempty"`
 	Samples    []sampleStatusDoc  `json:"samples"`
@@ -286,7 +293,15 @@ func statusDocument(r custody.Report, code int) statusDoc {
 			d.Expected = &n
 		}
 		for _, s := range e.Samples {
-			d.Samples = append(d.Samples, sampleStatusDoc{Accession: s.Accession, Declared: s.Declared, Downloaded: s.Downloaded, Verified: s.Verified})
+			sample := sampleStatusDoc{Accession: s.Accession, Declared: s.Declared, Downloaded: s.Downloaded, Verified: s.Verified, Reason: s.Unprocessed}
+			if s.Expected {
+				processed := s.Unprocessed == ""
+				sample.Processed = &processed
+			}
+			d.Samples = append(d.Samples, sample)
+		}
+		if processed, expected := e.Processed(); expected > 0 {
+			d.Processed = &processed
 		}
 		doc.Experiments = append(doc.Experiments, d)
 	}
@@ -331,6 +346,9 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			held = "downloaded or adopted"
 		}
 		line := fmt.Sprintf("%s  %s: %d %s (%s) → %d %s → %d verified", experimentToken(e.Source, e.ID), state, e.Declared, plural(e.Declared, "file", "files"), expected, e.Downloaded, held, e.Verified)
+		if processed, of := e.Processed(); of > 0 {
+			line += fmt.Sprintf(" → %d of %d %s processed", processed, of, plural(of, "sample", "samples"))
+		}
 		if len(e.Empty) > 0 {
 			line += fmt.Sprintf("; %d %s without any file the source lists to download: %s", len(e.Empty), plural(len(e.Empty), "sample", "samples"), strings.Join(e.Empty, ", "))
 		}
@@ -345,7 +363,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		}
 		lines = append(lines, line)
 		for _, sm := range e.Samples {
-			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
+			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d%s", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified, processed(sm)))
 		}
 		lines = append(lines, leftOutLines(e.LeftOut)...)
 		if n := len(e.Outside); n > 0 {
@@ -401,6 +419,16 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 	}
 	lines = append(lines, statusVerdict(r, code))
 	return text.Write(w, theme.NoColor(), lines)
+}
+
+func processed(s custody.SampleSummary) string {
+	switch {
+	case !s.Expected:
+		return ""
+	case s.Unprocessed == "":
+		return " → processed"
+	}
+	return " → not processed: " + s.Unprocessed
 }
 
 func joined(names []secret.Name) string {
