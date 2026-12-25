@@ -5,6 +5,10 @@ Do I have the data I think I have?
 Colligo identifies, verifies and watches genomic data from public and private sources.
 Downloading with an MD5 is a solved problem; knowing what the file *means* is not.
 
+- **identify** — which release, assembly and sequence collection this file actually is, from its content
+- **verify** — it is whole, and it is what the source and you declared
+- **watch** — it still holds, on disk and at the source
+
 ## Install
 
 With [Go](https://go.dev/dl/) 1.26 or newer:
@@ -16,7 +20,7 @@ colligo version
 
 The command goes to `$(go env GOPATH)/bin`, which must be in your `PATH`. It is one program with nothing else to install. It is tested on Linux and WSL; on macOS and Windows it compiles and is not tested, and on Windows only the commands without a study database are meant to work.
 
-## Use
+## Quick start
 
 ```
 colligo check SRR2133898_1.fastq.gz SRR2133898_2.fastq.gz
@@ -29,6 +33,10 @@ colligo check --md5sum md5sum.txt                      # every file of the list 
 colligo identify genome.fa.gz
 colligo compat genome.fa.gz annotation.gtf.gz *.bam    # the same sequences, by name and length? chr1 against 1, GRCh37 against GRCh38
 ```
+
+Colligo helps to read what you type, and says so: an accession taken from a link or deduced from the file names is shown in the report (`Input: accession DRR021374, deduced from the file names`), two runs in one folder are a usage error that lists both instead of a guess, and `colligo check` with no path suggests `colligo check .` instead of checking another folder in silence. A file that is a common mistake (an SRA archive, a BAM, a ZIP, a spreadsheet given as a samplesheet) is named, with what to do. An unknown flag gets "did you mean", and `-h` of each command shows examples and the exit codes.
+
+## Download, and keep a study in time
 
 To download, `colligo get` writes the files of an ENA accession, of a GEO series or sample, or of an ENCODE experiment, checks each one as it arrives against what its source declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. The samplesheet of a GEO series or sample names each run by its `GSM`, so the pipeline joins the runs of one sample. ENCODE goes on listing the files that it revoked or archived: Colligo takes none and says which there are, and `check` and `recheck` fail when one that you have was revoked. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify`, `recheck` and `status` keep every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
 
@@ -43,6 +51,8 @@ colligo status --config colligo.toml                   # declared, downloaded an
 colligo status --config colligo.toml --require-complete || exit   # the first line of an analysis: stops it on part of the data
 ```
 
+## Pin an analysis, hand over a copy
+
 `colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ.
 
 ```
@@ -52,7 +62,7 @@ colligo manifest export --config colligo.toml --out study.json
 colligo attest --manifest study.json --root copy/
 ```
 
-Colligo helps to read what you type, and says so: an accession taken from a link or deduced from the file names is shown in the report (`Input: accession DRR021374, deduced from the file names`), two runs in one folder are a usage error that lists both instead of a guess, and `colligo check` with no path suggests `colligo check .` instead of checking another folder in silence. A file that is a common mistake (an SRA archive, a BAM, a ZIP, a spreadsheet given as a samplesheet) is named, with what to do. An unknown flag gets "did you mean", and `-h` of each command shows examples and the exit codes.
+## Read a report
 
 A failure is stated as a failure, in the first line, with its exit code. This is what `colligo check --source ena:DRR021374 .` prints when read 2 was shortened, a file that is still valid FASTQ:
 
@@ -92,10 +102,12 @@ Explain
 
 Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 interrupted, 5 quick check found nothing in what it read (content not read in full). `verify` does not read a file whose size, time and inode are the ones of its last read: it counts it as unchanged, exits 0 and says so; `--deep` reads every file.
 
-- **identify** — which release, assembly and sequence collection this file actually is, from its content
-- **verify** — it is whole, and it is what the source and you declared
-- **watch** — it still holds, on disk and at the source
+## Tests
 
-Status: early development. `v0.6.0` closes slices 5 and 6: `recheck --upstream` asks the sources again what they declare, GEO and ENCODE open by their own numbers, `compat` says whether files share their coordinates, and a study may hold restricted data without showing a name. Slice 4 (`v0.4.0`) took custody further: `adopt` takes files that came from elsewhere under custody, `verify --scrub` reads a large study a night at a time, and `lock` and `attest` say whether the files of an analysis or of a copy are the ones they should be. Slice 3 (`v0.3.0`) was the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
+`make check` runs what a change must pass, and `docs/CONTRIBUTING.md` says what it needs. `docs/VALIDATION.md` has the results on real data.
+
+## Status
+
+Early development. `v0.6.0` closes slices 5 and 6: `recheck --upstream` asks the sources again what they declare, GEO and ENCODE open by their own numbers, `compat` says whether files share their coordinates, and a study may hold restricted data without showing a name. Slice 4 (`v0.4.0`) took custody further: `adopt` takes files that came from elsewhere under custody, `verify --scrub` reads a large study a night at a time, and `lock` and `attest` say whether the files of an analysis or of a copy are the ones they should be. Slice 3 (`v0.3.0`) was the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
 
 License: MIT.
