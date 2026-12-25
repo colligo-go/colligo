@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -50,6 +51,16 @@ func PairKey(name secret.Name) (stem secret.Name, mate int, ok bool) {
 func SaysMate(name secret.Name) bool {
 	m, _ := splitMate(name)
 	return m != nil && (strings.HasSuffix(m[2], "R") || runAccession.MatchString(m[1]))
+}
+
+// RunKey is the key of what a file name has before its first dot, underscore
+// or hyphen, where the archives write the run.
+func RunKey(name secret.Name) fsaccess.Key {
+	base := baseOf(name)
+	if end := strings.IndexAny(base, "._-"); end >= 0 {
+		base = base[:end]
+	}
+	return fsaccess.KeyOf(secret.NewName(base).Raw)
 }
 
 // MateName returns the base name, without the directory, that the other mate

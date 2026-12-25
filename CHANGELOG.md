@@ -22,6 +22,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
 
 ## [0.4.0] - 2026-12-24
