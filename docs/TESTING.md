@@ -171,7 +171,7 @@ This is the item of highest value per line written against a bug that nobody ima
 
 **Idempotence of `files.id`.** Fetch the same fixture twice → the same id, no duplicate row.
 
-**Manifest and attestation.** A manifest exported and re-attested against its own collection always matches. Corrupt a known group → the attestation points at exactly that index (`TestAStudyAttestsAgainstItsOwnManifestAndACorruptedGroupIsNamed` in `internal/custody/`, `TestADamagedByteIsNamedByItsGroup` in `internal/manifest/`, at the first and the last byte of a group).
+**Manifest and attestation.** A manifest exported and re-attested against its own collection always matches. Corrupt a known group → the attestation points at exactly that index (`TestAStudyAttestsAgainstItsOwnManifestAndACorruptedGroupIsNamed` in `internal/custody/`, `TestADamagedByteIsNamedByItsGroup` in `internal/manifest/`, at the first and the last byte of a group). Lose a file of the study → no manifest is written, and the one `--permissive` writes says so to who attests a copy (`TestAManifestSaysWhichFilesNoLongerHaveTheTrustOfTheStudy`).
 
 **Lock.** Replace a reference by another release → one line of `colligo.lock` changes (`TestTradingOneReleaseForAnotherChangesOneLineOfTheLock`). The lock of a study and the one of its files, given as paths, are the same bytes (`TestTheLockOfAStudyIsTheOneOfItsFiles`). What `lockfile.Write` writes, `lockfile.Read` reads back, for any name.
 

@@ -82,16 +82,16 @@ func Lock(args []string, stdout, stderr io.Writer) int {
 	}
 	return onHoldings(s, fs, stderr, "nothing was pinned", func(h holdings) (answer, error) {
 		res, err := custody.Pin(h.held, place, s.permissive)
-		return answer{res.ExitCode(s.permissive), func(code int) error { return emitLock(stdout, res, h.left, place.Lock, code, s) }}, err
+		return answer{res.ExitCode(s.permissive), func(code int) error { return emitLock(stdout, res, h.report.LeftOut(), place.Lock, code, s) }}, err
 	})
 }
 
 type holdings struct {
-	ctx   context.Context
-	cfg   config.Config
-	store *store.Store
-	held  []custody.Holding
-	left  []manifest.LeftOut
+	ctx    context.Context
+	cfg    config.Config
+	store  *store.Store
+	held   []custody.Holding
+	report custody.Report
 }
 
 type answer struct {
@@ -123,10 +123,10 @@ func onHoldings(s *fetchSettings, fs *flag.FlagSet, stderr io.Writer, nothing st
 		return code
 	}
 	defer st.Close()
-	held, left, err := custody.Holdings(ctx, st, custody.StatusOptions{Window: window})
+	held, report, err := custody.Holdings(ctx, st, custody.StatusOptions{Window: window})
 	var did answer
 	if err == nil {
-		did, err = act(holdings{ctx, cfg, st, held, left})
+		did, err = act(holdings{ctx, cfg, st, held, report})
 	}
 	code = did.code
 	var misplaced *lockfile.PlaceError

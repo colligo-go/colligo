@@ -152,6 +152,24 @@ func (r Report) LeftOut() []manifest.LeftOut {
 	return out
 }
 
+// Shortfalls is why each experiment that is not complete is not.
+func (r Report) Shortfalls() []manifest.Shortfall {
+	var out []manifest.Shortfall
+	for _, e := range r.Experiments {
+		if !e.Complete {
+			out = append(out, manifest.Shortfall{Experiment: e.ID, Reason: e.Reason})
+		}
+	}
+	return out
+}
+
+// Lacking reports whether an experiment is known to lack something. One that
+// only adopt made is not complete, since nobody counted its files, and that
+// alone is not known to be a lack.
+func (r Report) Lacking() bool {
+	return slices.ContainsFunc(r.Shortfalls(), func(s manifest.Shortfall) bool { return s.Reason != uncounted })
+}
+
 // Complete reports whether the study holds files and every experiment is
 // complete (RELIABILITY.md M6).
 func (r Report) Complete() bool { return r.Incomplete() == "" }
@@ -460,6 +478,8 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 	return out
 }
 
+const uncounted = "no source has declared how many files the experiment has"
+
 func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDiscrepancy) string {
 	fetched := s.Declared - s.Adopted
 	some := func(is func(FileCustody) bool) bool { return slices.ContainsFunc(held, is) }
@@ -496,7 +516,7 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 	case len(pending) > 0:
 		return "a blocking finding is open"
 	case s.ExpectedFileCount < 0:
-		return "no source has declared how many files the experiment has"
+		return uncounted
 	case len(held) == 0 && !slices.ContainsFunc(s.LeftOut, func(l manifest.LeftOut) bool { return l.Run != "" }):
 		return "the experiment holds no file"
 	}

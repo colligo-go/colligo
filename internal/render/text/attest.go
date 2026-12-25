@@ -84,6 +84,9 @@ func (v attestView) checked() []string {
 	if out := v.leftOut(); out != "" {
 		not = append(not, out)
 	}
+	if short := v.incomplete(); short != "" {
+		not = append(not, short)
+	}
 	if doubted := v.doubted(); doubted != "" {
 		not = append(not, doubted)
 	}
@@ -102,6 +105,17 @@ func (v attestView) leftOut() string {
 		said[i] = fmt.Sprintf("%s (%s)", l.Subject(), l.Reason)
 	}
 	return "what the study goes without: " + strings.Join(said, ", ")
+}
+
+func (v attestView) incomplete() string {
+	if len(v.Manifest.Incomplete) == 0 {
+		return ""
+	}
+	said := make([]string, len(v.Manifest.Incomplete))
+	for i, s := range v.Manifest.Incomplete {
+		said[i] = fmt.Sprintf("%s (%s)", s.Experiment, s.Reason)
+	}
+	return "the rest of the study, which was not complete when it wrote the manifest: " + strings.Join(said, ", ")
 }
 
 func (v attestView) doubted() string {

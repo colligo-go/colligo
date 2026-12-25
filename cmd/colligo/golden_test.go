@@ -275,6 +275,12 @@ func goldenCases() []goldenCase {
 				{Experiment: "PRJEB0001", File: secret.NewName("sample_R3.fastq"), Reason: "the source no longer declares it"},
 			}
 		})},
+		{"attest-part-of-a-study", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			m.Incomplete = []manifest.Shortfall{
+				{Experiment: "PRJEB0001", Reason: "not every declared file is downloaded"},
+				{Experiment: "EGAD1", Reason: "no source has declared how many files the experiment has"},
+			}
+		})},
 		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "known.fa", []byte(cliFasta))
 			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))

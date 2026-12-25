@@ -857,6 +857,7 @@ With one connection, the default, a cut still ends the attempt, and the next one
 - `derived[]`: `id`, `builder`, `builder_version`, `params_hash`, `parents[]`; empty until a study records derived files
 - `references[]`: `file_id`, `asset_kind`, `assembly`, `release`, `release_confidence`; `chromosome_naming`, `seqcol_digest` and `coord_digest` enter with `compat` (Slice 6)
 - `left_out[]`: `experiment`, `run` or `file`, `reason`; what the configuration leaves out of the study (§14), of which `files[]` has nothing
+- `incomplete[]`: `experiment`, `reason`; the experiments that were not complete when the manifest was written, so that `files[]` is not all there is, with the reason `status` gives (§16)
 
 It never contains: salt, credential, URL of a restricted study, real name of a restricted study.
 
@@ -958,7 +959,7 @@ type     = "rnaseq"
 left_out = ["ERR0000002: suppressed by the archive"]
 ```
 
-- `[study] mode = "permissive"` is `--permissive` of `fetch`, `adopt`, `verify` and `recheck`; the flag prevails over it.
+- `[study] mode = "permissive"` is `--permissive` of `fetch`, `adopt`, `verify`, `recheck`, `lock --config` and `manifest export`; the flag prevails over it.
 - `[download] workers` is how many files `fetch` downloads at the same time, and `connections` how many connections each one may arrive over; both stay inside the limit of the domain (§12).
 - `[download] retry_max` is how many times in a row a download is tried again without verifying a new group before it is `abandoned` (§5).
 - `[verify] workers` is how many files `verify` and `adopt` read at the same time, and `scrub_io_cap` how many bytes one `verify --scrub` reads (§7). A size counts in thousands: `1KB` is 1,000 bytes (`config.Size`).
@@ -1129,7 +1130,7 @@ The `--json` document of `get` (`internal/render/json.GetSchemaVersion`, 1) is a
 `colligo attest --manifest <manifest.json> [--root <dir>]` compares the files of a folder with the manifest that came with them (§13): no database, no configuration and no network. The library is `manifest.Attest`.
 
 - **Flags.** `--root` (the folder of the manifest by default), `--jobs`, `--json`, `--quiet`, `--verbose` and `--color`. A path argument is a usage error: the manifest says which files to read.
-- **Output.** A verdict (`✓ CONFORMS  3 files of the study demo are what its manifest lists  exit 0`, `✗ DOES NOT CONFORM`, `✗ NOTHING ATTESTED` for a manifest without files), a line per file that does not conform with its state and the reason (`✗ aligned.bam  diverging: groups 0 and 2 of 4 differ`), the ones that do with `--verbose`, checked and not checked, and a footer with the count of each state, the bytes read and the date of the manifest. Under "Not checked" are the files the manifest does not list, what the study goes without with the reason and, when there are such, how many files that conform the study itself did not hold as `verified` when it wrote the manifest. `--json` writes `{schema_version: 1, manifest, root, study_id, created_at, files[]: {id, name, state, diverging_groups, reason, custody_state}, left_out[]: {experiment, run or file, reason}, exit_code}`.
+- **Output.** A verdict (`✓ CONFORMS  3 files of the study demo are what its manifest lists  exit 0`, `✗ DOES NOT CONFORM`, `✗ NOTHING ATTESTED` for a manifest without files), a line per file that does not conform with its state and the reason (`✗ aligned.bam  diverging: groups 0 and 2 of 4 differ`), the ones that do with `--verbose`, checked and not checked, and a footer with the count of each state, the bytes read and the date of the manifest. Under "Not checked" are the files the manifest does not list, what the study goes without with the reason, the experiments that were not complete with the reason (`the rest of the study, which was not complete when it wrote the manifest: PRJEB0001 (not every declared file is downloaded)`) and, when there are such, how many files that conform the study itself did not hold as `verified` when it wrote the manifest. `--json` writes `{schema_version: 1, manifest, root, study_id, created_at, files[]: {id, name, state, diverging_groups, reason, custody_state}, left_out[]: {experiment, run or file, reason}, incomplete[]: {experiment, reason}, exit_code}`. An entry of `incomplete[]` changes no exit code: the files that were sent are what the manifest lists, and the verdict is about them.
 
 | Exit | When                                                                                            |
 | ---- | ----------------------------------------------------------------------------------------------- |
@@ -1407,14 +1408,15 @@ An adopted file never stands for one the source declared. An experiment whose ev
 - **Configuration.** `--config`, `--db`, `--journal-mode` and `COLLIGO_DB_PATH` as for `fetch`. `--out` is required. `--root` is the folder the names are relative to, by default the folder of the study. No argument.
 - **Before it starts.** A file under the name of `--out` that is not a manifest of colligo is not replaced, and is a usage error.
 - **The run.** One row of `tool_runs` with `step` `manifest`, and the lock of the study (§5), so the manifest is of one state of the study.
-- **Output.** `colligo manifest export: 3 files of the study demo: 2 verified, 1 adopted`, a line per file that is `invalid`, `stale` or `unverified` with its reason, one per entry of `left_out[]`, and a verdict, which names the folder of the outboards when there is one and counts what is left out. `--quiet` keeps the verdict. There is no `--json`: the manifest is the document.
+- **A study that is not complete** (`RELIABILITY.md` M6, session 5.11) is not exported, by the meaning of complete that `status` has: nothing is written, and a manifest an earlier export left there is as it was. `--permissive`, or `[study] mode`, writes it, and `incomplete[]` says of each experiment why it was not complete. An experiment that only `adopt` made is never complete, because no source counted its files, and nothing is known to be missing from it: it does not keep the study from being exported, and it is in `incomplete[]` as well.
+- **Output.** `colligo manifest export: 3 files of the study demo: 2 verified, 1 adopted`, a line per file that is `invalid`, `stale` or `unverified` with its reason, one per entry of `left_out[]`, one per experiment that is not complete (`! ena:PRJEB0001  not complete: not every declared file is downloaded`), and a verdict: `✓ WRITTEN`, `! WRITTEN  <manifest.json>, of a study that is not complete` or `✗ NOT WRITTEN`. The first two name the folder of the outboards when there is one and count what is left out. `--quiet` keeps the verdict. There is no `--json`: the manifest is the document.
 
 | Exit | When                                                                                                                                   |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | the manifest was written, whatever the custody of its files                                                                            |
+| 0    | the manifest was written: the study is complete, or lacks only the count of what was adopted, or `--permissive` was given              |
 | 1    | usage or configuration, no study database, a file outside `--root`, or another colligo process working on the study (§5)                |
-| 2    | fatal: the disk or the database failed, or what the study kept of a file does not lead to its root                                     |
-| 3    | blocking: the study holds no file, or the clock is behind the last event of the study (M13)                                            |
+| 2    | fatal: a file is gone or no longer matches what was verified, even when `--permissive` wrote the manifest; the disk or the database failed; what the study kept of a file does not lead to its root |
+| 3    | blocking: the study is not complete or holds no file, or the clock is behind the last event of the study (M13)                         |
 | 4    | interrupted                                                                                                                            |
 
 ---

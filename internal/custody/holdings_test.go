@@ -15,6 +15,7 @@ import (
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -122,11 +123,11 @@ func (s *study) export(out, root string) (manifest.Manifest, error) {
 	s.t.Helper()
 	st, run := s.open("manifest")
 	defer st.Close()
-	held, left, err := Holdings(context.Background(), st, StatusOptions{Window: window})
+	held, report, err := Holdings(context.Background(), st, StatusOptions{Window: window})
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	m, err := Export(context.Background(), st, held, left, "demo", secret.NewName(out), secret.NewName(root))
+	m, err := Export(context.Background(), st, held, report, "demo", secret.NewName(out), secret.NewName(root))
 	return m, errors.Join(err, run.End(0))
 }
 
@@ -208,6 +209,37 @@ func TestAManifestSaysWhatTheLastReadFoundAndHowFarItIsTrusted(t *testing.T) {
 	}
 	if want := map[string]string{mateOne: "stale", mateTwo: "unverified", big: "invalid"}; !maps.Equal(states, want) {
 		t.Fatalf("custody %v, want %v", states, want)
+	}
+}
+
+func TestAManifestSaysWhyTheStudyWasNotComplete(t *testing.T) {
+	s := fetched(t)
+	s.adopt("ega", "EGAD1", "S1", "mine.fastq.gz", model.StatusAdopted)
+	const uncounted = "no source has declared how many files the experiment has"
+	for _, c := range []struct {
+		change string
+		want   []manifest.Shortfall
+		lacks  bool
+	}{
+		{`SELECT 1`, []manifest.Shortfall{{Experiment: "EGAD1", Reason: uncounted}}, false},
+		{`UPDATE files SET status = 'failed' WHERE origin = 'adopted'`, []manifest.Shortfall{{Experiment: "EGAD1", Reason: "not every adopted file is under custody"}}, true},
+		{`UPDATE files SET status = CASE origin WHEN 'adopted' THEN 'adopted' ELSE 'failed' END`, []manifest.Shortfall{{Experiment: "EGAD1", Reason: uncounted}, {Experiment: "PRJEB0001", Reason: "not every declared file is downloaded"}}, true},
+	} {
+		s.exec(c.change)
+		if r := s.status(StatusOptions{}); r.Lacking() != c.lacks || !reflect.DeepEqual(r.Shortfalls(), c.want) {
+			t.Errorf("%s: lacking %v, %+v", c.change, r.Lacking(), r.Shortfalls())
+		}
+		out := filepath.Join(t.TempDir(), "m.json")
+		if _, err := s.export(out, s.root); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.attest(out).Manifest.Incomplete; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: the manifest says %+v", c.change, got)
+		}
+	}
+	whole := fetched(t)
+	if m, err := whole.export(filepath.Join(t.TempDir(), "m.json"), whole.root); err != nil || m.Incomplete == nil || len(m.Incomplete) != 0 || whole.status(StatusOptions{}).Lacking() {
+		t.Errorf("a complete study: %+v (%v)", m.Incomplete, err)
 	}
 }
 

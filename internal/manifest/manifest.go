@@ -40,6 +40,7 @@ type Manifest struct {
 	Derived        []struct{}  `json:"derived"`
 	References     []Reference `json:"references"`
 	LeftOut        []LeftOut   `json:"left_out"`
+	Incomplete     []Shortfall `json:"incomplete"`
 }
 
 // File is a file of the study, whose name is relative to one folder. Without a
@@ -84,6 +85,13 @@ type LeftOut struct {
 	Reason     string      `json:"reason"`
 }
 
+// Shortfall is the reason an experiment was not complete when the study wrote
+// its manifest, which then does not list all that there is.
+type Shortfall struct {
+	Experiment string `json:"experiment"`
+	Reason     string `json:"reason"`
+}
+
 // Subject is what is left out: the run, or the name of the file.
 func (l LeftOut) Subject() string {
 	if l.Run != "" {
@@ -98,7 +106,7 @@ func New(study string, at time.Time) Manifest {
 		SchemaVersion: SchemaVersion, StudyID: study, Classification: "public",
 		CreatedAt: at.UTC().Format(time.RFC3339),
 		Tool:      Tool{Version: buildinfo.Version(), GitSHA: buildinfo.GitSHA()},
-		Files:     []File{}, Derived: []struct{}{}, References: []Reference{}, LeftOut: []LeftOut{},
+		Files:     []File{}, Derived: []struct{}{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
 	}
 }
 

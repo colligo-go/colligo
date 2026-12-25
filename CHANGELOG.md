@@ -16,6 +16,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- `colligo manifest export` refuses a study that is not complete, exit 3: who receives 47 files of 50 and a manifest of 47 cannot see that three are missing. `--permissive`, or `mode = "permissive"` in `[study]`, writes the manifest, which says in `incomplete` why each experiment was not complete; `attest` repeats it, and its JSON has `incomplete`. An export over a damaged or missing file is exit 2, also with the flag. It wrote the manifest and exited 0 in every case.
 - `status` calls a study complete only when it has every file that its source declares, each one as it was last read, and nothing `blocking` is open. A study with a file that failed a check, was gone from its path or had changed on disk was `COMPLETE`, or `complete` in the JSON, while `fetch` called it incomplete.
 - Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`. For a run that the ENA no longer lists, `ftp.ncbi.nlm.nih.gov` and `ddbj.nig.ac.jp` are asked too.
 - The messages about the configuration name the line, the section and the key, never the value, and the ones about a redirect name its host alone.

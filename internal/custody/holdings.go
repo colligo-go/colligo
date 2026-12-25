@@ -26,16 +26,16 @@ type Holding struct {
 }
 
 // Holdings returns what the study holds at the time of opts, from the store and
-// the stat of each file under custody, and what its configuration leaves out. It
-// reads no content and writes nothing.
-func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holding, []manifest.LeftOut, error) {
+// the stat of each file under custody, and the report of its state. It reads no
+// content and writes nothing.
+func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holding, Report, error) {
 	report, err := Status(ctx, st, opts)
 	if err != nil {
-		return nil, nil, err
+		return nil, report, err
 	}
 	assets, err := st.ReferenceAssets(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, report, err
 	}
 	fatal := map[store.FileID]bool{}
 	for _, d := range report.Open {
@@ -52,13 +52,13 @@ func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holdi
 		}
 		stored, err := st.Facts(ctx, f.Root)
 		if err != nil {
-			return nil, nil, err
+			return nil, report, err
 		}
 		if out[i].Content, err = facts.Kept(f.Root, stored); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", f.Path, err)
+			return nil, report, fmt.Errorf("%s: %w", f.Path, err)
 		}
 	}
-	return out, report.LeftOut(), nil
+	return out, report, nil
 }
 
 // LockEntry is the line of the file in a lock, under the name it has there.
@@ -128,15 +128,16 @@ func (p Pinned) ExitCode(permissive bool) int {
 	return verifier.ExitOK
 }
 
-// Export writes the manifest of the files held, and of what is left out, at out,
-// with their names relative to root, and the outboards beside it. A file that is
-// no longer trusted keeps what its last read found, and its custody says so.
-func Export(ctx context.Context, st *store.Store, held []Holding, left []manifest.LeftOut, study string, out, root secret.Name) (manifest.Manifest, error) {
+// Export writes the manifest of the files held at out, with their names relative
+// to root, what the report says is left out or not complete, and the outboards.
+// A file that is no longer trusted keeps what its last read found.
+func Export(ctx context.Context, st *store.Store, held []Holding, report Report, study string, out, root secret.Name) (manifest.Manifest, error) {
 	if err := manifest.Replaceable(out); err != nil {
 		return manifest.Manifest{}, err
 	}
 	m := manifest.New(study, time.Now())
-	m.LeftOut = append(m.LeftOut, left...)
+	m.LeftOut = append(m.LeftOut, report.LeftOut()...)
+	m.Incomplete = append(m.Incomplete, report.Shortfalls()...)
 	files := make([]secret.Name, len(held))
 	for i, h := range held {
 		files[i] = h.Name
