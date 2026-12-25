@@ -26,10 +26,10 @@ func adoptedID(sample SampleID, rel string) FileID { return FileID(idOf(string(s
 
 func pairOf(sample SampleID, rel string) string {
 	stem, _, ok := format.PairKey(secret.NewName(rel))
-	if !ok || !strings.HasSuffix(stem, "_#") {
+	if !ok || !fsaccess.HasSuffix(stem.Raw, "_#") {
 		return ""
 	}
-	return idOf(string(sample), stem)
+	return idOf(string(sample), fsaccess.Reveal(stem.Raw))
 }
 
 // DeclareAdopted records the experiment, the samples and the files the study
@@ -38,7 +38,7 @@ func pairOf(sample SampleID, rel string) string {
 func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample, files []AdoptedFile) ([]FileID, error) {
 	ids, paths := make([]FileID, len(files)), make([]string, len(files))
 	for i, f := range files {
-		rel, err := fsaccess.Rel(secret.NewName(r.s.root).Raw, f.Name.Raw)
+		rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
 		if err != nil {
 			return nil, fmt.Errorf("file %s: %w", f.Name, err)
 		}

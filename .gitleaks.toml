@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "key-in-address"
+description = "API key in the query of an address, the way NCBI takes it"
+regex = '''[?&]api[_-]?key=([0-9A-Za-z_-]{16,})'''
+keywords = ["key="]

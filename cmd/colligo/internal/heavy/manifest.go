@@ -79,7 +79,7 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 	return onHoldings(s, fs, stderr, "no manifest was written", func(h holdings) (answer, error) {
 		folder := secret.NewName(root)
 		if root == "" {
-			folder = rootOf(h.cfg)
+			folder = h.cfg.Study.DB.Dir()
 		}
 		if len(h.held) == 0 {
 			return answer{verifier.ExitIncomplete, func(code int) error {

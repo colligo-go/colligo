@@ -231,7 +231,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 	for _, f := range r.Superseded {
 		paths[f.ID] = f.Path
 		d := supersededDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample}
-		if f.By.String() != "" {
+		if f.By != (secret.Name{}) {
 			by := f.By
 			d.By = &by
 		}
@@ -312,7 +312,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 	}
 	lines = append(lines, duplicateLines(r.Duplicates)...)
 	for _, f := range r.Superseded {
-		if f.By.String() == "" {
+		if f.By == (secret.Name{}) {
 			lines = append(lines, fmt.Sprintf("  ~ %s  superseded: the source replaced it before its download ended; colligo fetch downloads the new one beside it", f.Path))
 			continue
 		}

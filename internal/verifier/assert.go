@@ -11,6 +11,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -92,7 +93,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		}
 	}
 	var out []model.Assertion
-	if strings.HasSuffix(name.String(), partialSuffix) {
+	if fsaccess.HasSuffix(name.Raw, partialSuffix) {
 		out = append(out, newAssertion(diagnoses.InputPartial, false, diagnoses.Values{Declared: "a finished download", Observed: partialSuffix}))
 	}
 	if exp.Lock != nil {
@@ -102,7 +103,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
 		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
 		{ids: []string{diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
-			return structureStage(res, declared, wholeFileConfirmedBy(out))
+			return structureStage(name, res, declared, wholeFileConfirmedBy(out))
 		}},
 		{ids: []string{diagnoses.FormatUnknown, diagnoses.FormatDeclared}, run: func() []model.Assertion { return formatStage(res, declared) }},
 		{ids: []string{diagnoses.CountMismatch}, run: func() []model.Assertion { return countStage(res, exp) }},
@@ -224,7 +225,14 @@ func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
 	return newAssertion(diagnoses.BGZFEOFMissing, passed, diagnoses.Values{Declared: "end-of-file block", Observed: observed})
 }
 
-func structureStage(res facts.Result, declared, confirmedBy string) []model.Assertion {
+func quoted(from secret.Name, text string) string {
+	if from.Restricted() && text != "" {
+		return "[REDACTED]"
+	}
+	return text
+}
+
+func structureStage(file secret.Name, res facts.Result, declared, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
 	if unread(declared) {
 		content = nil
@@ -243,7 +251,7 @@ func structureStage(res facts.Result, declared, confirmedBy string) []model.Asse
 	}
 	if content != nil && content.Format == format.ContentFasta {
 		name := repeatedName(res)
-		out = append(out, newAssertion(diagnoses.SequenceNameRepeated, name == "", diagnoses.Values{Declared: "each name once", Observed: name}))
+		out = append(out, newAssertion(diagnoses.SequenceNameRepeated, name == "", diagnoses.Values{Declared: "each name once", Observed: quoted(file, name)}))
 	}
 	if container != nil && container.EOFBlock != nil {
 		out = append(out, eofBlockAssertion(*container.EOFBlock, confirmedBy))

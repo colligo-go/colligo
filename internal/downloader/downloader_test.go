@@ -344,9 +344,11 @@ func TestPermanentErrorsStopTheCall(t *testing.T) {
 	}
 }
 
-func TestARedirectOutOfHTTPSIsNotTriedAgain(t *testing.T) {
-	if !permanent(&transport.InsecureRedirectError{}) {
-		t.Fatal("the same server answers the same redirect")
+func TestARefusedAddressIsNotTriedAgain(t *testing.T) {
+	for _, err := range []error{&transport.InsecureRedirectError{}, &transport.ForeignHostError{}} {
+		if !permanent(err) {
+			t.Errorf("%T: the same server answers the same redirect", err)
+		}
 	}
 }
 
@@ -769,7 +771,7 @@ func TestCancelledDownloadSavesTheSafeOffset(t *testing.T) {
 }
 
 func TestNewRejectsInvalidOptions(t *testing.T) {
-	c, _ := transport.New()
+	c, _ := transport.New([]string{"ebi.ac.uk"})
 	if _, err := New(nil); err == nil {
 		t.Error("nil transport accepted")
 	}

@@ -22,17 +22,6 @@ func TestRevealCallsFnWithAnFSAccess(t *testing.T) {
 	}
 }
 
-func TestResolvePlacesAPathNextToTheNamedFile(t *testing.T) {
-	name := func(FSAccess) string { return "study/inputs/samples.csv" }
-	if got, want := Resolve(name, "reads/r1.fq"), "study/inputs/reads/r1.fq"; got != want {
-		t.Fatalf("Resolve() = %q, want %q", got, want)
-	}
-	bare := func(FSAccess) string { return "samples.csv" }
-	if got, want := Resolve(bare, "r1.fq"), "r1.fq"; got != want {
-		t.Fatalf("Resolve() = %q, want %q", got, want)
-	}
-}
-
 func TestAKeyIsTheAbsolutePathAndNeverPrintsIt(t *testing.T) {
 	here, err := os.Getwd()
 	if err != nil {
@@ -51,6 +40,40 @@ func TestAKeyIsTheAbsolutePathAndNeverPrintsIt(t *testing.T) {
 	for _, printed := range []string{fmt.Sprint(want), fmt.Sprintf("%#v", want), fmt.Sprintf("%+v", want)} {
 		if strings.Contains(printed, "r1.fq") {
 			t.Errorf("a key prints its path: %s", printed)
+		}
+	}
+}
+
+func TestANameIsAskedAboutWithoutBeingShown(t *testing.T) {
+	name := func(FSAccess) string { return "study/reads.fastq.gz.part" }
+	if !HasSuffix(name, ".part") || HasSuffix(name, ".gz") {
+		t.Error("HasSuffix does not read the end of the name")
+	}
+	if !HasBase(name, "reads.fastq.gz.part") || HasBase(name, "study/reads.fastq.gz.part") || HasBase(name, "study") {
+		t.Error("HasBase does not read the last element of the name")
+	}
+}
+
+func TestAFileNameStaysInItsFolder(t *testing.T) {
+	for raw, reason := range map[string]string{
+		"":                       "is not a file name",
+		".":                      "is not a file name",
+		"..":                     "is not a file name",
+		"../patient-7.fastq":     "holds a separator",
+		`run\patient-7.fastq`:    "holds a separator",
+		"patient-7\x00.fastq":    "a NUL byte",
+		"patient-7\xff":          "is not UTF-8",
+		"patient-7\x1b[2K.fastq": "holds a control character",
+		strings.Repeat("7", 256): "is longer than 255 bytes",
+	} {
+		err := CheckFileName(func(FSAccess) string { return raw })
+		if err == nil || !strings.Contains(err.Error(), reason) || strings.Contains(err.Error(), "patient") {
+			t.Errorf("%q: %v, want one that %s and does not show the name", raw, err, reason)
+		}
+	}
+	for _, raw := range []string{"SRR1_1.fastq.gz", ".hidden", "a b.fastq", strings.Repeat("7", 255)} {
+		if err := CheckFileName(func(FSAccess) string { return raw }); err != nil {
+			t.Errorf("%q: %v", raw, err)
 		}
 	}
 }

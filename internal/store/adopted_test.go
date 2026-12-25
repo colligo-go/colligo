@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +39,7 @@ func declareAdopted(t *testing.T, s *Store, run *Run, rels ...string) []FileID {
 	sample := Sample{Experiment: "EXP1", Accession: "S1", Role: "run"}
 	var files []AdoptedFile
 	for _, rel := range rels {
-		files = append(files, AdoptedFile{Sample: sample.ID(), Name: secret.NewName(filepath.Join(s.root, rel))})
+		files = append(files, AdoptedFile{Sample: sample.ID(), Name: s.root.Join(secret.NewName(rel))})
 	}
 	ids, err := run.DeclareAdopted(ctx, Experiment{ID: "EXP1", Source: "ega", Type: "unknown"}, []Sample{sample}, files)
 	if err != nil {
@@ -245,12 +244,12 @@ func TestADownloadNeverTakesThePlaceOfAnAdoptedFile(t *testing.T) {
 	if err := run.SaveSample(ctx, sample); err != nil {
 		t.Fatal(err)
 	}
-	f := File{Sample: sample.ID(), URL: url, Name: secret.NewName(filepath.Join(s.root, "PRJ1", "SRR0000001_1.fastq.gz"))}
+	f := File{Sample: sample.ID(), URL: url, Name: s.root.Join(secret.NewName("PRJ1/SRR0000001_1.fastq.gz"))}
 	var held *AdoptedPathError
 	if _, err := run.SaveFile(ctx, f); !errors.As(err, &held) || held.Severity() != model.Blocking {
 		t.Fatalf("got %v", err)
 	}
-	f.Name = secret.NewName(filepath.Join(s.root, "PRJ1", "elsewhere.fastq.gz"))
+	f.Name = s.root.Join(secret.NewName("PRJ1/elsewhere.fastq.gz"))
 	if _, err := run.SaveFile(ctx, f); err != nil {
 		t.Fatalf("the refusal ended the run: %v", err)
 	}

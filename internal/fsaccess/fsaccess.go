@@ -6,12 +6,17 @@ package fsaccess
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"runtime"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
+
+const maxNameBytes = 255
 
 type FSAccess struct{}
 
@@ -24,40 +29,20 @@ func Reveal(fn func(FSAccess) string) string { return fn(newFSAccess()) }
 // set and Dir clear, so a walk never follows it. Special is a pipe, a socket
 // or a device, where opening or reading can wait forever.
 type Entry struct {
-	Path    string
+	Base    string
 	Dir     bool
 	DirLink bool
 	Special bool
 }
 
-// Resolve returns the relative path rel placed in the directory that holds
-// name, ready for secret.NewName.
-func Resolve(name func(FSAccess) string, rel string) string {
-	return filepath.Join(filepath.Dir(Reveal(name)), rel)
-}
-
-// Below returns the path of name moved into the directory sub beside it,
-// ready for secret.NewName.
-func Below(name func(FSAccess) string, sub string) string {
-	path := Reveal(name)
-	return filepath.Join(filepath.Dir(path), sub, filepath.Base(path))
-}
-
-// Within returns the file base placed inside the directory dir, ready for
-// secret.NewName.
-func Within(dir func(FSAccess) string, base string) string {
-	return filepath.Join(Reveal(dir), base)
-}
-
-// Absolute returns name as an absolute path, ready for secret.NewName.
+// Absolute returns name as an absolute path, for secret.Name.Absolute.
 func Absolute(name func(FSAccess) string) (string, error) {
 	abs, err := filepath.Abs(Reveal(name))
 	return abs, sanitize(err)
 }
 
-// RealPath returns the path of the file name leads to once symbolic links
-// are followed, ready for secret.NewName. For a file that does not exist it
-// is the path creating name would give it.
+// RealPath returns the path of the file name leads to once symbolic links are
+// followed, for secret.Name.RealPath.
 func RealPath(name func(FSAccess) string) (string, error) {
 	path := Reveal(name)
 	file, err := filepath.EvalSymlinks(path)
@@ -108,9 +93,63 @@ func KeyOf(name func(FSAccess) string) Key {
 	return Key{filepath.Clean(raw)}
 }
 
+// HasBase reports whether the last element of name is base.
+func HasBase(name func(FSAccess) string, base string) bool {
+	return filepath.Base(Reveal(name)) == base
+}
+
+// HasSuffix reports whether name ends in suffix.
+func HasSuffix(name func(FSAccess) string, suffix string) bool {
+	return strings.HasSuffix(Reveal(name), suffix)
+}
+
+// CheckFileName says why name cannot name one file of the folder it is placed
+// in, as a name with a separator, which may lead out of it.
+func CheckFileName(name func(FSAccess) string) error {
+	base := Reveal(name)
+	switch {
+	case base == "" || base == "." || base == "..":
+		return errors.New("is not a file name")
+	case strings.ContainsAny(base, "/\\\x00"):
+		return errors.New("holds a separator or a NUL byte")
+	case len(base) > maxNameBytes:
+		return fmt.Errorf("is longer than %d bytes", maxNameBytes)
+	case !utf8.ValidString(base):
+		return errors.New("is not UTF-8")
+	case strings.ContainsFunc(base, unicode.IsControl):
+		return errors.New("holds a control character")
+	}
+	return nil
+}
+
 func Open(name func(FSAccess) string) (*os.File, error) {
 	f, err := os.Open(Reveal(name))
 	return f, sanitize(err)
+}
+
+// ReadPrivate returns the content of a file of at most limit bytes that its
+// owner alone may use, as a key is kept. Windows has no such mode to check.
+func ReadPrivate(name func(FSAccess) string, limit int64) ([]byte, error) {
+	f, err := Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	if mode := info.Mode().Perm(); mode&0o077 != 0 && runtime.GOOS != "windows" {
+		return nil, fmt.Errorf("mode %04o lets others use it: run chmod 600 on it", mode)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("larger than %d bytes", limit)
+	}
+	return data, nil
 }
 
 func Stat(name func(FSAccess) string) (os.FileInfo, error) {
@@ -118,8 +157,9 @@ func Stat(name func(FSAccess) string) (os.FileInfo, error) {
 	return info, sanitize(err)
 }
 
-func MkdirAll(name func(FSAccess) string) error {
-	return sanitize(os.MkdirAll(Reveal(name), 0o755))
+func MkdirAll(n Name) error {
+	_, perm := permissions(n)
+	return sanitize(os.MkdirAll(Reveal(n.Raw), perm))
 }
 
 func IsDir(name func(FSAccess) string) (bool, error) {
@@ -132,24 +172,16 @@ func IsDir(name func(FSAccess) string) (bool, error) {
 
 func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 	root := Reveal(name)
-	info, err := os.Stat(root)
-	if err != nil {
-		return nil, sanitize(err)
-	}
-	if !info.IsDir() {
-		return []Entry{{Path: root}}, nil
-	}
 	items, err := os.ReadDir(root)
 	if err != nil {
 		return nil, sanitize(err)
 	}
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
-		path := filepath.Join(root, it.Name())
 		mode := it.Type()
-		entry := Entry{Path: path, Dir: it.IsDir()}
+		entry := Entry{Base: it.Name(), Dir: it.IsDir()}
 		if mode&os.ModeSymlink != 0 {
-			if target, err := os.Stat(path); err == nil {
+			if target, err := os.Stat(filepath.Join(root, it.Name())); err == nil {
 				mode = target.Mode()
 				entry.DirLink = target.IsDir()
 			}
@@ -157,7 +189,6 @@ func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 		entry.Special = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
 		out = append(out, entry)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }
 

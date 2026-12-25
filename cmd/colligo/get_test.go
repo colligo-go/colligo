@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -31,7 +35,7 @@ func enaStudy(t *testing.T) (*enafake.Server, transport.Transport) {
 		enafake.File{Base: "SRR0000001_2.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000001", 30, 50, 'C'))})
 	server.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
 		enafake.File{Base: "SRR0000002.fastq.gz", Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 12, 70, 'G'))})
-	net, err := transport.New(
+	net, err := transport.New(ena.New().Hosts(),
 		transport.WithHTTPClient(server.HTTPClient()),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),
@@ -86,6 +90,44 @@ func TestGetWritesASamplesheetThatCheckAcceptsAgainstTheSource(t *testing.T) {
 	before := len(server.Requests())
 	if code, out, _ := get(t, net, "--dir", dir, "PRJEB0001"); code != verifier.ExitOK || len(server.Requests()) != before {
 		t.Fatalf("second get: exit %d, %d new requests\n%s", code, len(server.Requests())-before, out)
+	}
+}
+
+type network func(*http.Request) (*http.Response, error)
+
+func (n network) RoundTrip(r *http.Request) (*http.Response, error) { return n(r) }
+
+func TestGetAsksNothingOfAHostThatTheSourceDoesNotDeclare(t *testing.T) {
+	server, _ := enaStudy(t)
+	inner := server.HTTPClient().Transport
+	var asked atomic.Int32
+	net, err := transport.New(ena.New().Hosts(), transport.WithRate("ebi.ac.uk", 1000), transport.WithHTTPClient(&http.Client{Transport: network(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "elsewhere.example" {
+			asked.Add(1)
+		}
+		resp, err := inner.RoundTrip(r)
+		if err != nil || !strings.HasSuffix(r.URL.Path, "/filereport") {
+			return resp, err
+		}
+		defer resp.Body.Close()
+		report, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+		report = bytes.ReplaceAll(report, []byte("ftp.sra.ebi.ac.uk/vol1/fastq/SRR000/SRR0000002/"), []byte("elsewhere.example/vol1/fastq/SRR000/SRR0000002/"))
+		resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(report)), int64(len(report))
+		return resp, nil
+	})}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	code, out, errs := get(t, net, "--dir", dir, "--color", "never", "PRJEB0001")
+	if code != verifier.ExitIncomplete || !strings.Contains(out, "2 of 3 files done") || !strings.Contains(out, `leads to "elsewhere.example", which is not a host that its source declares`) {
+		t.Errorf("exit %d\n%s\n%s", code, out, errs)
+	}
+	if asked.Load() != 0 {
+		t.Errorf("%d requests left for the other host", asked.Load())
 	}
 }
 

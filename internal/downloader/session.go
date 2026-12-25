@@ -199,7 +199,7 @@ func (s *session) failedWith(cause error) func(*State) {
 func (s *session) download(ctx context.Context) error {
 	s.read = nil
 	s.dirSynced = false
-	part, err := s.d.fs.OpenWrite(s.part.Raw)
+	part, err := s.d.fs.OpenWrite(s.part)
 	if err != nil {
 		return s.fail(ctx, &DiskError{Name: s.part, Op: "open", Err: err})
 	}
@@ -447,6 +447,7 @@ func permanent(err error) bool {
 		unknown     *SizeUnknownError
 		declared    *DeclaredSizeError
 		insecure    *transport.InsecureRedirectError
+		foreign     *transport.ForeignHostError
 		exhausted   *transport.RetryExhaustedError
 		magic       *MagicError
 	)
@@ -455,7 +456,7 @@ func permanent(err error) bool {
 	}
 	return errors.As(err, &unsupported) || errors.As(err, &notFound) || errors.As(err, &auth) ||
 		errors.As(err, &status) || errors.As(err, &retryAfter) || errors.As(err, &endpoint) || errors.As(err, &unknown) || errors.As(err, &declared) ||
-		errors.As(err, &insecure) || errors.As(err, &magic)
+		errors.As(err, &insecure) || errors.As(err, &foreign) || errors.As(err, &magic)
 }
 
 var errChanged = errors.New("it changed while it was read")

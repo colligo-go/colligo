@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,6 +35,46 @@ func fastq(reads int) []byte {
 		b.WriteString("@r\nACGTACGTAC\n+\nFFFFFFFFFF\n")
 	}
 	return []byte(b.String())
+}
+
+func TestAReportOnRestrictedNamesIsThePublicOneWithOtherNames(t *testing.T) {
+	dir := t.TempDir()
+	otherBases := int64(9)
+	reported := func(folder secret.Name, declared func(base string) secret.Name) string {
+		run := model.Sample{Accession: "SRR0000001", SourceStatus: "public", Declared: model.RunCounts{BaseCount: &otherBases}}
+		var names []secret.Name
+		for i, base := range []string{"patient-1.fastq", "patient-2.fastq", "patient-3.fastq"} {
+			if err := os.WriteFile(filepath.Join(dir, base), fastq(17+i), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, folder.Join(secret.NewName(base)))
+			if i < 2 {
+				run.Artifacts = append(run.Artifacts, model.Artifact{Name: declared(base + []string{"", ".gz"}[i])})
+			}
+		}
+		report, err := verifier.CheckAgainstSource(t.Context(), names, verifier.Declaration{Source: "ena", Accession: run.Accession, Samples: []model.Sample{run}}, verifier.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report.Elapsed = 0
+		return strings.Join(strings.Fields(render(t, report, options(verifier.ExitIncomplete))), " ")
+	}
+	public := reported(secret.NewName(dir), secret.NewName)
+	for _, row := range []string{"patient-1.fastq 17 170", "patient-2.fastq 18 180", "patient-3.fastq 19 190"} {
+		if !strings.Contains(public, row) {
+			t.Fatalf("the public report has no row %q:\n%s", row, public)
+		}
+	}
+	issued := 0
+	got := reported(secret.RestrictedName(dir, "study-1"), func(base string) secret.Name {
+		issued++
+		return secret.RestrictedName(base, "declared-"+strconv.Itoa(issued))
+	})
+	const hidden = "study-1/[REDACTED]"
+	want := strings.NewReplacer(dir+string(filepath.Separator), "", "patient-1.fastq", hidden, "patient-2.fastq", hidden, "patient-3.fastq", hidden).Replace(public)
+	if got != want {
+		t.Errorf("restricted, the report is\n%s\nand public it is\n%s", got, want)
+	}
 }
 
 func checked(t *testing.T, files map[string][]byte) verifier.Report {
@@ -184,6 +225,17 @@ func TestColourIsOnlyEscapesAroundTheSameText(t *testing.T) {
 }
 
 func int64p(n int64) *int64 { return &n }
+
+func TestTwoFilesOfTheSameNameAreToldApartByTheirFolders(t *testing.T) {
+	var r verifier.Report
+	for _, path := range []string{"lane1/reads.fastq", "lane2/reads.fastq", "lane2/other.fastq"} {
+		r.Files = append(r.Files, &verifier.FileReport{Name: secret.NewName(path), Status: verifier.StatusInvalid, Assertions: []model.Assertion{failing("problem", model.Blocking)}})
+	}
+	out := render(t, r, options(verifier.ExitIncomplete))
+	if want := "in lane1/reads.fastq, lane2/reads.fastq, other.fastq\n"; !strings.Contains(out, want) {
+		t.Errorf("no %q in\n%s", want, out)
+	}
+}
 
 func studyReport() verifier.Report {
 	name := func(s string) secret.Name { return secret.NewName(s) }

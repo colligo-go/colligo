@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -33,7 +35,7 @@ func assertNeverLeaks(t *testing.T, label string, v any) {
 }
 
 func TestSecretNeverLeaks(t *testing.T) {
-	assertNeverLeaks(t, "Secret", Secret{v: canary})
+	assertNeverLeaks(t, "Secret", NewSecret(canary))
 }
 
 func TestRestrictedNameNeverLeaks(t *testing.T) {
@@ -127,15 +129,71 @@ func TestEndpointRevealKeepsTheQueryThatStringDrops(t *testing.T) {
 	}
 }
 
-func TestWithSuffixKeepsTheClassification(t *testing.T) {
-	public := NewName("data/reads.fastq.gz").WithSuffix(".part")
-	if public.String() != "data/reads.fastq.gz.part" || fsaccess.Reveal(public.Raw) != "data/reads.fastq.gz.part" {
-		t.Fatalf("public %q", public)
+func TestANameMadeFromAnotherKeepsItsClassification(t *testing.T) {
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	restricted := RestrictedNameForTest("data/"+canary+".fastq.gz", "file-7").WithSuffix(".part")
-	assertNeverLeaks(t, "restricted with suffix", restricted)
-	if restricted.String() != "file-7.part" || fsaccess.Reveal(restricted.Raw) != "data/"+canary+".fastq.gz.part" {
-		t.Fatalf("restricted %q", restricted)
+	reads := canary + ".fastq.gz"
+	whole := filepath.Join(folder, reads)
+	made := map[string]struct {
+		from       func(Name) (Name, error)
+		raw, shown string
+	}{
+		"WithSuffix":    {func(n Name) (Name, error) { return n.WithSuffix(".part"), nil }, whole + ".part", "file-7.part"},
+		"WithoutSuffix": {func(n Name) (Name, error) { return n.WithoutSuffix(".gz"), nil }, filepath.Join(folder, canary+".fastq"), "file-7"},
+		"Dir":           {func(n Name) (Name, error) { return n.Dir(), nil }, folder, "file-7/.."},
+		"Base":          {func(n Name) (Name, error) { return n.Base(), nil }, reads, "file-7"},
+		"Join":          {func(n Name) (Name, error) { return n.Join(NewName(reads)), nil }, filepath.Join(whole, reads), "file-7/[REDACTED]"},
+		"Absolute":      {Name.Absolute, whole, "file-7"},
+		"RealPath":      {Name.RealPath, whole, "file-7"},
+		"Rel":           {func(n Name) (Name, error) { return n.Rel(NewName(folder)) }, reads, "file-7"},
+	}
+	for m := range reflect.TypeFor[Name]().Methods() {
+		if m.Type.NumOut() > 0 && m.Type.Out(0) == reflect.TypeFor[Name]() && made[m.Name].from == nil {
+			t.Errorf("%s makes a name, and no case here says how it looks when it is restricted", m.Name)
+		}
+	}
+	for method, want := range made {
+		n, err := want.from(RestrictedName(whole, "file-7"))
+		if err != nil || n != RestrictedName(want.raw, want.shown) {
+			t.Errorf("%s of a restricted name is %#v (%v), want one that shows %s", method, n, err, want.shown)
+		}
+		assertNeverLeaks(t, method, n)
+		if n, err := want.from(NewName(whole)); err != nil || n != NewName(want.raw) {
+			t.Errorf("%s of a public name is %s (%v), want %s", method, n, err, want.raw)
+		}
+	}
+}
+
+func TestARestrictedNameStaysSoInAPublicFolder(t *testing.T) {
+	n := NewName("study").Join(RestrictedName(canary, "file-7"))
+	if n != RestrictedName(filepath.Join("study", canary), "file-7") || !n.Restricted() || NewName("study").Restricted() {
+		t.Errorf("got %#v", n)
+	}
+}
+
+func TestANameIsPlacedBesideAnother(t *testing.T) {
+	for beside, want := range map[string]string{"study/inputs/samples.csv": "study/inputs/reads/r1.fq", "samples.csv": "reads/r1.fq"} {
+		if got := NewName(beside).Dir().Join(NewName("reads/r1.fq")); got.String() != filepath.FromSlash(want) {
+			t.Errorf("beside %s it is %s, want %s", beside, got, want)
+		}
+	}
+}
+
+func TestANameOutsideTheFolderIsNotRelativeToIt(t *testing.T) {
+	_, err := RestrictedName("/clinic/"+canary, "file-7").Rel(NewName("/study"))
+	if err == nil || strings.Contains(err.Error(), canary) {
+		t.Errorf("got %v, want an error without the path", err)
+	}
+}
+
+func TestTheHostOfAnEndpointIsItsNameAlone(t *testing.T) {
+	for raw, want := range map[string]string{"https://user:pass@Example.org:8443/x?key=1": "Example.org", "http://[::1]:80/": "::1", "": ""} {
+		e, err := NewEndpoint(raw)
+		if err != nil || e.Host() != want {
+			t.Errorf("the host of %q is %q (%v), want %q", raw, e.Host(), err, want)
+		}
 	}
 }
 

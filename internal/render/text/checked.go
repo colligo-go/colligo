@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/render/format"
 	"github.com/colligo-go/colligo/internal/render/theme"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -172,7 +173,7 @@ func (v *view) notCheckedLines() []string {
 	extracted := 0
 	for _, rv := range v.runs {
 		for j, rf := range rv.run.Files {
-			if rf.Local != nil && rv.files[j] != nil && baseOf(rf.Name.String()) != baseOf(rf.Local.String()) && rf.LinkedBy == verifier.LinkedByName {
+			if rf.Local != nil && rv.files[j] != nil && fsaccess.KeyOf(rf.Name.Base().Raw) != fsaccess.KeyOf(rf.Local.Base().Raw) && rf.LinkedBy == verifier.LinkedByName {
 				extracted++
 			}
 		}
@@ -216,7 +217,7 @@ func (v *view) skippedBy(id, reason string) []string {
 	var names []string
 	for _, f := range v.report.Files {
 		if _, skipped := skippedIn(f, id, reason); skipped {
-			names = append(names, baseOf(f.Name.String()))
+			names = append(names, f.Name.Base().String())
 		}
 	}
 	return names
@@ -263,7 +264,7 @@ func (v *view) sourceHint() string {
 	var accessions []string
 	seen := map[string]bool{}
 	for _, f := range v.report.Files {
-		if m := runAccession.FindString(baseOf(f.Name.String())); m != "" && !seen[m] {
+		if m := runAccession.FindString(f.Name.Base().String()); m != "" && !seen[m] {
 			seen[m] = true
 			accessions = append(accessions, m)
 		}

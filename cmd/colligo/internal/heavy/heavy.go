@@ -97,6 +97,10 @@ flags:
 // Fetch runs colligo fetch. net replaces the network in tests; nil uses
 // the real one.
 func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int {
+	return fetchFrom(adapter, args, stdout, stderr, net)
+}
+
+func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Config) source.Source, args []string, stdout, stderr io.Writer, net transport.Transport) int {
 	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
 	s := &fetchSettings{command: "fetch"}
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
@@ -139,6 +143,17 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
+	var sources []source.Source
+	for _, t := range targets {
+		if !slices.ContainsFunc(sources, func(s source.Source) bool { return s.ID() == t.source }) {
+			sources = append(sources, adapter(t.source, nil, cfg))
+		}
+	}
+	keys, err := keysOf(sources, cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
+		return verifier.ExitUsage
+	}
 	if err := checksum.Verify(); err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was downloaded\n", err)
 		return verifier.ExitFatal
@@ -146,7 +161,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 	ctx, stop := doors.Interruptible()
 	defer stop()
 	log := logf.NewLogger(stderr, cfg.LogLevel)
-	net, limiter, err := doors.Network(net, log, requestRates(cfg)...)
+	net, limiter, err := doors.Network(net, sources, log, append(requestRates(cfg), keys...)...)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -156,7 +171,7 @@ func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int
 		return code
 	}
 	defer st.Close()
-	opts := fetch.Options{Root: rootOf(cfg), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
+	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
 		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
@@ -255,11 +270,11 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if jobs && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
-	abs, err := fsaccess.Absolute(cfg.Study.DB.Raw)
+	db, err := cfg.Study.DB.Absolute()
 	if err != nil {
 		return cfg, err
 	}
-	cfg.Study.DB = secret.NewName(abs)
+	cfg.Study.DB = db
 	return cfg, nil
 }
 
@@ -286,6 +301,27 @@ func requestRates(cfg config.Config) []transport.Option {
 		return []transport.Option{transport.WithRate("ebi.ac.uk", perSecond)}
 	}
 	return nil
+}
+
+func keysOf(sources []source.Source, cfg config.Config) ([]transport.Option, error) {
+	var opts []transport.Option
+	for _, s := range sources {
+		declared := cfg.Sources[s.ID()]
+		if !declared.HasKey() {
+			continue
+		}
+		keyed, ok := s.(source.Keyed)
+		if !ok {
+			return nil, fmt.Errorf("[sources.%s] the source takes no key: remove credential_file or credential_env", s.ID())
+		}
+		key, err := declared.Key(config.Getenv)
+		if err != nil {
+			return nil, fmt.Errorf("[sources.%s] %w", s.ID(), err)
+		}
+		goes := keyed.Key()
+		opts = append(opts, transport.WithKey(goes.Host, goes.Header, key), transport.WithRate(goes.Host, goes.Rate))
+	}
+	return opts, nil
 }
 
 type target struct {
@@ -350,15 +386,12 @@ func studyID(cfg config.Config) string {
 	if cfg.Study.ID != "" {
 		return cfg.Study.ID
 	}
-	return strings.TrimSuffix(filepath.Base(cfg.Study.DB.String()), filepath.Ext(cfg.Study.DB.String()))
-}
-
-func rootOf(cfg config.Config) secret.Name {
-	return secret.NewName(fsaccess.Resolve(cfg.Study.DB.Raw, "."))
+	base := cfg.Study.DB.Base().String()
+	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
 func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
-	if err := fsaccess.MkdirAll(rootOf(cfg).Raw); err != nil {
+	if err := fsaccess.MkdirAll(cfg.Study.DB.Dir()); err != nil {
 		return nil, err
 	}
 	opts := []store.Option{store.WithStudy(studyID(cfg), "public")}
@@ -583,18 +616,19 @@ func document(results []outcome, code int) fetchDoc {
 		if o.err != nil {
 			e.Error = o.err.Error()
 		}
-		failed := map[string][]model.Assertion{}
+		failed := map[fsaccess.Key][]model.Assertion{}
 		for _, f := range o.result.Failures() {
 			if f.Run != "" {
 				e.Failed = append(e.Failed, failedRunDoc{Run: f.Run, failedDoc: failedDocOf(f.Check)})
 				continue
 			}
 			for _, name := range f.Files {
-				failed[name.String()] = append(failed[name.String()], f.Check)
+				key := fsaccess.KeyOf(name.Raw)
+				failed[key] = append(failed[key], f.Check)
 			}
 		}
 		for _, f := range o.result.Files {
-			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[f.Name.String()])}
+			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -655,7 +689,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 				problem = "release not confirmed"
 			}
 			if f.Error != "" {
-				problem += ": " + strings.TrimPrefix(f.Error, f.Name.String()+": ")
+				problem += ": " + strings.TrimPrefix(f.Error, fmt.Sprintf("%s: ", f.Name))
 			}
 			for _, c := range f.Failed {
 				problem += ": " + c.line()
@@ -692,7 +726,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		if !s.quiet {
 			lines = append(lines, problems...)
 			for _, a := range e.Assets {
-				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", filepath.Base(a.Name.String()), a.Kind, a.Assembly, a.Release, a.Confidence))
+				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
 		}
 	}

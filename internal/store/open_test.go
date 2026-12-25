@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -153,6 +154,23 @@ func TestAStudyThatCannotBeWrittenSaysWhyItMustBe(t *testing.T) {
 	}
 }
 
+func TestAStudyThatCannotBeCreatedSaysWhy(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a read-only folder")
+	}
+	name := freshName(t)
+	folder := filepath.Dir(name.String())
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	_, err := openLocal(t, name)
+	var refused *OpenError
+	if !errors.As(err, &refused) || refused.Reason != "cannot create" || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestTheFilesystemIsTheOneBehindASymbolicLink(t *testing.T) {
 	target := freshName(t)
 	s, err := openLocal(t, target)
@@ -181,7 +199,7 @@ func TestTheFilesystemIsTheOneBehindASymbolicLink(t *testing.T) {
 	if s.JournalMode() != JournalDelete {
 		t.Fatalf("journal mode %s: only the link is on a local filesystem", s.JournalMode())
 	}
-	if s.root != filepath.Dir(rawPath(link)) {
+	if s.root != link.Dir() {
 		t.Fatalf("the files of the study are looked for in %s, not beside the link", s.root)
 	}
 }

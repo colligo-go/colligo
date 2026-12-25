@@ -22,6 +22,9 @@ const (
 	// OutboardSuffix names the folder of the outboards after the manifest they
 	// go with.
 	OutboardSuffix = ".outboard"
+	// MaxBytes is the largest manifest that is written or read, one of about
+	// 300 thousand files.
+	MaxBytes = 256 << 20
 )
 
 // Manifest is what a study holds, written for who receives a copy of its files
@@ -94,6 +97,10 @@ func Read(name secret.Name) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("%s: %w", name, err)
 	}
 	defer f.Close()
+	return read(f, MaxBytes)
+}
+
+func read(r io.Reader, limit int64) (Manifest, error) {
 	var doc struct {
 		Manifest
 		Files []struct {
@@ -102,18 +109,26 @@ func Read(name secret.Name) (Manifest, error) {
 			From   string `json:"url"`
 		} `json:"files"`
 	}
-	text := json.NewDecoder(f)
-	err = text.Decode(&doc)
+	bounded := &io.LimitedReader{R: r, N: limit + 1}
+	text := json.NewDecoder(bounded)
+	err := text.Decode(&doc)
+	tooLarge := &FormatError{Reason: fmt.Sprintf("it is larger than %d bytes, the most that colligo reads", limit)}
 	var unread *fs.PathError
 	switch {
 	case errors.As(err, &unread):
 		return Manifest{}, err
+	case bounded.N == 0:
+		return Manifest{}, tooLarge
 	case err == io.EOF || err == io.ErrUnexpectedEOF:
 		return Manifest{}, &FormatError{Reason: "it was cut, and the document in it never closes"}
 	case err != nil:
 		return Manifest{}, &FormatError{Reason: err.Error()}
 	}
-	if _, err := text.Token(); err != io.EOF {
+	_, err = text.Token()
+	switch {
+	case bounded.N == 0:
+		return Manifest{}, tooLarge
+	case err != io.EOF:
 		return Manifest{}, &FormatError{Reason: "something follows the end of the document"}
 	}
 	m := doc.Manifest
@@ -189,16 +204,27 @@ func (m Manifest) Write(name secret.Name) error {
 			return &lockfile.PlaceError{Name: f.Name, Reason: "has a name that is not UTF-8, which a JSON document cannot hold; rename it"}
 		}
 	}
+	text, err := m.encode(MaxBytes)
+	if err == nil {
+		err = fsaccess.WriteAtomically(fsaccess.OS{}, name, text)
+	}
+	if err != nil {
+		return fmt.Errorf("%s was not written: %w", name, err)
+	}
+	return nil
+}
+
+func (m Manifest) encode(limit int) ([]byte, error) {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(m); err != nil {
-		return err
+		return nil, err
 	}
-	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name.Raw, out.Bytes()); err != nil {
-		return fmt.Errorf("%s was not written: %w", name, err)
+	if out.Len() > limit {
+		return nil, fmt.Errorf("the manifest of %d files is larger than %d bytes, the most that colligo reads", len(m.Files), limit)
 	}
-	return nil
+	return out.Bytes(), nil
 }
 
 // Replaceable is an error when a manifest cannot be written at name because a
@@ -223,15 +249,16 @@ func SaveOutboard(name secret.Name, root [32]byte, size int64, groups [][32]byte
 		return "", nil
 	}
 	folder := name.WithSuffix(OutboardSuffix)
-	if err := fsaccess.MkdirAll(folder.Raw); err != nil {
+	if err := fsaccess.MkdirAll(folder); err != nil {
 		return "", fmt.Errorf("%s: %w", folder, err)
 	}
 	base := fmt.Sprintf("%x.obao%d", root, facts.GroupLog)
-	file, outboard := secret.NewName(fsaccess.Within(folder.Raw, base)), facts.Outboard(size, groups)
+	file, outboard := folder.Join(secret.NewName(base)), facts.Outboard(size, groups)
 	if held, err := contents(file, int64(len(outboard))+1); err != nil || !bytes.Equal(held, outboard) {
-		if err := fsaccess.WriteAtomically(fsaccess.OS{}, file.Raw, outboard); err != nil {
+		if err := fsaccess.WriteAtomically(fsaccess.OS{}, file, outboard); err != nil {
 			return "", fmt.Errorf("%s was not written: %w", file, err)
 		}
 	}
-	return fsaccess.Rel(secret.NewName(fsaccess.Resolve(name.Raw, ".")).Raw, file.Raw)
+	called, err := file.Rel(name.Dir())
+	return called.String(), err
 }

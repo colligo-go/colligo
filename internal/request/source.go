@@ -3,7 +3,6 @@ package request
 import (
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -97,7 +96,7 @@ func deduce(files []File) (SourceRef, error) {
 	}
 	var runs, unnamed []string
 	for _, f := range files {
-		base := filepath.Base(f.Name.String())
+		base := f.Name.Base().String()
 		match := runInFileName.FindStringSubmatch(base)
 		switch {
 		case match == nil:

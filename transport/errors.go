@@ -148,6 +148,19 @@ func (e *InsecureRedirectError) Error() string {
 
 func (*InsecureRedirectError) Severity() model.Severity { return model.Blocking }
 
+// ForeignHostError is an address, or the one a server redirected it to, on a
+// host that the source does not declare. Nothing was asked of that host.
+type ForeignHostError struct {
+	Endpoint secret.Endpoint
+	Host     string
+}
+
+func (e *ForeignHostError) Error() string {
+	return fmt.Sprintf("%s: leads to %q, which is not a host that its source declares; nothing was asked of it", e.Endpoint, e.Host)
+}
+
+func (*ForeignHostError) Severity() model.Severity { return model.Blocking }
+
 type UnsupportedEndpointError struct {
 	Endpoint secret.Endpoint
 }

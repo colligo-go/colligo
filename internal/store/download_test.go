@@ -87,7 +87,7 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	origin := &stallingOrigin{content: content, stallAt: facts.GroupSize + facts.GroupSize/2, stalled: make(chan struct{})}
 	srv := httptest.NewServer(origin)
 	defer srv.Close()
-	net, err := transport.New(transport.WithDefaultRate(1000), transport.WithAttemptTimeout(time.Minute))
+	net, err := transport.New([]string{"127.0.0.1"}, transport.WithDefaultRate(1000), transport.WithAttemptTimeout(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	name := freshName(t)
 	s, run := runOn(t, name)
 	sample := Sample{Experiment: "PRJ1", Accession: "SRR0000001", Role: "run"}
-	final := secret.NewName(filepath.Join(s.root, "PRJ1", "SRR0000001_1.fastq"))
+	final := s.root.Join(secret.NewName("PRJ1/SRR0000001_1.fastq"))
 	if err := os.MkdirAll(filepath.Dir(rawPath(final)), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func WriteRnaseq(w io.Writer, entries []Entry) error {
 				return fmt.Errorf("samplesheet entry %d: a file name holds a line break", i+1)
 			}
 		}
-		if e.Fastq1.String() == "" {
+		if e.Fastq1 == (secret.Name{}) {
 			return fmt.Errorf("samplesheet entry %d: fastq_1 is empty", i+1)
 		}
 		if err := out.Write([]string{e.Sample, e.Fastq1.String(), second, strandednessAuto}); err != nil {

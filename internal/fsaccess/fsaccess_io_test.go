@@ -11,6 +11,14 @@ import (
 
 func named(p string) func(FSAccess) string { return func(FSAccess) string { return p } }
 
+type created struct {
+	path       string
+	restricted bool
+}
+
+func (c created) Raw(FSAccess) string { return c.path }
+func (c created) Restricted() bool    { return c.restricted }
+
 func TestOpenErrorNeverCarriesThePath(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "patient-123.fastq")
 	_, err := Open(named(missing))
@@ -37,7 +45,7 @@ func TestReadDirIsSortedAndIsDir(t *testing.T) {
 	}
 	var got []string
 	for _, e := range entries {
-		got = append(got, filepath.Base(e.Path))
+		got = append(got, e.Base)
 	}
 	if strings.Join(got, "") != "abcd" || !entries[3].Dir {
 		t.Fatalf("%v", got)

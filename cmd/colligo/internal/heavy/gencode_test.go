@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -71,7 +72,7 @@ func gencodeCLI(t *testing.T) *cli {
 		"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
 	t.Cleanup(srv.Close)
-	net, err := transport.New(
+	net, err := transport.New(gencode.New().Hosts(),
 		transport.WithHTTPClient(&http.Client{Transport: toServer{host: strings.TrimPrefix(srv.URL, "http://"), next: srv.Client().Transport}}),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),

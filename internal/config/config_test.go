@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -146,6 +147,7 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"no connection":      {"[download]\nconnections = 0\n", 2},
 		"bad mode":           {"[study]\nmode = \"loose\"\n", 2},
 		"bad duration":       {"[upstream]\nrecheck_window = \"thirty days\"\n", 2},
+		"long duration":      {"[verify]\nscrub_window = \"99999999999d\"\n", 2},
 		"bad size":           {"[verify]\nscrub_io_cap = \"20 gigs\"\n", 2},
 		"bad env name":       {"[sources.x]\nclassification = \"public\"\ncredential_env = \"lower case\"\n", 3},
 		"not utf8":           {"[study]\nname = \"\xff\"\n", 2},
@@ -200,6 +202,46 @@ func TestACredentialInTheConfigurationNamesTheKeyAndTheLineNeverTheValue(t *test
 	var cred *CredentialError
 	if !errors.As(err, &cred) {
 		t.Fatalf("a credential outside [sources.*] gave %v", err)
+	}
+}
+
+func TestNoMessageOfTheConfigurationShowsAValue(t *testing.T) {
+	const key, digits = "7f3aCANARY9c21", "90071992547409931234"
+	public := "[sources.ena]\nclassification = \"public\"\n"
+	for name, src := range map[string]string{
+		"alone on a line":            public + key + "\n",
+		"in quotes on a line":        public + "\"" + key + "\"\n",
+		"with a dot":                 public + key + "." + key + "\n",
+		"outside a section":          key + "\n",
+		"without quotes":             public + "rate_limit = " + key[4:] + "\n",
+		"a number":                   public + "rate_limit = 7" + key + "\n",
+		"a number too large":         public + "rate_limit = " + digits + "\n",
+		"a leading zero":             public + "rate_limit = 0" + digits + "\n",
+		"after a sign":               public + "rate_limit = +" + key[4:] + "\n",
+		"after a word":               public + "rate_limit = true" + key + "\n",
+		"after the value":            public + "rate_limit = 2 " + key + "\n",
+		"in an escape":               public + "rate_limit = \"\\u" + key[4:] + "\"\n",
+		"in an array":                "[reference]\nassets = [" + key[4:] + "]\n",
+		"as an asset":                "[reference]\nassets = [\"" + key + "\"]\n",
+		"as the classification":      "[sources.ena]\nclassification = \"" + key + "\"\n",
+		"as the mode":                "[study]\nmode = \"" + key + "\"\n",
+		"as a duration":              "[verify]\nscrub_window = \"" + key + "\"\n",
+		"as a size":                  "[verify]\nscrub_io_cap = \"" + key + "\"\n",
+		"in the header of a section": "[sources.\"" + key + "\"]\n",
+		"after the header":           "[study] " + key + "\n",
+	} {
+		_, err := Parse([]byte(src), base)
+		if err == nil || !strings.Contains(err.Error(), "line ") {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if text := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(text, "CANA") || strings.Contains(text, digits) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	cfg := Default()
+	if err := cfg.ApplyEnv(func(k string) string { return map[string]string{"COLLIGO_LOG_LEVEL": key}[k] }); err == nil || strings.Contains(err.Error(), "CANARY") {
+		t.Errorf("COLLIGO_LOG_LEVEL: %v", err)
 	}
 }
 
@@ -313,6 +355,7 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	same := []func(*Config){
 		func(c *Config) { c.Study.DB = secret.NewName("/elsewhere/liver.db") },
 		func(c *Config) { c.LogLevel = slog.LevelDebug },
+		func(c *Config) { s := c.Sources["gencode"]; s.CredentialEnv = "KEY"; c.Sources["gencode"] = s },
 	}
 	for i, change := range same {
 		b := parse(t, full)

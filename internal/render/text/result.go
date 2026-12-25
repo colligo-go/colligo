@@ -1,8 +1,6 @@
 package text
 
 import (
-	"path/filepath"
-
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/render/theme"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -42,5 +40,3 @@ func onlyRunFailure(f *verifier.FileReport) bool {
 	}
 	return seen
 }
-
-func baseOf(entry string) string { return filepath.Base(entry) }

@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -61,14 +61,17 @@ Three types in the core. No sensitive data travels as a bare `string` at any poi
 Wraps a credential. It implements nothing that prints it.
 
 ```go
-type Secret struct{ v string }
+type Secret struct{ v *string }
+
+func NewSecret(value string) Secret
+func (s Secret) Reveal() string
 
 func (Secret) String() string          { return "[REDACTED]" }
 func (Secret) GoString() string        { return "[REDACTED]" }
 func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
 ```
 
-Nothing reads the value back yet, because no source needs a credential. The first one that does brings the accessor, reachable only from the transport package, at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction.
+`Reveal` is the only door to the value, and only `transport` goes through it (§3.1), at the moment of building the header. `%v`, `%s`, `%+v`, `log`, `json.Marshal` and `spew` all produce `[REDACTED]` by construction. `fmt` calls no method of a value in a field that is not exported and prints what it holds: that is why the value is behind a pointer, which comes out as an address.
 
 ### `Name`
 
@@ -88,6 +91,8 @@ func (n Name) Raw(fs FSAccess) string
 The classification travels **inside** the `Name`. A `Name` is built only by the study — which knows the classification and the salt — or by the light door, which has no study and always builds a public `Name`. There is no global state consulted in `String()`.
 
 `String()` returns `raw` if `restricted` is false and `opaque` if it is true.
+
+A name made from another keeps its classification. `Dir`, `Base`, `Join`, `Rel`, `Absolute`, `RealPath`, `WithSuffix` and `WithoutSuffix` give a `Name`, never text, so nothing has to classify the result again. A name joined to a restricted folder that is not restricted itself prints the opaque id of the folder and `[REDACTED]`: a classification that someone forgot shows less, not more.
 
 `Raw()` is the only door to the real value and requires an `FSAccess`: a token whose constructor is unexported and lives in the internal filesystem package. Export, log and manifest cannot obtain an `FSAccess`, therefore cannot call `Raw()` — the error is a compile error, not a runtime one. An earlier version of this section said that `Raw()` "returns an error in an export or log context"; that is not detectable at runtime without an explicit parameter, and was replaced by the token.
 
@@ -110,6 +115,8 @@ Passing a raw `string` to one of those fields does not compile. This is what mak
 The guarantee above only holds if there is no side door. `logf` has no field typed for a path, URL or credential other than the `secret` types, but its generic `Str` field accepts any `string`, and nothing prevents `fmt.Sprintf("%s", raw)` followed by `logf.Str`, nor a `string` with a path crossing code that does not use `logf`. The closure is a custom `go/analysis` analyzer, running in CI:
 
 - It forbids converting `secret.Name`, `secret.Endpoint` and `secret.Secret` to `string` outside `internal/fsaccess`, its test double `internal/fsfake`, and `transport`, each named in full: neither calling the accessor nor keeping it as a value, which could be called later. Handing it to a function of those packages (`fsaccess.Open(name.Raw)`) is how a file is reached.
+- It forbids asking `internal/fsaccess` for a path as text (`Reveal`, `Absolute`, `RealPath`, `Rel`) outside `secret`, `internal/store`, which writes it in the database, and `internal/format`, which reads the format and the mate in it, and making a name from what another prints (`secret.NewName(name.String() + ".part")`): either would give a public name to a restricted file. The methods of `Name` do both.
+- It forbids deciding by what a name prints: comparing it, looking it up in a map, or handing it to `strings` or `path/filepath`. Two restricted files may print the same text, and the text does not say how the file is called. `fsaccess.KeyOf`, `HasBase`, `HasSuffix` and `CheckFileName` answer from the real path and show nothing of it. `internal/lockfile` alone compares texts: the ones that two locks hold. The analyzer does not follow a text kept in a variable first; the tests of `TESTING.md` §5, "Both classes", find that one.
 - It forbids `string` fields and parameters whose name matches `(?i)(path|url|uri|file|name|token|secret|key)` in core packages, except where annotated by type.
 - It fails the build, it does not emit a warning.
 
@@ -148,12 +155,13 @@ The audit survives: hash and size prove that the response was the same between t
 
 ### 5.2 File permissions
 
-On opening a restricted study:
+What Colligo creates with a restricted name is for its owner alone, whatever the umask: `0600` for a file, `0700` for a folder. The functions that create take the whole `secret.Name` and not its path, so the class is never left behind. The database file is created before SQLite opens it, and SQLite gives its mode to the WAL, the SHM and the rollback journal.
+
+On opening a restricted study (Slice 6):
 
 - A POSIX platform is mandatory: Linux, macOS or WSL. A restricted study on native Windows is refused — the permissions below have no direct equivalent, and OneDrive is the system's default synced folder.
 - Database file: `0600`. Study directory: `0700`.
 - Looser permission → **error**, not a warning. Explicit override `--allow-insecure-permissions`, which writes an event to `tool_runs`.
-- WAL and SHM inherit the database's mode; checked after the first write, because SQLite creates them.
 - Public study: warning only.
 
 ### 5.3 Sync directories
@@ -168,13 +176,18 @@ This is not paranoia: it is the most common vector of accidental leakage of rese
 
 **A credential in TOML is a load error.** The parser rejects any key that matches `(?i)(password|passwd|secret|token|api_?key|credential|bearer)` under `[sources.*]`, naming the key and the line.
 
-No source needs a credential yet, so the keys below are refused too, as keys no command uses (`SPEC.md` §14). Allowed origins, once one does, in this order:
+The configuration says where the credential of a source is, in one of two ways:
 
-1. Environment variable, with the name declared: `credential_env = "COLLIGO_DBGAP_TOKEN"`.
-2. External command: `credential_command = "pass show dbgap/token"`. Stdout captured as a `Secret`, stderr discarded, 10s timeout.
-3. File pointed to by `credential_file`, which must be `0600`.
+1. `credential_file = "~/.config/colligo/ncbi.key"`: a file with the credential alone, in one line. It must be `0600` or stricter; one that others can use is an error, not a warning (Windows has no such mode to check). `~/` is your home, and any other relative path starts at the folder of the configuration. Keep the file out of the folder of the study.
+2. `credential_env = "NCBI_API_KEY"`: the name of an environment variable. It is for CI, which hands its secrets over that way. On your machine prefer the file: a variable you export goes to every program you start.
+
+A password manager needs nothing else: `NCBI_API_KEY="$(pass show ncbi/key)" colligo fetch …`. `credential_command`, which would call it from the configuration, is refused: the configuration travels with the study, and to open the one of somebody else would run a program of theirs.
+
+`fetch` reads the credential of the sources it was asked for, before it opens the study or the network. For a source that takes none, which today is every one, it refuses both keys. An error names the key of the configuration and says what is wrong, and shows neither what was read nor what the configuration says: the credential may have been written there by mistake.
 
 **Never in `argv`.** Colligo has no flag that accepts a credential. `ps` reveals nothing.
+
+**Only to its host.** `transport.WithKey` takes the key together with the host it goes to, over https alone. Another host of the same source does not receive it, nor does the one a server redirects to. An adapter never sees the key.
 
 **Never in a query string.** The credential goes in a header. If a source only accepts a credential in the query, it is marked `credential_in_query = true`, and in that case the URL is never persisted or logged — the URL is stored with the query removed plus `url_query_stripped = 1`, and the query is reassembled from the config at request time.
 
@@ -188,6 +201,7 @@ No source needs a credential yet, so the keys below are refused too, as keys no 
 ### 5.6 Errors and panics
 
 - Typed errors carry `Name` and `Endpoint`, never `string`. A wrapped error prints redacted at any depth of `%w`.
+- No message repeats what came from outside: the address of a redirect (its host alone is named), the body of an error answer, a value of the configuration or a line of it that is not `key = value`, where a credential may have been pasted by mistake.
 - `recover` at the top of every worker: converts a panic into a typed error, records the type and location, **discards the original message** in a restricted study, because a panic message usually contains values.
 - `GOTRACEBACK` is forced to `none` in a restricted study, so as not to dump variable values to the output.
 
@@ -212,6 +226,8 @@ A restricted study's manifest carries `"classification": "restricted"` and `"red
 
 A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive.
 
+A read name tells the instrument, the run and the flow cell, and a sequence name may tell a sample. So the certificate of a restricted file (`SPEC.md` §13) keeps the facts made of hashes, counts and fixed texts (`digests`, `structure`, `records`, `read_order`) and leaves out the ones that hold names (`read_ends`, `seq_names`); a new kind of fact stays out until it is added to that list. The database keeps them all, as it keeps the real paths, for its owner alone (§5.2). A message about a restricted file says `[REDACTED]` where it would quote a read or a sequence.
+
 ### 5.8 Tabular export
 
 TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest. The `.custody.json` sidecar follows the same table.
@@ -221,7 +237,7 @@ Export of a restricted study to a path outside the study root → a warning with
 ### 5.9 Repository
 
 - `.gitignore`: `testdata/real/`, `*.local.toml`, `*.db`, `*.db-wal`, `*.db-shm`, `.colligo/`.
-- Pre-commit hook with `gitleaks` on the diff (Slice 5). CI runs it over the whole history today.
+- `gitleaks` searches what is about to be committed (`.github/pre-commit`, installed as `CONTRIBUTING.md` says), and CI runs it over the whole history. `.gitleaks.toml` adds a rule for a key in the query of an address, which its own rules miss.
 - CI check: `git ls-files` matched against forbidden patterns; any tracked file under `testdata/real/` **fails the build**.
 - Nothing institution-specific in code: host, project, internal field name and controlled-study identifier are configuration. See `CONTRIBUTING.md` §Adapter for a private source.
 
@@ -241,6 +257,8 @@ A test failure involving a real fixture prints hash and offset, never content.
 Colligo has no telemetry, crash reporting, version check or analytics. This is a guarantee, not an intention, and it gets a test in Slice 6:
 
 The HTTP client's `DialContext` is instrumented in test to record every host contacted. The suite fails if the set of hosts is not a subset of the configured sources. No additional host, ever.
+
+Every request, a redirect included, leaves through one point of `transport`, which refuses a host that no source of the command declares (`Source.Hosts`), before anything is asked of it. So a changed answer of a source cannot send Colligo to the network of whoever runs it.
 
 ### 5.12 Bug report
 
@@ -265,8 +283,11 @@ Every line of this table is a test. If any fails, the build fails.
 | Restricted body does not reach the database      | inspection of `raw_responses` after a restricted fetch |
 | `%v` of every domain type is safe                | reflection over the exported types; format and grep    |
 | `Raw()` unreachable outside the filesystem       | analyzer §3.1 and a negative compile test              |
-| No host other than the configured ones           | instrumented dialer                                    |
-| Restricted database permission is `0600`         | stat after opening, including WAL and SHM              |
+| A name made from a restricted one is restricted  | reflection over the methods of `Name`; analyzer §3.1   |
+| A restricted name changes the text, not the work | the same files under both classes; analyzer §3.1       |
+| No host other than the configured ones           | the transport refuses it; instrumented dialer          |
+| What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
+| Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |

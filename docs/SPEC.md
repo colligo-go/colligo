@@ -599,8 +599,20 @@ Every external extractor goes through the differential test against the Go extra
 ```go
 type Source interface {
     ID() string
+    Hosts() []string
     Fetch(ctx context.Context, accession string) (Fetched, error)
     Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error)
+}
+
+type Keyed interface {
+    Source
+    Key() Key
+}
+
+type Key struct {
+    Host   string
+    Header string
+    Rate   int
 }
 
 type Fetched struct {
@@ -634,7 +646,6 @@ type Artifact struct {
     Format       string
     PairID       string
     SourceStatus string
-    Headers      map[string]string
 }
 
 type Transport interface {
@@ -731,7 +742,7 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 
 | Package | Errors |
 | --- | --- |
-| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `UnsupportedEndpointError` |
+| `transport` | `NotFoundError`, `AuthError`, `StatusError`, `ContentTypeError`, `ResponseTooLargeError`, `RetryAfterError`, `RetryExhaustedError`, `RangeUnsupportedError`, `SupersededError`, `InsecureRedirectError`, `ForeignHostError`, `UnsupportedEndpointError` |
 | `model` | `SourceError` (a source response that cannot be trusted), `NotFoundError` (an accession with no run) |
 | `downloader` | `JournalError`, `TransitionError`, `StateError`, `DiskError`, `DiskSpaceError`, `LowSpaceError`, `MagicError`, `FinalExistsError`, `PartExistsError`, `IncompleteError`, `SizeUnknownError`, `SizeChangedError`, `DeclaredSizeError`, `ChecksumError`, `RootMismatchError`, `AbandonedError`, `StaleError`, `RecheckError` |
 | `acquire` | `NameError`, `BusyError` (another process is writing in the directory) |
@@ -759,11 +770,12 @@ Every failure a caller may want to tell apart is a type, read with `errors.As`. 
 | 404                        | Permanent                               |
 | 401 / 403                  | Permanent, warns the user               |
 | https redirected to http   | `InsecureRedirectError`, not followed   |
+| A host not declared        | `ForeignHostError`, not contacted       |
 | ENOSPC                     | `fatal`, after writing the safe offset  |
 
 Backoff: `min(2^N, 300s) + jitter`. Rate limiter shared per API key.
 
-The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. A redirect is followed, up to 10 in a row, but never from https to plain http, where the answer could be changed on the way: that is an `InsecureRedirectError`, not retried either. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
+The client applies the rows that concern a GET, to metadata and data alike, before the body arrives: timeout and 5xx retry with the backoff above (1 s, 2 s, 4 s, up to 4 attempts, jitter at most a quarter of the delay); 429 and 5xx honour `Retry-After` when it is larger than the backoff, in seconds or as an HTTP date; a `Retry-After` above the 300 s cap is a `RetryAfterError` and the client neither waits nor retries; 404 and 410 are `NotFoundError`, 401 and 403 are `AuthError`, any other 4xx is a `StatusError`, none of them retried. A redirect is followed, up to 10 in a row, but never from https to plain http, where the answer could be changed on the way: that is an `InsecureRedirectError`, not retried either. A client is made with the hosts its sources declare (`Source.Hosts`), which stand for their subdomains too, and asks nothing of any other: neither an address that the metadata lists nor a redirect leads out of them. That is a `ForeignHostError`, not retried. No request carries a `Referer`, and no message shows the address of a redirect beyond its host. The key of a source (`WithKey`) goes in a header, over https alone, to the host it was given for and its subdomains. It is put on the copy of the request that leaves, so neither `http.Client`, which would carry it through a redirect, nor an error has it; an error of the network that holds the key all the same is replaced. When retries run out the last error is wrapped in `RetryExhaustedError`. Errors and logs carry the endpoint through `secret.Endpoint`, so the query string never appears. A data request adds the rows of a range: a `200` to a resume is a `RangeUnsupportedError` and a `412` or a changed validator a `SupersededError`, neither retried. A failure after the body has started (a reset, a body that stalls for 30 s, a body shorter than declared) is not retried by the client: it reaches the downloader, which records the safe offset and starts a new attempt from it (§5). Each 429 or 503, timeout and reset is also handed to `WithObserver`, the input of the adaptive concurrency of §12.
 
 ---
 
@@ -777,7 +789,7 @@ Verify pool    → 1–2 goroutines
 
 Per-domain limits (default, configurable): `ebi.ac.uk` (the ENA Portal API and `ftp.ebi.ac.uk`) 4, `ftp.ensembl.org` 2, `ncbi.nlm.nih.gov` 3, `www.cbioportal.org` 2, `files.rcsb.org` 4, `dfam.org` 2.
 
-For the metadata pool the number is a ceiling of requests per second: the client spaces the start of consecutive requests to a domain by at least `1/N` of a second, retries included, so no window of one second holds more than `N` starts. A domain matches itself and its subdomains, the longest match wins, and every host under it shares that one ceiling (`www.ebi.ac.uk` and `ftp.sra.ebi.ac.uk` together stay under the 4 of `ebi.ac.uk`); a host without an entry gets 2 of its own. `WithRate` and `WithDefaultRate` change it.
+For the metadata pool the number is a ceiling of requests per second: the client spaces the start of consecutive requests to a domain by at least `1/N` of a second, retries included, so no window of one second holds more than `N` starts. A domain matches itself and its subdomains, the longest match wins, and every host under it shares that one ceiling (`www.ebi.ac.uk` and `ftp.sra.ebi.ac.uk` together stay under the 4 of `ebi.ac.uk`); a host without an entry gets 2 of its own. `WithRate` and `WithDefaultRate` change it. A source that takes an API key says how many requests a second it allows with one (`source.Key`), and that is the ceiling of the host the key goes to.
 
 These defaults exist so as not to burn your institution's IP. Raising them is your responsibility and is recorded in `config_hash`.
 
@@ -860,7 +872,7 @@ It never contains: salt, credential, URL of a restricted study, real name of a r
 
 Whoever attests needs to trust nothing of the manifest but the roots. The nodes of an outboard are checked against the root before they are used, so a damaged or a forged outboard never points at the wrong group: the file is `diverging`, without its groups, and the reason says why. Exit code 0 if every file conforms, 3 if one does not or if the manifest lists none. Files of the folder that the manifest does not list are not looked for, and the report says so.
 
-A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, or when a root, a size or a group size is not one it can use (`manifest.FormatError`, exit 1).
+A reader of the manifest ignores a field it does not know. It refuses the whole document, before it reads any file, when the version is another, when a name is absolute, leads outside the folder or is there twice, when a root, a size or a group size is not one it can use, or when the document is larger than 256 MiB, about 300 thousand files (`manifest.FormatError`, exit 1). `manifest export` does not write one larger than that.
 
 A redacted manifest comes with the restricted mode (Slice 6). Hashes are not sensitive, so it will be attested in the same way, once there is a list of which file each opaque name stands for; until then `attest` refuses one.
 
@@ -872,7 +884,7 @@ The repository keeps a reference verifier in `tools/verify_cert.py`: Python with
 
 It also recomputes `read_ends`, `read_order`, the bytes allowed in a sequence and a quality line, and `final_newline_missing`.
 
-The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` §5.7: opaque name, no URL.
+The certificate of a restricted file holds no name of its content: `read_ends` and `seq_names` stay out, and an assertion says `[REDACTED]` where it would quote one (`CONFIDENTIALITY.md` §5.7). The verifier judges it as any other, with the facts it has.
 
 ### Lockfile
 
@@ -941,9 +953,10 @@ type = "rnaseq"
 - `[download] workers` is how many files `fetch` downloads at the same time, and `connections` how many connections each one may arrive over; both stay inside the limit of the domain (§12).
 - `[download] retry_max` is how many times in a row a download is tried again without verifying a new group before it is `abandoned` (§5).
 - `[verify] workers` is how many files `verify` and `adopt` read at the same time, and `scrub_io_cap` how many bytes one `verify --scrub` reads (§7). A size counts in thousands: `1KB` is 1,000 bytes (`config.Size`).
+- `credential_file` or `credential_env` of a source says where its API key is (`CONFIDENTIALITY.md` §5.4). `fetch` refuses them for a source that takes no key, which today is every one.
 - `[sources.ena] rate_limit` is the ceiling of metadata requests per second (§12). For another source it is refused, since only the ENA is asked for metadata.
 
-**A key that no command uses is refused**, naming the line: accepted, it would promise what does not happen. These arrive with what reads them: `credential_env`, `credential_command`, `credential_file`, `credential_in_query` and `email` of a source with the first one that needs them; `[upstream] recheck_window` and `[cache]` with `recheck` (Slice 5); `[reference] assembly` and `release` with the check of the declared reference (Slice 6); `[experiments.<id>] source` with a second source of experiments; and `COLLIGO_SYNC_DIRS` with restricted mode (Slice 6). `[results]` is accepted because Scribo reads it.
+**A key that no command uses is refused**, naming the line: accepted, it would promise what does not happen. These arrive with what reads them: `credential_in_query` and `email` of a source with the first one that needs them; `[upstream] recheck_window` and `[cache]` with `recheck` (Slice 5); `[reference] assembly` and `release` with the check of the declared reference (Slice 6); `[experiments.<id>] source` with a second source of experiments; and `COLLIGO_SYNC_DIRS` with restricted mode (Slice 6). `[results]` is accepted because Scribo reads it.
 
 `[results]` is optional: it declares Scribo's table and the fields expected per sample, which extend completeness up to "processed" (`CONTRACT.md` §7).
 
@@ -955,7 +968,7 @@ Env: `COLLIGO_DB_PATH` and `COLLIGO_LOG_LEVEL`.
 
 As a lib, secrets via options; the lib has no opinion on the origin of the secret.
 
-What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above; an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the planned `credential_*` keys, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. `db` is relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
+What `config` reads (session 3.6). `config.Load` reads the file named by `--config` (at most 1 MiB) and `config.Parse` its bytes, with the standard library alone: a strict subset of TOML. Sections `[name]` and `[name.id]` with bare names, `key = value` with bare keys, basic and literal strings on one line (the escapes of TOML), decimal integers without a leading zero or `_`, `true` and `false`, and arrays of strings, which may span lines and end with a comma; comments, a byte order mark and CRLF are accepted. Anything else (a float, a date, an inline table, an array of tables, a dotted or quoted key, a multi-line string, a repeated key or section, a key outside a section) is `config.SyntaxError` with its line. The sections and keys are the ones of the block above; an unknown section or key, a value of the wrong type, a count below 1, a `mode` other than `strict` or `permissive`, a duration other than a number and `s`, `m`, `h` or `d`, or a size other than a number and `B`, `KB`, `MB`, `GB` or `TB` is `config.KeyError` with its line. A key that matches the credential pattern of `CONFIDENTIALITY.md` §5.4, other than the `credential_*` keys above, is `config.CredentialError`, naming the key and the line and never the value, in any section. A source without `classification`, or with one other than `public` or `restricted`, is `config.ClassificationError`, naming the source and its line. No message shows a value, nor the text of a line that is not `key = value`: it may be a credential pasted in the wrong place. `db` is relative to the directory of the configuration; without `db` the database is `study.db` there, and without `--config` in the working directory. `[download] resume = false` is read, and `fetch` refuses it until a download from byte 0 every time exists. `[reference] assets` is an array of `gtf`, `fasta` and `transcripts`, each at most once (§15).
 
 Then the environment (`Config.ApplyEnv`: `COLLIGO_DB_PATH`, relative to the working directory; `COLLIGO_LOG_LEVEL`, one of `debug`, `info`, `warn`, `error`), then the flags (`Config.ApplyFlags`: `--db`, `--permissive`, `--journal-mode`, `--jobs`, which sets `[download] workers`, `--connections`, `--quiet` and `--debug`, which set the log level). `Config.Hash` is the `config_hash` of `tool_runs` (RELIABILITY M8): the BLAKE3 of the canonical JSON of the effective configuration, with map keys sorted, so the order of sections and keys does not change it. It holds what changes how data is acquired and verified, the journal mode included, and leaves out what only says where things are on this machine: the database path and the log level. `FuzzParse` runs in the fuzz job of CI and of the weekly workflow.
 

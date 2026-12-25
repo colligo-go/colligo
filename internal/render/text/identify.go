@@ -3,7 +3,6 @@ package text
 import (
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/render/format"
@@ -78,16 +77,16 @@ func (v *identifyView) only() *verifier.Identification {
 func (v *identifyView) contradiction() string {
 	if f := v.only(); f != nil {
 		if f.Status == verifier.IdentityConflict {
-			return fmt.Sprintf("%s says it is %s, but its content says otherwise", filepath.Base(f.Name.String()), f.Gencode.Label)
+			return fmt.Sprintf("%s says it is %s, but its content says otherwise", f.Name.Base(), f.Gencode.Label)
 		}
-		return fmt.Sprintf("%s is not a valid %s file", filepath.Base(f.Name.String()), f.Content)
+		return fmt.Sprintf("%s is not a valid %s file", f.Name.Base(), f.Content)
 	}
 	return v.summary()
 }
 
 func (v *identifyView) unconfirmed() string {
 	if f := v.only(); f != nil {
-		name := filepath.Base(f.Name.String())
+		name := f.Name.Base()
 		if f.Status == verifier.IdentityDeclared {
 			return fmt.Sprintf("%s says it is %s, and nothing official confirms it", name, f.Gencode.Label)
 		}
@@ -98,7 +97,7 @@ func (v *identifyView) unconfirmed() string {
 
 func (v *identifyView) identified() string {
 	if f := v.only(); f != nil {
-		return fmt.Sprintf("%s is %s", filepath.Base(f.Name.String()), identifiedLabel(f))
+		return fmt.Sprintf("%s is %s", f.Name.Base(), identifiedLabel(f))
 	}
 	return format.Plural(len(v.report.Files), "file", "files") + " identified"
 }
@@ -144,7 +143,7 @@ func (v *identifyView) answer(f *verifier.Identification) []string {
 	case verifier.IdentityConflict, verifier.StatusInvalid, verifier.StatusUnreadable:
 		symbol, role = t.Failed, theme.Bad
 	}
-	name := filepath.Base(f.Name.String())
+	name := f.Name.Base().String()
 	lines := []string{t.Apply(role, symbol+" "+name) + t.Apply(theme.Dim, "  "+strings.ReplaceAll(f.Status, "_", " "))}
 	type pair struct{ field, value string }
 	var rows []pair

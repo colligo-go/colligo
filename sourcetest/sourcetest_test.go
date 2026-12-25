@@ -31,11 +31,29 @@ type lines struct {
 
 func (l *lines) ID() string { return "lines" }
 
+func (l *lines) Hosts() []string {
+	if l.broken == "declares no host" {
+		return nil
+	}
+	return []string{"lines.example"}
+}
+
+func (l *lines) Key() source.Key {
+	if l.broken == "sends its key to a host it does not declare" {
+		return source.Key{Host: "elsewhere.example", Header: "X-Api-Key", Rate: 10}
+	}
+	return source.Key{Host: "lines.example", Header: "X-Api-Key", Rate: 10}
+}
+
 func (l *lines) Resolve(context.Context, model.Sample) ([]model.Artifact, error) { return nil, nil }
 
 func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
 	out := source.Fetched{Experiment: model.Experiment{ID: accession, Source: "lines"}}
-	endpoint, err := secret.NewEndpoint("https://lines.example/" + accession)
+	host := "lines.example"
+	if l.broken == "asks a host it does not declare" {
+		host = "elsewhere.example"
+	}
+	endpoint, err := secret.NewEndpoint("https://" + host + "/" + accession)
 	if err != nil {
 		return out, err
 	}
@@ -84,6 +102,12 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 		out.Samples = append(out.Samples, model.Sample{Accession: line})
 	}
 	switch l.broken {
+	case "lists a file on a host it does not declare":
+		file, err := secret.NewEndpoint("https://elsewhere.example/S1.fastq.gz")
+		if err != nil {
+			return out, err
+		}
+		out.Samples[0].Artifacts = []model.Artifact{{URL: file}}
 	case "fails on a good answer":
 		return out, errors.New("broken")
 	case "declares no sample":
@@ -127,21 +151,25 @@ func TestBrokenAdapterChild(t *testing.T) {
 
 func TestEachRuleFailsAnAdapterThatBreaksIt(t *testing.T) {
 	rules := map[string]string{
-		"fails on a good answer":               "Fetch(ACC1): broken",
-		"declares no sample":                   "declared no sample",
-		"drops the response":                   "the response read is not in Raw",
-		"asks no transport":                    "without asking its transport",
-		"names another source":                 `experiment source "other"`,
-		"prints a URL with its query":          "a URL with its query appears",
-		"answers differently each call":        "the same responses gave another result",
-		"keeps state per adapter":              "a second adapter gave another result",
-		"finds nothing without saying so":      "want model.NotFoundError",
-		"drops the answer that found nothing":  "the response that found nothing is not in Raw",
-		"accepts an HTML page":                 "an HTML page in place of the metadata was accepted",
-		"drops an HTML page":                   "the response that failed is not in Raw",
-		"ignores a failed transport":           "a transport that failed gave no error",
-		"returns the transport error as it is": "want model.SourceError",
-		"declares samples without a response":  "samples were declared without a response",
+		"fails on a good answer":                      "Fetch(ACC1): broken",
+		"declares no sample":                          "declared no sample",
+		"drops the response":                          "the response read is not in Raw",
+		"asks no transport":                           "without asking its transport",
+		"names another source":                        `experiment source "other"`,
+		"prints a URL with its query":                 "a URL with its query appears",
+		"answers differently each call":               "the same responses gave another result",
+		"keeps state per adapter":                     "a second adapter gave another result",
+		"finds nothing without saying so":             "want model.NotFoundError",
+		"drops the answer that found nothing":         "the response that found nothing is not in Raw",
+		"accepts an HTML page":                        "an HTML page in place of the metadata was accepted",
+		"drops an HTML page":                          "the response that failed is not in Raw",
+		"ignores a failed transport":                  "a transport that failed gave no error",
+		"returns the transport error as it is":        "want model.SourceError",
+		"declares samples without a response":         "samples were declared without a response",
+		"declares no host":                            "the adapter declares no host",
+		"asks a host it does not declare":             "https://elsewhere.example/ACC1 is not on a host that the adapter declares",
+		"sends its key to a host it does not declare": `the key for "elsewhere.example" goes to a host that the client does not contact`,
+		"lists a file on a host it does not declare":  "https://elsewhere.example/S1.fastq.gz is not on a host that the adapter declares",
 	}
 	for broken, want := range rules {
 		t.Run(broken, func(t *testing.T) {

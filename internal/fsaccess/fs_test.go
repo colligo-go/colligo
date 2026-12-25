@@ -11,9 +11,8 @@ import (
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/fsfake"
+	"github.com/colligo-go/colligo/secret"
 )
-
-func at(path string) fsaccess.Path { return func(fsaccess.FSAccess) string { return path } }
 
 func filesystems(t *testing.T) map[string]struct {
 	fsys fsaccess.FS
@@ -28,9 +27,9 @@ func filesystems(t *testing.T) map[string]struct {
 	}
 }
 
-func readWhole(t *testing.T, fsys fsaccess.FS, p fsaccess.Path) string {
+func readWhole(t *testing.T, fsys fsaccess.FS, p secret.Name) string {
 	t.Helper()
-	f, err := fsys.Open(p)
+	f, err := fsys.Open(p.Raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +45,7 @@ func readWhole(t *testing.T, fsys fsaccess.FS, p fsaccess.Path) string {
 	return string(buf)
 }
 
-func write(t *testing.T, fsys fsaccess.FS, p fsaccess.Path, data string) {
+func write(t *testing.T, fsys fsaccess.FS, p secret.Name, data string) {
 	t.Helper()
 	f, err := fsys.OpenWrite(p)
 	if err != nil {
@@ -66,7 +65,7 @@ func write(t *testing.T, fsys fsaccess.FS, p fsaccess.Path, data string) {
 func TestOpenWriteCreatesAndNeverTruncates(t *testing.T) {
 	for name, tc := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
-			p := at(filepath.Join(tc.dir, "reads.fastq.gz.part"))
+			p := secret.NewName(filepath.Join(tc.dir, "reads.fastq.gz.part"))
 			write(t, tc.fsys, p, "0123456789")
 			f, err := tc.fsys.OpenWrite(p)
 			if err != nil {
@@ -94,10 +93,10 @@ func TestOpenWriteCreatesAndNeverTruncates(t *testing.T) {
 func TestRenameNeverReplaces(t *testing.T) {
 	for name, tc := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
-			part, final := at(filepath.Join(tc.dir, "x.part")), at(filepath.Join(tc.dir, "x"))
+			part, final := secret.NewName(filepath.Join(tc.dir, "x.part")), secret.NewName(filepath.Join(tc.dir, "x"))
 			write(t, tc.fsys, part, "new")
 			write(t, tc.fsys, final, "old")
-			err := tc.fsys.Rename(part, final)
+			err := tc.fsys.Rename(part.Raw, final.Raw)
 			if !errors.Is(err, fs.ErrExist) {
 				t.Fatalf("error %v", err)
 			}
@@ -107,13 +106,13 @@ func TestRenameNeverReplaces(t *testing.T) {
 			if readWhole(t, tc.fsys, final) != "old" || readWhole(t, tc.fsys, part) != "new" {
 				t.Fatal("a file changed")
 			}
-			if err := tc.fsys.Remove(final); err != nil {
+			if err := tc.fsys.Remove(final.Raw); err != nil {
 				t.Fatal(err)
 			}
-			if err := tc.fsys.Rename(part, final); err != nil {
+			if err := tc.fsys.Rename(part.Raw, final.Raw); err != nil {
 				t.Fatal(err)
 			}
-			if ok, _ := tc.fsys.Exists(part); ok {
+			if ok, _ := tc.fsys.Exists(part.Raw); ok {
 				t.Fatal("the old name remains")
 			}
 			if readWhole(t, tc.fsys, final) != "new" {
@@ -126,13 +125,13 @@ func TestRenameNeverReplaces(t *testing.T) {
 func TestReplaceRenamesOverTheTarget(t *testing.T) {
 	for name, tc := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
-			tmp, state := at(filepath.Join(tc.dir, "s.tmp")), at(filepath.Join(tc.dir, "s"))
+			tmp, state := secret.NewName(filepath.Join(tc.dir, "s.tmp")), secret.NewName(filepath.Join(tc.dir, "s"))
 			write(t, tc.fsys, state, "old")
 			write(t, tc.fsys, tmp, "new")
-			if err := tc.fsys.Replace(tmp, state); err != nil {
+			if err := tc.fsys.Replace(tmp.Raw, state.Raw); err != nil {
 				t.Fatal(err)
 			}
-			if err := tc.fsys.SyncDir(state); err != nil {
+			if err := tc.fsys.SyncDir(state.Raw); err != nil {
 				t.Fatal(err)
 			}
 			if readWhole(t, tc.fsys, state) != "new" {
@@ -145,12 +144,12 @@ func TestReplaceRenamesOverTheTarget(t *testing.T) {
 func TestMissingFilesAreReportedWithoutThePath(t *testing.T) {
 	for name, tc := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
-			missing := at(filepath.Join(tc.dir, "SENTINEL-PATH"))
-			if ok, err := tc.fsys.Exists(missing); ok || err != nil {
+			missing := secret.NewName(filepath.Join(tc.dir, "SENTINEL-PATH"))
+			if ok, err := tc.fsys.Exists(missing.Raw); ok || err != nil {
 				t.Fatalf("exists %v %v", ok, err)
 			}
-			_, openErr := tc.fsys.Open(missing)
-			for _, err := range []error{openErr, tc.fsys.Remove(missing), tc.fsys.Replace(missing, at(filepath.Join(tc.dir, "y")))} {
+			_, openErr := tc.fsys.Open(missing.Raw)
+			for _, err := range []error{openErr, tc.fsys.Remove(missing.Raw), tc.fsys.Replace(missing.Raw, secret.NewName(filepath.Join(tc.dir, "y")).Raw)} {
 				if !errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "SENTINEL-PATH") {
 					t.Errorf("error %v", err)
 				}
@@ -164,16 +163,17 @@ func TestOSErrorsNeverCarryThePath(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	inside := at(filepath.Join(dir, "missing", "file"))
+	inside := secret.NewName(filepath.Join(dir, "missing", "file"))
 	_, err1 := fsaccess.OS{}.OpenWrite(inside)
-	err2 := fsaccess.OS{}.SyncDir(inside)
-	err3 := fsaccess.OS{}.Rename(inside, at(filepath.Join(dir, "other")))
-	for _, err := range []error{err1, err2, err3} {
+	err2 := fsaccess.OS{}.SyncDir(inside.Raw)
+	err3 := fsaccess.OS{}.Rename(inside.Raw, secret.NewName(filepath.Join(dir, "other")).Raw)
+	_, err4 := fsaccess.OS{}.Create(inside)
+	for _, err := range []error{err1, err2, err3, err4} {
 		if err == nil || strings.Contains(err.Error(), "SENTINEL-PATH") {
 			t.Errorf("error %v", err)
 		}
 	}
-	f, err := fsaccess.OS{}.Open(at(dir))
+	f, err := fsaccess.OS{}.Open(secret.NewName(dir).Raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +192,36 @@ func TestOSErrorsNeverCarryThePath(t *testing.T) {
 	}
 }
 
+func TestCreateMakesANewFileInThePlaceOfTheOldOne(t *testing.T) {
+	for name, tc := range filesystems(t) {
+		t.Run(name, func(t *testing.T) {
+			p := secret.NewName(filepath.Join(tc.dir, "colligo.lock.tmp"))
+			write(t, tc.fsys, p, "left by a killed run")
+			old, err := tc.fsys.Open(p.Raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer old.Close()
+			f, err := tc.fsys.Create(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteAt([]byte("new"), 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := readWhole(t, tc.fsys, p); got != "new" {
+				t.Errorf("content %q", got)
+			}
+			if size, err := old.Size(); err != nil || size != int64(len("left by a killed run")) {
+				t.Errorf("the old file was written: size %d %v", size, err)
+			}
+		})
+	}
+}
+
 func TestOpenWriteNeverFollowsALink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "precious.txt")
@@ -202,7 +232,7 @@ func TestOpenWriteNeverFollowsALink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("no symbolic links here: %v", err)
 	}
-	if f, err := (fsaccess.OS{}).OpenWrite(at(link)); err == nil {
+	if f, err := (fsaccess.OS{}).OpenWrite(secret.NewName(link)); err == nil {
 		f.Close()
 		t.Fatal("a .part that is a link was opened through it")
 	}

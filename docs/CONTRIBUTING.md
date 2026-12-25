@@ -29,7 +29,9 @@ func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
 }
 ```
 
-Then `go test -race -run Conformance ./source/<your-source>`. The suite checks that the adapter reaches the source through the transport alone and declares the samples of `Found` with the response in `Raw`; that `Fetch` is a function of what the transport answers, four concurrent calls and a second adapter giving the same result (`-race` catches shared state); that an answer without a row is `model.NotFoundError`; that an HTML page in place of the metadata is an error with that page in `Raw`; that a failed transport is a `model.SourceError` with no sample; and that no URL with its query appears in what it returns, printed with `%v`, `%+v`, `%#v` or `%s`, since a query may carry a credential (a `secret.Endpoint` prints a URL without it).
+Then `go test -race -run Conformance ./source/<your-source>`. The suite checks that the adapter reaches the source through the transport alone, that its requests and the files it lists are on the hosts it declares (`Hosts`: Colligo contacts no other, not even when a server redirects to one), and that it declares the samples of `Found` with the response in `Raw`; that `Fetch` is a function of what the transport answers, four concurrent calls and a second adapter giving the same result (`-race` catches shared state); that an answer without a row is `model.NotFoundError`; that an HTML page in place of the metadata is an error with that page in `Raw`; that a failed transport is a `model.SourceError` with no sample; and that no URL with its query appears in what it returns, printed with `%v`, `%+v`, `%#v` or `%s`, since a query may carry a credential (a `secret.Endpoint` prints a URL without it).
+
+If the source takes an API key, give the adapter a `Key() source.Key` too: the host and the header the key goes in, and how many requests a second the source allows with it. The adapter never sees the key: the configuration says where it is (`CONFIDENTIALITY.md` §5.4), and `transport` sends it.
 
 ---
 
@@ -91,7 +93,15 @@ Leaks through code, even without a fixture:
 - A project or controlled-study identifier
 - A forgotten credential
 
-A leaked credential cannot be un-leaked: Git history is forever. CI runs `gitleaks` over the whole history of every pull request, but by then the commit is public. Run `gitleaks git --redact .` before you push. A pre-commit hook that does it for you enters in Slice 5.
+A leaked credential cannot be un-leaked: Git history is forever. CI runs `gitleaks` over the whole history of every pull request, but by then the commit is public. Install the hook that searches each commit before it exists:
+
+```
+cp -i .github/pre-commit "$(git rev-parse --git-path hooks)"
+```
+
+It refuses the commit when `gitleaks` finds a key or is not installed, and then says how to install it. It is a copy, and not `core.hooksPath`, because that setting runs the hooks of whatever branch you check out. `gitleaks` knows a key by its prefix, by the name next to it, or by the address it is in (`.gitleaks.toml`). A key alone in a file has none of the three and goes through: keep that file outside the repository.
+
+What to do when a key leaks is in `SECURITY.md`.
 
 ### Where the private adapter lives
 

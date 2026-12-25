@@ -37,10 +37,13 @@ type Study struct {
 	Mode string
 }
 
-// Source is a [sources.<id>] section. A RateLimit of 0 is not set.
+// Source is a [sources.<id>] section. A RateLimit of 0 is not set. The
+// credentials say where the key of the source is, and never hold it.
 type Source struct {
 	Classification string
 	RateLimit      int
+	CredentialFile secret.Name
+	CredentialEnv  string
 }
 
 // Download is the [download] section. Resume false is refused by fetch
@@ -129,22 +132,16 @@ func (e *CredentialError) Error() string {
 type ClassificationError struct {
 	Line   int
 	Source string
-	Value  string
 }
 
 func (e *ClassificationError) Error() string {
-	if e.Value == "" {
-		return fmt.Sprintf("configuration line %d: source %s has no classification: declare classification = \"public\" or \"restricted\"", e.Line, e.Source)
-	}
-	return fmt.Sprintf("configuration line %d: source %s: classification %q is neither public nor restricted", e.Line, e.Source, e.Value)
+	return fmt.Sprintf("configuration line %d: source %s must declare classification = \"public\" or \"restricted\"", e.Line, e.Source)
 }
 
 var credentialKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|credential|bearer)`)
 
 var planned = map[string]bool{
-	"sources.credential_env":        true,
 	"sources.credential_command":    true,
-	"sources.credential_file":       true,
 	"sources.credential_in_query":   true,
 	"sources.email":                 true,
 	"upstream.recheck_window":       true,
@@ -184,8 +181,8 @@ func nonNegative(v value) string {
 }
 
 func duration(v value) string {
-	if !durationValue.MatchString(v.text) {
-		return fmt.Sprintf("%q is not a duration such as \"30d\", \"12h\", \"90m\" or \"45s\"", v.text)
+	if _, err := Window(v.text); err != nil {
+		return err.Error()
 	}
 	return ""
 }
@@ -204,7 +201,7 @@ func oneOf(allowed ...string) func(value) string {
 				return ""
 			}
 		}
-		return fmt.Sprintf("%q is not one of %s", v.text, strings.Join(allowed, ", "))
+		return "must be one of " + strings.Join(allowed, ", ")
 	}
 }
 
@@ -219,7 +216,7 @@ func assetKinds(v value) string {
 	seen := map[string]bool{}
 	for _, kind := range v.list {
 		if kind != "gtf" && kind != "fasta" && kind != "transcripts" {
-			return fmt.Sprintf("%q is none of gtf, fasta, transcripts", kind)
+			return "takes only gtf, fasta and transcripts"
 		}
 		if seen[kind] {
 			return fmt.Sprintf("%q is listed twice", kind)
@@ -236,8 +233,10 @@ var schema = map[string]map[string]field{
 		"mode": {kindString, oneOf("strict", "permissive")},
 	},
 	"sources": {
-		"classification": {kindString, nil},
-		"rate_limit":     {kindInt, positive},
+		"classification":  {kindString, nil},
+		"rate_limit":      {kindInt, positive},
+		"credential_file": {kindString, nonEmpty},
+		"credential_env":  {kindString, environment},
 	},
 	"download": {
 		"workers":     {kindInt, positive},
@@ -288,7 +287,7 @@ func Parse(src []byte, base secret.Name) (Config, error) {
 		return Config{}, err
 	}
 	cfg := Default()
-	cfg.Study.DB = secret.NewName(fsaccess.Resolve(base.Raw, DefaultDatabase))
+	cfg.Study.DB = base.Dir().Join(secret.NewName(DefaultDatabase))
 	for _, header := range doc.order {
 		t := doc.tables[header]
 		section, id, err := sectionOf(header)
@@ -320,10 +319,10 @@ func checkKeys(t *table, section string) error {
 		if planned[section+"."+k] {
 			return &KeyError{Line: v.line, Entry: k, Reason: notInUse}
 		}
-		if credentialKey.MatchString(k) {
+		f, ok := schema[section][k]
+		if !ok && credentialKey.MatchString(k) {
 			return &CredentialError{Line: v.line, Entry: k}
 		}
-		f, ok := schema[section][k]
 		if !ok {
 			return &KeyError{Line: v.line, Entry: k, Reason: fmt.Sprintf("unknown key in [%s]", t.header)}
 		}
@@ -365,10 +364,13 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 			return &ClassificationError{Line: t.line, Source: id}
 		}
 		if c.text != "public" && c.text != "restricted" {
-			return &ClassificationError{Line: c.line, Source: id, Value: c.text}
+			return &ClassificationError{Line: c.line, Source: id}
 		}
 		s.Classification = c.text
 		num("rate_limit", &s.RateLimit)
+		if err := s.locateKey(k, base); err != nil {
+			return err
+		}
 		cfg.Sources[id] = s
 	case "download":
 		num("workers", &cfg.Download.Workers)
@@ -402,7 +404,7 @@ func resolve(text string, base secret.Name) secret.Name {
 	if filepath.IsAbs(text) {
 		return secret.NewName(filepath.Clean(text))
 	}
-	return secret.NewName(fsaccess.Resolve(base.Raw, text))
+	return base.Dir().Join(secret.NewName(text))
 }
 
 func Load(name secret.Name) (Config, error) {
@@ -441,16 +443,16 @@ var logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.Lev
 // is unset.
 func (c *Config) ApplyEnv(getenv func(string) string) error {
 	if v := getenv("COLLIGO_DB_PATH"); v != "" {
-		abs, err := fsaccess.Absolute(secret.NewName(v).Raw)
+		db, err := secret.NewName(v).Absolute()
 		if err != nil {
 			return &EnvError{Variable: "COLLIGO_DB_PATH", Reason: err.Error()}
 		}
-		c.Study.DB = secret.NewName(abs)
+		c.Study.DB = db
 	}
 	if v := getenv("COLLIGO_LOG_LEVEL"); v != "" {
 		level, ok := logLevels[v]
 		if !ok {
-			return &EnvError{Variable: "COLLIGO_LOG_LEVEL", Reason: fmt.Sprintf("%q is not one of debug, info, warn, error", v)}
+			return &EnvError{Variable: "COLLIGO_LOG_LEVEL", Reason: "must be one of debug, info, warn, error"}
 		}
 		c.LogLevel = level
 	}
@@ -474,11 +476,11 @@ type Flags struct {
 
 func (c *Config) ApplyFlags(f Flags) error {
 	if f.DB != (secret.Name{}) {
-		abs, err := fsaccess.Absolute(f.DB.Raw)
+		db, err := f.DB.Absolute()
 		if err != nil {
 			return fmt.Errorf("--db: %w", err)
 		}
-		c.Study.DB = secret.NewName(abs)
+		c.Study.DB = db
 	}
 	switch f.JournalMode {
 	case "", "wal", "delete":
@@ -534,7 +536,7 @@ type canonical struct {
 func (c Config) Hash() (string, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {
-		sources[id] = canonicalSource(s)
+		sources[id] = canonicalSource{Classification: s.Classification, RateLimit: s.RateLimit}
 	}
 	fields := c.Results.Fields
 	if fields == nil {
@@ -567,15 +569,15 @@ func Getenv(variable string) string { return os.Getenv(variable) }
 // as a time.Duration.
 func Window(text string) (time.Duration, error) {
 	if !durationValue.MatchString(text) {
-		return 0, fmt.Errorf("%q is not a duration such as \"30d\", \"12h\", \"90m\" or \"45s\"", text)
+		return 0, errors.New("must be a duration such as \"30d\", \"12h\", \"90m\" or \"45s\"")
 	}
 	n, err := strconv.ParseInt(text[:len(text)-1], 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%q is too long a duration", text)
+		return 0, errors.New("too long a duration")
 	}
 	unit := map[byte]time.Duration{'s': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}[text[len(text)-1]]
 	if n > int64(math.MaxInt64/unit) {
-		return 0, fmt.Errorf("%q is too long a duration", text)
+		return 0, errors.New("too long a duration")
 	}
 	return time.Duration(n) * unit, nil
 }
@@ -584,13 +586,13 @@ func Window(text string) (time.Duration, error) {
 // followed by B, KB, MB, GB or TB, each a thousand of the one before.
 func Size(text string) (int64, error) {
 	if !sizeValue.MatchString(text) {
-		return 0, fmt.Errorf("%q is not a size such as \"20GB\"", text)
+		return 0, errors.New("must be a size such as \"20GB\"")
 	}
 	digits := strings.TrimRight(text, "BKMGT")
 	n, err := strconv.ParseInt(digits, 10, 64)
 	unit := map[string]int64{"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[text[len(digits):]]
 	if err != nil || n > math.MaxInt64/unit {
-		return 0, fmt.Errorf("%q is too large a size", text)
+		return 0, errors.New("too large a size")
 	}
 	return n * unit, nil
 }

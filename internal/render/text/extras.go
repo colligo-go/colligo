@@ -30,7 +30,7 @@ func passedBlock(v *view) []string {
 	}
 	lines := []string{v.theme.Apply(theme.Strong, "Assertions")}
 	for _, f := range v.report.Files {
-		lines = append(lines, "  "+v.short[f.Name.String()])
+		lines = append(lines, "  "+v.shortName(f))
 		for _, a := range f.Assertions {
 			switch {
 			case a.Skipped:

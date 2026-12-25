@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -22,7 +21,7 @@ type Store struct {
 	db          *sql.DB
 	name        secret.Name
 	file        secret.Name
-	root        string
+	root        secret.Name
 	mode        JournalMode
 	overridden  bool
 	filesystem  Filesystem
@@ -103,20 +102,21 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 			return nil, err
 		}
 	}
-	abs, err := fsaccess.Absolute(name.Raw)
+	db, err := name.Absolute()
 	if err != nil {
 		return nil, &OpenError{Name: name, Reason: "cannot resolve the path", Err: err}
 	}
-	s := &Store{name: secret.NewName(abs), root: filepath.Dir(abs), now: o.now, fs: o.fs}
-	file, err := fsaccess.RealPath(s.name.Raw)
-	if err != nil {
+	s := &Store{name: db, root: db.Dir(), now: o.now, fs: o.fs}
+	if s.file, err = db.RealPath(); err != nil {
 		return nil, &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
 	}
-	s.file = secret.NewName(file)
-	if err := s.resolveJournalMode(o, filepath.Dir(file)); err != nil {
+	if err := s.resolveJournalMode(o, fsaccess.Reveal(s.file.Dir().Raw)); err != nil {
 		return nil, err
 	}
-	s.db = sql.OpenDB(newConnector(dsnFor(abs, s.mode)))
+	if err := s.createFile(); err != nil {
+		return nil, &OpenError{Name: s.name, Reason: "cannot create", Err: err}
+	}
+	s.db = sql.OpenDB(newConnector(dsnFor(fsaccess.Reveal(db.Raw), s.mode)))
 	s.db.SetMaxOpenConns(4)
 	if err := s.prepare(ctx, o); err != nil {
 		return nil, errors.Join(err, s.db.Close())
@@ -149,6 +149,18 @@ func (s *Store) resolveJournalMode(o options, dir string) error {
 		s.warnings = append(s.warnings, fmt.Sprintf("database on %s: journal mode DELETE instead of WAL, which is safe only on a filesystem known to be local (CONTRACT.md §2)", fs.Type))
 	}
 	return nil
+}
+
+func (s *Store) createFile() error {
+	there, err := fsaccess.OS{}.Exists(s.file.Raw)
+	if err != nil || there {
+		return err
+	}
+	f, err := fsaccess.OS{}.OpenWrite(s.file)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func (s *Store) prepare(ctx context.Context, o options) error {
@@ -192,7 +204,7 @@ func (s *Store) hold(ctx context.Context) error {
 	if s.lock != nil {
 		return nil
 	}
-	lock, err := s.fs.Lock(s.mutex().Raw)
+	lock, err := s.fs.Lock(s.mutex())
 	switch {
 	case errors.Is(err, fsaccess.ErrLocked):
 		return &BusyError{Name: s.name}

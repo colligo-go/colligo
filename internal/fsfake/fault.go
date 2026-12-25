@@ -13,6 +13,7 @@ type OpKind string
 
 const (
 	OpOpenWrite OpKind = "open-write"
+	OpCreate    OpKind = "create"
 	OpWrite     OpKind = "write"
 	OpSync      OpKind = "sync"
 	OpTruncate  OpKind = "truncate"
@@ -91,22 +92,33 @@ func (f *Faulty) Open(p fsaccess.Path) (fsaccess.File, error) {
 	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
 }
 
-func (f *Faulty) OpenWrite(p fsaccess.Path) (fsaccess.File, error) {
-	if err := f.check(OpOpenWrite, baseOf(p), 0, 0); err != nil {
+func (f *Faulty) OpenWrite(n fsaccess.Name) (fsaccess.File, error) {
+	if err := f.check(OpOpenWrite, baseOf(n.Raw), 0, 0); err != nil {
 		return nil, err
 	}
-	file, err := f.inner.OpenWrite(p)
+	file, err := f.inner.OpenWrite(n)
 	if err != nil {
 		return nil, err
 	}
-	return &faultyFile{fs: f, inner: file, base: baseOf(p)}, nil
+	return &faultyFile{fs: f, inner: file, base: baseOf(n.Raw)}, nil
+}
+
+func (f *Faulty) Create(n fsaccess.Name) (fsaccess.File, error) {
+	if err := f.check(OpCreate, baseOf(n.Raw), 0, 0); err != nil {
+		return nil, err
+	}
+	file, err := f.inner.Create(n)
+	if err != nil {
+		return nil, err
+	}
+	return &faultyFile{fs: f, inner: file, base: baseOf(n.Raw)}, nil
 }
 
 func (f *Faulty) Exists(p fsaccess.Path) (bool, error) { return f.inner.Exists(p) }
 
 func (f *Faulty) Space(p fsaccess.Path) (fsaccess.Space, error) { return f.inner.Space(p) }
 
-func (f *Faulty) Lock(p fsaccess.Path) (io.Closer, error) { return f.inner.Lock(p) }
+func (f *Faulty) Lock(n fsaccess.Name) (io.Closer, error) { return f.inner.Lock(n) }
 
 func (f *Faulty) Rename(from, to fsaccess.Path) error {
 	if err := f.check(OpRename, baseOf(to), 0, 0); err != nil {

@@ -182,7 +182,7 @@ func TestDoneWhoseFileChangesDuringTheReadIsNotJudged(t *testing.T) {
 	r.rule = func(op fsfake.Op) error {
 		if op.Kind == fsfake.OpRead && op.Base == "reads.fastq" {
 			once.Do(func() {
-				f, err := r.mem.OpenWrite(r.req.Name.Raw)
+				f, err := r.mem.OpenWrite(r.req.Name)
 				if err != nil {
 					t.Error(err)
 					return

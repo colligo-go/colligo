@@ -1,13 +1,14 @@
 package text
 
 import (
-	"path/filepath"
 	"slices"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/render/theme"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
 )
 
 // Options are the choices the CLI makes for a report. The renderer decides
@@ -45,7 +46,7 @@ type view struct {
 	report  verifier.Report
 	opts    Options
 	theme   theme.Theme
-	short   map[string]string
+	short   map[fsaccess.Key]secret.Name
 	runs    []*runView
 	general []*issueGroup
 }
@@ -64,9 +65,9 @@ func failed(a model.Assertion) bool { return !a.Passed && !a.Skipped }
 
 func newView(r verifier.Report, o Options) *view {
 	v := &view{report: r, opts: o, theme: o.Theme, short: shortNames(r)}
-	byName := map[string]*verifier.FileReport{}
+	byName := map[fsaccess.Key]*verifier.FileReport{}
 	for _, f := range r.Files {
-		byName[f.Name.String()] = f
+		byName[fsaccess.KeyOf(f.Name.Raw)] = f
 	}
 	owner := map[*verifier.FileReport]*runView{}
 	if r.Source != nil {
@@ -76,7 +77,7 @@ func newView(r verifier.Report, o Options) *view {
 				if rf.Local == nil {
 					continue
 				}
-				if f := byName[rf.Local.String()]; f != nil {
+				if f := byName[fsaccess.KeyOf(rf.Local.Raw)]; f != nil {
 					rv.files[j], owner[f] = f, rv
 				}
 			}
@@ -105,9 +106,9 @@ func newView(r verifier.Report, o Options) *view {
 				continue
 			}
 			if rv != nil {
-				rv.issues = addIssue(rv.issues, a, v.short[f.Name.String()])
+				rv.issues = addIssue(rv.issues, a, v.shortName(f))
 			} else {
-				v.general = addIssue(v.general, a, v.short[f.Name.String()])
+				v.general = addIssue(v.general, a, v.shortName(f))
 			}
 		}
 	}
@@ -146,24 +147,26 @@ func addIssue(groups []*issueGroup, a model.Assertion, where string) []*issueGro
 	return groups
 }
 
-func shortNames(r verifier.Report) map[string]string {
-	owners := map[string]map[string]bool{}
+func (v *view) shortName(f *verifier.FileReport) string {
+	return v.short[fsaccess.KeyOf(f.Name.Raw)].String()
+}
+
+func shortNames(r verifier.Report) map[fsaccess.Key]secret.Name {
+	owners := map[fsaccess.Key]map[fsaccess.Key]bool{}
 	for _, f := range r.Files {
-		base := filepath.Base(f.Name.String())
+		base := fsaccess.KeyOf(f.Name.Base().Raw)
 		if owners[base] == nil {
-			owners[base] = map[string]bool{}
+			owners[base] = map[fsaccess.Key]bool{}
 		}
-		owners[base][f.Name.String()] = true
+		owners[base][fsaccess.KeyOf(f.Name.Raw)] = true
 	}
-	short := map[string]string{}
+	short := map[fsaccess.Key]secret.Name{}
 	for _, f := range r.Files {
-		full := f.Name.String()
-		base := filepath.Base(full)
-		if len(owners[base]) == 1 {
-			short[full] = base
-		} else {
-			short[full] = full
+		base := f.Name.Base()
+		if len(owners[fsaccess.KeyOf(base.Raw)]) > 1 {
+			base = f.Name
 		}
+		short[fsaccess.KeyOf(f.Name.Raw)] = base
 	}
 	return short
 }

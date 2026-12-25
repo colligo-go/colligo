@@ -69,7 +69,7 @@ type noLockFS struct {
 	err error
 }
 
-func (f noLockFS) Lock(fsaccess.Path) (io.Closer, error) { return nil, f.err }
+func (f noLockFS) Lock(fsaccess.Name) (io.Closer, error) { return nil, f.err }
 
 type warnings struct {
 	silent

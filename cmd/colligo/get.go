@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/acquire"
@@ -24,6 +23,8 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -82,7 +83,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		screen = bar
 	}
 	log := s.presentation.logger(screen)
-	net, limiter, err := doors.Network(net, log)
+	net, limiter, err := doors.Network(net, []source.Source{ena.New()}, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -112,12 +113,11 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 }
 
 func directory(raw string) (secret.Name, error) {
-	abs, err := fsaccess.Absolute(secret.NewName(raw).Raw)
+	dir, err := secret.NewName(raw).Absolute()
 	if err != nil {
 		return secret.Name{}, err
 	}
-	dir := secret.NewName(abs)
-	if err := fsaccess.MkdirAll(dir.Raw); err != nil {
+	if err := fsaccess.MkdirAll(dir); err != nil {
 		return secret.Name{}, fmt.Errorf("cannot create the directory %s: %w", dir, err)
 	}
 	return dir, nil
@@ -201,9 +201,9 @@ func getDocument(res acquire.Result, code int) jsonout.GetDocument {
 	for _, w := range res.Written {
 		written := w
 		switch {
-		case strings.HasSuffix(w.String(), acquire.SamplesheetName):
+		case fsaccess.HasBase(w.Raw, acquire.SamplesheetName):
 			doc.Samplesheet = &written
-		case strings.HasSuffix(w.String(), lockfile.FileName):
+		case fsaccess.HasBase(w.Raw, lockfile.FileName):
 			doc.Lock = &written
 		}
 	}

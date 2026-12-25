@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -39,7 +38,7 @@ func declaredFile(t *testing.T, s *Store, run *Run) File {
 		t.Fatal(err)
 	}
 	sample := Sample{Experiment: "PRJ1", Accession: "SRR0000001", Role: "run"}
-	f := File{Sample: sample.ID(), URL: url, Name: secret.NewName(filepath.Join(s.root, "PRJ1", "SRR0000001_1.fastq.gz")), Format: "fastq", Size: 42, MD5: strings.Repeat("a", 32)}
+	f := File{Sample: sample.ID(), URL: url, Name: s.root.Join(secret.NewName("PRJ1/SRR0000001_1.fastq.gz")), Format: "fastq", Size: 42, MD5: strings.Repeat("a", 32)}
 	for _, err := range []error{
 		run.SaveSource(ctx, Source{ID: "ena", Classification: "public"}),
 		run.SaveExperiment(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "rnaseq", ExpectedFileCount: 1}),

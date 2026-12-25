@@ -52,7 +52,7 @@ type FileReport struct {
 }
 
 func (r *FileReport) pairName() secret.Name {
-	if r.PairAs.String() != "" {
+	if r.PairAs != (secret.Name{}) {
 		return r.PairAs
 	}
 	return r.Name

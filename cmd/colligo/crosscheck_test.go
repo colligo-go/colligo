@@ -68,3 +68,33 @@ func TestCrossCheckFilesAreReplacedAndNeverWrittenInPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFilesCheckWritesNeverReachTheTargetOfALink(t *testing.T) {
+	written := []string{"s.fastq.colligo-cert.json", "colligo.sha256", "colligo.b3"}
+	links := map[string]func(target, link string) error{"symbolic": os.Symlink, "hard": os.Link}
+	for kind, link := range links {
+		for place, suffix := range map[string]string{"the file": "", "its temporary file": ".tmp"} {
+			t.Run(kind+" link at "+place, func(t *testing.T) {
+				work, elsewhere := t.TempDir(), t.TempDir()
+				t.Chdir(work)
+				put(t, work, "s.fastq", fastq("S", 30))
+				for _, f := range written {
+					if err := link(put(t, elsewhere, f, []byte("precious\n")), f+suffix); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if code, out, errText := invoke("check", "s.fastq", "--certificate", "--cross-check"); code != 0 {
+					t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errText)
+				}
+				for _, f := range written {
+					if held, err := os.ReadFile(filepath.Join(elsewhere, f)); err != nil || string(held) != "precious\n" {
+						t.Errorf("the file behind the link of %s was written: %v %q", f, err, held)
+					}
+					if raw, err := os.ReadFile(f); err != nil || string(raw) == "precious\n" {
+						t.Errorf("%s was not written: %v", f, err)
+					}
+				}
+			})
+		}
+	}
+}

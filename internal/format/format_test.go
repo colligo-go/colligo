@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -577,6 +578,27 @@ func TestFastaSemicolonLinesAreRejected(t *testing.T) {
 	}
 }
 
+func TestARestrictedNameIsReadByWhatItIsAndNotByWhatItPrints(t *testing.T) {
+	for _, raw := range []string{"dir/patient_R1.fastq.gz", "SRR2133898_2.fastq", "patient.1.fq", "patient.gtf.gz", "patient.txt"} {
+		public, restricted := secret.NewName(raw), secret.RestrictedName(raw, "file-7")
+		c1, f1 := FromName(public)
+		c2, f2 := FromName(restricted)
+		if c1 != c2 || f1 != f2 || SaysMate(public) != SaysMate(restricted) {
+			t.Errorf("%s: %s %s, and restricted %s %s", raw, c1, f1, c2, f2)
+		}
+		s1, n1, ok1 := PairKey(public)
+		s2, n2, ok2 := PairKey(restricted)
+		m1, _ := MateName(public)
+		m2, _ := MateName(restricted)
+		if ok1 != ok2 || n1 != n2 || fsaccess.KeyOf(s1.Raw) != fsaccess.KeyOf(s2.Raw) || fsaccess.KeyOf(m1.Raw) != fsaccess.KeyOf(m2.Raw) {
+			t.Errorf("%s pairs as %s with %s, and restricted it does not", raw, s1, m1)
+		}
+		if shown := s2.String() + m2.String(); strings.Contains(shown, "patient") || strings.Contains(shown, "SRR2133898") {
+			t.Errorf("%s: its pair shows its name: %s", raw, shown)
+		}
+	}
+}
+
 func TestMateName(t *testing.T) {
 	for in, want := range map[string]string{
 		"a_R1.fastq.gz":        "a_R2.fastq.gz",
@@ -588,7 +610,7 @@ func TestMateName(t *testing.T) {
 		"s.R2_001.fq.gz":       "s.R1_001.fq.gz",
 	} {
 		got, ok := MateName(secret.NewName("/data/" + in))
-		if !ok || got != want {
+		if !ok || got != secret.NewName(want) {
 			t.Errorf("%s: %q %v, want %q", in, got, ok, want)
 		}
 	}

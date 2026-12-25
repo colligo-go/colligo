@@ -92,7 +92,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **Mandatory `.gitignore`:** `testdata/real/`, `*.local.toml`, `*.db`, `*.db-wal`, `*.db-shm`, `.colligo/`.
 
-**`gitleaks` before the push.** A leaked credential cannot be un-leaked, and CI, which runs it over the whole history, sees the commit when it is already public. The pre-commit hook enters in Slice 5; until then, `gitleaks git --redact .` by hand.
+**`gitleaks` before each commit.** A leaked credential cannot be un-leaked, and CI, which runs it over the whole history, sees the commit when it is already public. `.github/pre-commit` searches what is about to be committed; `CONTRIBUTING.md` says how to install it.
 
 **Nothing enters `main` without a pull request.** All work happens on a branch, CI runs on every PR (and on `main` after each merge, not on the push of a branch without a PR), and the merge only happens after review.
 
@@ -125,5 +125,12 @@ gh api -X POST repos/colligo-go/colligo/rulesets --input .github/rulesets/main.j
 ```
 
 Once active, the history of `main` is never rewritten again. Any history cleanup happens before. GitHub does not offer, on the free plan, a rule for branch name or commit message; those continue to be checked by CI.
+
+**A release tag never moves.** `.github/rulesets/tags.json` protects `v*`: nobody changes or deletes such a tag, not even the org owner. Releases are immutable too, which is a setting of the repository: the tag and the files of a published one stay as they are, and only its title and notes can be edited. bioconda and nf-core pin the commit and the checksum of a tag, so a mistake in a release is fixed by the next version, never by the same tag again:
+
+```
+gh api -X POST repos/colligo-go/colligo/rulesets --input .github/rulesets/tags.json
+gh api -X PUT repos/colligo-go/colligo/immutable-releases
+```
 
 **Public repository since Slice 0.**

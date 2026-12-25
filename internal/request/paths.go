@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -81,9 +80,9 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 		if err := ctx.Err(); err != nil {
 			return nil, nil, nil, err
 		}
-		name := secret.NewName(e.Path)
+		name := root.Join(secret.NewName(e.Base))
 		if e.Dir {
-			if !recursive || hidden(name) {
+			if !recursive || hidden(e.Base) {
 				continue
 			}
 			sub, subSkipped, subLinks, err := Discover(ctx, name, recursive)
@@ -94,12 +93,12 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 			continue
 		}
 		if e.DirLink {
-			if !hidden(name) {
+			if !hidden(e.Base) {
 				dirLinks = append(dirLinks, name.String())
 			}
 			continue
 		}
-		if hidden(name) {
+		if hidden(e.Base) {
 			continue
 		}
 		if !e.Special && looksLikeData(name) {
@@ -113,9 +112,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 	return names, skipped, dirLinks, nil
 }
 
-func hidden(name secret.Name) bool {
-	return strings.HasPrefix(filepath.Base(name.String()), ".")
-}
+func hidden(base string) bool { return strings.HasPrefix(base, ".") }
 
 func looksLikeData(name secret.Name) bool {
 	f, err := fsaccess.Open(name.Raw)
@@ -130,6 +127,6 @@ func looksLikeData(name secret.Name) bool {
 	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
 		return true
 	}
-	nameContainer, nameContent := format.FromName(secret.NewName(strings.TrimSuffix(name.String(), partialSuffix)))
+	nameContainer, nameContent := format.FromName(name.WithoutSuffix(partialSuffix))
 	return nameContent != "" || (nameContainer != format.ContainerNone && container == format.ContainerNone)
 }

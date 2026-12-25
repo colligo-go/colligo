@@ -14,6 +14,20 @@ import (
 // name.Raw, never the string.
 type Path = func(FSAccess) string
 
+// Name is how a secret.Name asks this package for a new file: pass the name
+// itself, which says whether its file is for its owner alone.
+type Name interface {
+	Raw(FSAccess) string
+	Restricted() bool
+}
+
+func permissions(n Name) (file, folder os.FileMode) {
+	if n.Restricted() {
+		return 0o600, 0o700
+	}
+	return 0o644, 0o755
+}
+
 // File is an open file of an FS. Every offset is explicit, so the writers
 // of several connections never share a cursor.
 type File interface {
@@ -45,7 +59,10 @@ type FS interface {
 	Open(p Path) (File, error)
 	// OpenWrite opens for reading and writing, creating the file when it is
 	// missing, never truncating it and never following a symbolic link.
-	OpenWrite(p Path) (File, error)
+	OpenWrite(n Name) (File, error)
+	// Create makes a new file at n in the place of what has that name, a
+	// link included, and never opens a file that was there.
+	Create(n Name) (File, error)
 	Exists(p Path) (bool, error)
 	// Rename never replaces: when the target exists it fails with an error
 	// that matches fs.ErrExist, and both names keep their files.
@@ -56,10 +73,10 @@ type FS interface {
 	// renamed and removed in it.
 	SyncDir(p Path) error
 	Remove(p Path) error
-	// Lock takes the lock file at p for this process until Close, which
+	// Lock takes the lock file at n for this process until Close, which
 	// removes it. It fails with ErrLocked while another process holds it, and
 	// with errors.ErrUnsupported where the filesystem has no locks.
-	Lock(p Path) (io.Closer, error)
+	Lock(n Name) (io.Closer, error)
 	// Space reports the free and the total bytes of the filesystem that
 	// holds the directory of p, as an unprivileged user may write them. It
 	// fails with errors.ErrUnsupported where the system cannot tell.
@@ -128,8 +145,21 @@ func (OS) Open(p Path) (File, error) {
 	return osFile{f}, nil
 }
 
-func (OS) OpenWrite(p Path) (File, error) {
-	f, err := os.OpenFile(Reveal(p), os.O_RDWR|os.O_CREATE|noFollow, 0o644)
+func (OS) OpenWrite(n Name) (File, error) {
+	perm, _ := permissions(n)
+	f, err := os.OpenFile(Reveal(n.Raw), os.O_RDWR|os.O_CREATE|noFollow, perm)
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	return osFile{f}, nil
+}
+
+func (OS) Create(n Name) (File, error) {
+	if err := os.Remove(Reveal(n.Raw)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, sanitize(err)
+	}
+	perm, _ := permissions(n)
+	f, err := os.OpenFile(Reveal(n.Raw), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return nil, sanitize(err)
 	}
@@ -184,12 +214,16 @@ func renameIfAbsent(from, to string) error {
 	return os.Rename(from, to)
 }
 
-// WriteAtomically puts data at p through a file beside it, so that a crash
+type temporary struct{ Name }
+
+func (t temporary) Raw(a FSAccess) string { return t.Name.Raw(a) + ".tmp" }
+
+// WriteAtomically puts data at n through a file beside it, so that a crash
 // leaves there what was before or all of data, and it returns once both the
 // bytes and the name are on the disk.
-func WriteAtomically(fsys FS, p Path, data []byte) (err error) {
-	temp := func(a FSAccess) string { return p(a) + ".tmp" }
-	f, err := fsys.OpenWrite(temp)
+func WriteAtomically(fsys FS, n Name, data []byte) (err error) {
+	temp := temporary{n}
+	f, err := fsys.Create(temp)
 	if err != nil {
 		return err
 	}
@@ -198,19 +232,16 @@ func WriteAtomically(fsys FS, p Path, data []byte) (err error) {
 			err = closeErr
 		}
 	}()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	if n, err := f.WriteAt(data, 0); err != nil || n != len(data) {
-		return errors.Join(err, shortWrite(n, len(data)))
+	if written, err := f.WriteAt(data, 0); err != nil || written != len(data) {
+		return errors.Join(err, shortWrite(written, len(data)))
 	}
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	if err := fsys.Replace(temp, p); err != nil {
+	if err := fsys.Replace(temp.Raw, n.Raw); err != nil {
 		return err
 	}
-	return fsys.SyncDir(p)
+	return fsys.SyncDir(n.Raw)
 }
 
 func shortWrite(n, want int) error {

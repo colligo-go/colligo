@@ -3,10 +3,10 @@ package verifier
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/model"
 )
 
@@ -49,6 +49,10 @@ type mate struct {
 	ends    readEnds
 	order   string
 	sample  readSample
+}
+
+func (m mate) readNames() string {
+	return fmt.Sprintf("first=%s last=%s", quoted(m.report.Name, m.ends.First), quoted(m.report.Name, m.ends.Last))
 }
 
 func pairable(r *FileReport) (mate, bool) {
@@ -112,7 +116,7 @@ func flagCollapsedMate(m1, m2 mate) {
 		return
 	}
 	short.report.Assertions = append(short.report.Assertions, newAssertion(diagnoses.MateCollapsed, false, diagnoses.Values{
-		Declared: fmt.Sprintf("%.1f bases per read in %s", perRead(long), filepath.Base(long.report.Name.String())),
+		Declared: fmt.Sprintf("%.1f bases per read in %s", perRead(long), long.report.Name.Base()),
 		Observed: fmt.Sprintf("%.1f bases per read", perRead(short))}))
 	short.report.finalize()
 }
@@ -124,8 +128,7 @@ func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 		return out
 	}
 	out = append(out, newAssertion(diagnoses.PairIDs, m1.ends == m2.ends, diagnoses.Values{
-		Declared: fmt.Sprintf("first=%s last=%s%s", m1.ends.First, m1.ends.Last, where1),
-		Observed: fmt.Sprintf("first=%s last=%s%s", m2.ends.First, m2.ends.Last, where2)}))
+		Declared: m1.readNames() + where1, Observed: m2.readNames() + where2}))
 	if m1.ends != m2.ends {
 		return out
 	}
@@ -161,25 +164,26 @@ func EvaluatePairs(reports []*FileReport) {
 		all      []*FileReport
 		repeated bool
 	}
-	groups := map[string]*group{}
-	var order []string
+	groups := map[fsaccess.Key]*group{}
+	var order []fsaccess.Key
 	for _, r := range reports {
 		stem, n, ok := format.PairKey(r.pairName())
 		if !ok {
 			continue
 		}
-		g, seen := groups[stem]
+		key := fsaccess.KeyOf(stem.Raw)
+		g, seen := groups[key]
 		if !seen {
 			g = &group{}
-			groups[stem] = g
-			order = append(order, stem)
+			groups[key] = g
+			order = append(order, key)
 		}
 		g.repeated = g.repeated || g.mates[n] != nil
 		g.mates[n] = r
 		g.all = append(g.all, r)
 	}
-	for _, stem := range order {
-		g := groups[stem]
+	for _, key := range order {
+		g := groups[key]
 		if g.repeated {
 			for _, r := range g.all {
 				r.Assertions = append(r.Assertions, skipped(pairIDs, MateRepeated)...)
@@ -231,6 +235,6 @@ func flagMissingMate(reports []*FileReport, first, second *FileReport) {
 	if !ok {
 		return
 	}
-	lone.Assertions = append(lone.Assertions, newAssertion(diagnoses.PairMissing, false, diagnoses.Values{Declared: expected, Observed: "absent"}))
+	lone.Assertions = append(lone.Assertions, newAssertion(diagnoses.PairMissing, false, diagnoses.Values{Declared: expected.String(), Observed: "absent"}))
 	lone.finalize()
 }

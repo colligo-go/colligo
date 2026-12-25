@@ -17,7 +17,7 @@ type lockless struct {
 	err error
 }
 
-func (l lockless) Lock(fsaccess.Path) (io.Closer, error) { return nil, l.err }
+func (l lockless) Lock(fsaccess.Name) (io.Closer, error) { return nil, l.err }
 
 func withoutLocks(err error) Option { return WithFS(lockless{fsaccess.OS{}, err}) }
 

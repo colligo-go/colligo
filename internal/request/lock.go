@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"path/filepath"
 
-	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -31,12 +29,11 @@ func (l LockedFiles) Resolve(ctx context.Context) (Found, error) {
 	}
 	out := Found{Lock: entries}
 	for _, e := range entries {
-		file := filepath.FromSlash(e.Name.String())
-		path := fsaccess.Resolve(l.Name.Raw, file)
+		name := l.Name.Dir().Join(e.Name)
 		if l.Root != nil {
-			path = fsaccess.Within(l.Root.Raw, file)
+			name = l.Root.Join(e.Name)
 		}
-		out.Files = append(out.Files, File{Name: secret.NewName(path), Origins: []Origin{{Kind: FromLock}}})
+		out.Files = append(out.Files, File{Name: name, Origins: []Origin{{Kind: FromLock}}})
 	}
 	return out, nil
 }

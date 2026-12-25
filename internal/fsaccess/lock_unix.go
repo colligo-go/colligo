@@ -10,9 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func lockFile(path string) (*os.File, error) {
+func lockFile(path string, perm os.FileMode) (*os.File, error) {
 	for {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|noFollow, 0o644)
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|noFollow, perm)
 		if err != nil {
 			return nil, err
 		}

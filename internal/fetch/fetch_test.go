@@ -40,6 +40,7 @@ import (
 type study struct {
 	t    *testing.T
 	root string
+	dir  secret.Name
 	db   secret.Name
 	ena  *enafake.Server
 	net  *transport.Client
@@ -48,14 +49,14 @@ type study struct {
 func newStudy(t *testing.T) *study {
 	t.Helper()
 	root := t.TempDir()
-	s := &study{t: t, root: root, db: secret.NewName(filepath.Join(root, "study.db")), ena: enafake.New(t)}
+	s := &study{t: t, root: root, dir: secret.NewName(root), db: secret.NewName(filepath.Join(root, "study.db")), ena: enafake.New(t)}
 	s.net = client(t, s.ena.HTTPClient())
 	return s
 }
 
 func client(t *testing.T, hc *http.Client) *transport.Client {
 	t.Helper()
-	c, err := transport.New(
+	c, err := transport.New(append(ena.New().Hosts(), "127.0.0.1"),
 		transport.WithHTTPClient(hc),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),
@@ -85,7 +86,7 @@ func (s *study) open() (*store.Store, *store.Run) {
 func (s *study) run(adapter Request) (Result, error) {
 	s.t.Helper()
 	_, run := s.open()
-	res, err := Fetch(context.Background(), run, s.net, adapter, Options{Root: secret.NewName(s.root), Jobs: 2})
+	res, err := Fetch(context.Background(), run, s.net, adapter, Options{Root: s.dir, Jobs: 2})
 	code := 4
 	if err == nil {
 		code = res.ExitCode(false)

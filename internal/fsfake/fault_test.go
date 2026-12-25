@@ -5,6 +5,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/colligo-go/colligo/secret"
 )
 
 func TestFaultyNumbersTheChangesAndAppliesTheRule(t *testing.T) {
@@ -22,7 +24,7 @@ func TestFaultyNumbersTheChangesAndAppliesTheRule(t *testing.T) {
 		}
 		return nil
 	})
-	part := at("/d/x.part")
+	part := secret.NewName("/d/x.part")
 	file, err := f.OpenWrite(part)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +44,7 @@ func TestFaultyNumbersTheChangesAndAppliesTheRule(t *testing.T) {
 	if err := file.Sync(); !errors.Is(err, syscall.EIO) {
 		t.Fatalf("sync %v", err)
 	}
-	if got, _ := m.Content(part); string(got) != "abcdef\x00\x00ij" {
+	if got, _ := m.Content(part.Raw); string(got) != "abcdef\x00\x00ij" {
 		t.Fatalf("content %q", got)
 	}
 	if _, err := file.ReadAt(make([]byte, 2), 0); err != nil {
@@ -56,7 +58,7 @@ func TestFaultyNumbersTheChangesAndAppliesTheRule(t *testing.T) {
 
 func TestFaultyFailsEachDirectoryOperation(t *testing.T) {
 	m := NewMem()
-	m.Put(at("/d/a"), []byte("a"))
+	m.Put(secret.NewName("/d/a").Raw, []byte("a"))
 	boom := errors.New("boom")
 	f := NewFaulty(m, func(op Op) error {
 		if op.Kind == OpRead {
@@ -64,15 +66,15 @@ func TestFaultyFailsEachDirectoryOperation(t *testing.T) {
 		}
 		return boom
 	})
-	if _, err := f.OpenWrite(at("/d/b")); !errors.Is(err, boom) {
+	if _, err := f.OpenWrite(secret.NewName("/d/b")); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
-	for _, err := range []error{f.Rename(at("/d/a"), at("/d/b")), f.Replace(at("/d/a"), at("/d/b")), f.SyncDir(at("/d/a")), f.Remove(at("/d/a"))} {
+	for _, err := range []error{f.Rename(secret.NewName("/d/a").Raw, secret.NewName("/d/b").Raw), f.Replace(secret.NewName("/d/a").Raw, secret.NewName("/d/b").Raw), f.SyncDir(secret.NewName("/d/a").Raw), f.Remove(secret.NewName("/d/a").Raw)} {
 		if !errors.Is(err, boom) {
 			t.Errorf("error %v", err)
 		}
 	}
-	file, err := f.Open(at("/d/a"))
+	file, err := f.Open(secret.NewName("/d/a").Raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +84,14 @@ func TestFaultyFailsEachDirectoryOperation(t *testing.T) {
 	if size, _ := file.Size(); size != 1 {
 		t.Fatalf("size %d", size)
 	}
-	if ok, _ := f.Exists(at("/d/a")); !ok {
+	if ok, _ := f.Exists(secret.NewName("/d/a").Raw); !ok {
 		t.Fatal("exists")
 	}
-	if _, err := f.Open(at("/d/none")); err == nil {
+	if _, err := f.Open(secret.NewName("/d/none").Raw); err == nil {
 		t.Fatal("open of a missing file")
 	}
 	clean := NewFaulty(m, nil)
-	if err := clean.Remove(at("/d/a")); err != nil {
+	if err := clean.Remove(secret.NewName("/d/a").Raw); err != nil {
 		t.Fatal(err)
 	}
 }

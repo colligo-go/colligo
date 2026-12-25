@@ -1,7 +1,6 @@
 package format
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -13,7 +12,8 @@ var (
 	runAccession = regexp.MustCompile(`^[EDS]RR[0-9]+$`)
 )
 
-func splitMate(base string) (match []string, extensions string) {
+func splitMate(name secret.Name) (match []string, extensions string) {
+	base := baseOf(name)
 	lower := strings.ToLower(base)
 	end := len(base)
 	for _, ext := range []string{".gz", ".bgz"} {
@@ -34,34 +34,35 @@ func splitMate(base string) (match []string, extensions string) {
 	return m, base[end:]
 }
 
-func PairKey(name secret.Name) (stem string, mate int, ok bool) {
-	full := name.String()
-	m, _ := splitMate(filepath.Base(full))
+// PairKey returns the name both mates of a pair share, with # for the digit
+// that tells them apart, and which mate name says it is.
+func PairKey(name secret.Name) (stem secret.Name, mate int, ok bool) {
+	m, _ := splitMate(name)
 	if m == nil {
-		return "", 0, false
+		return secret.Name{}, 0, false
 	}
 	mate = int(m[3][0] - '0')
-	return filepath.Join(filepath.Dir(full), m[1]+m[2]+"#"+m[4]), mate, true
+	return name.Dir().Join(secret.NewName(m[1] + m[2] + "#" + m[4])), mate, true
 }
 
 // SaysMate reports whether name states which mate it holds, as _R1 and the
 // names of the archives do. A bare _1 or .1 also numbers replicates.
 func SaysMate(name secret.Name) bool {
-	m, _ := splitMate(filepath.Base(name.String()))
+	m, _ := splitMate(name)
 	return m != nil && (strings.HasSuffix(m[2], "R") || runAccession.MatchString(m[1]))
 }
 
 // MateName returns the base name, without the directory, that the other mate
 // would have: name's stem, chunk number and extensions around the flipped
 // mate digit. ok is false when name carries no mate suffix.
-func MateName(name secret.Name) (string, bool) {
-	m, extensions := splitMate(filepath.Base(name.String()))
+func MateName(name secret.Name) (mate secret.Name, ok bool) {
+	m, extensions := splitMate(name)
 	if m == nil {
-		return "", false
+		return secret.Name{}, false
 	}
 	other := "1"
 	if m[3] == "1" {
 		other = "2"
 	}
-	return m[1] + m[2] + other + m[4] + extensions, true
+	return name.Dir().Join(secret.NewName(m[1] + m[2] + other + m[4] + extensions)).Base(), true
 }

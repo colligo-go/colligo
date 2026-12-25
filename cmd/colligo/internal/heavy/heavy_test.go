@@ -13,15 +13,14 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
+	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
-	"github.com/colligo-go/colligo/transport"
-
-	"github.com/colligo-go/colligo/internal/config"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
-	_ "modernc.org/sqlite"
+	"github.com/colligo-go/colligo/transport"
 )
 
 type cli struct {
@@ -37,7 +36,7 @@ func newCLI(t *testing.T, toml string) *cli {
 	t.Setenv("COLLIGO_DB_PATH", "")
 	t.Setenv("COLLIGO_LOG_LEVEL", "")
 	c := &cli{t: t, dir: t.TempDir(), ena: enafake.New(t)}
-	net, err := transport.New(
+	net, err := transport.New(ena.New().Hosts(),
 		transport.WithHTTPClient(c.ena.HTTPClient()),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),
@@ -104,6 +103,18 @@ func TestFetchDownloadsIntoTheStudyAndRecordsTheRun(t *testing.T) {
 	}
 	if step != "fetch" || shape != "fetch --config <value> --json <accession>" || !exit.Valid || exit.Int64 != 0 || len(hash) != 64 {
 		t.Fatalf("run %s %q %q %v", step, shape, hash, exit)
+	}
+}
+
+func TestFetchReachesItsSourceThroughTheNetworkItBuilds(t *testing.T) {
+	c := newCLI(t, publicENA)
+	saved := http.DefaultTransport
+	http.DefaultTransport = c.ena.HTTPClient().Transport
+	t.Cleanup(func() { http.DefaultTransport = saved })
+	var stdout, stderr bytes.Buffer
+	code := Fetch([]string{"--config", c.conf, "ena:PRJEB0001"}, &stdout, &stderr, nil)
+	if code != verifier.ExitOK || !strings.Contains(stdout.String(), "2 of 2 files done") {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout.String(), stderr.String())
 	}
 }
 
@@ -431,7 +442,7 @@ func TestTheRateLimitOfTheENASpacesItsMetadataRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net, _, err := doors.Network(nil, nil, append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
+	net, _, err := doors.Network(nil, []source.Source{ena.New()}, nil, append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
 	if err != nil {
 		t.Fatal(err)
 	}
