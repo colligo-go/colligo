@@ -10,7 +10,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
-- Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`.
+- Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`. For a run that the ENA no longer lists, `ftp.ncbi.nlm.nih.gov` and `ddbj.nig.ac.jp` are asked too.
 - The messages about the configuration name the line, the section and the key, never the value, and the ones about a redirect name its host alone.
 - Library: `secret.Name` makes a name from another with `Dir`, `Base`, `Join`, `Rel`, `Absolute`, `RealPath` and `WithoutSuffix`, and the new one keeps its classification. `secret.RestrictedName` makes one that prints an opaque id, and `Restricted` tells the two apart.
 - Library: an adapter declares its hosts (`source.Source` has `Hosts`), and `transport.New` takes the hosts a client may contact.

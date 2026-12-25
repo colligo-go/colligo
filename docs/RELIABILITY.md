@@ -306,7 +306,7 @@ It is the cheapest defence per real failure caught in this catalogue: zero extra
 
 ### M16 — The source condemned the data after you downloaded it
 
-A run can be suppressed at ENA after the download. Suppressed disappears from the search, but remains retrievable by accession — the pipeline keeps working. Permanent suppression is for data considered incorrect with no prospect of correction. Nothing on the disk changes, so no local verification detects it.
+A run can be withdrawn after the download. Permanent suppression is for data considered incorrect with no prospect of correction. The pipeline keeps working: nothing on the disk changes, so no local verification detects it, and the ENA takes the run out of its answers without a word (`DESIGN.md` §3, "The source also changes").
 
 **Defence.** `colligo recheck --upstream` re-runs the metadata part of the adapters and compares with `raw_responses`: record status, set of files, published checksums. Suppressed run → `blocking`. Published checksum different from the stored one → `blocking`, with the same `supersedes` logic as M2. A study with a `recheck` older than `recheck_window` → `advisory` on opening.
 

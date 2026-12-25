@@ -1,6 +1,6 @@
 // Package enafake is an ENA for tests: the filereport of the Portal API and
-// the FASTQ files, over HTTPS, with Range, If-Range and an ETag as the real
-// one has.
+// the FASTQ files, with Range, If-Range and an ETag as the real one has, and
+// what the NCBI and the DDBJ say of a run it no longer lists.
 package enafake
 
 import (
@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,24 +40,27 @@ type run struct {
 }
 
 type Server struct {
-	t        *testing.T
-	srv      *httptest.Server
-	mu       sync.Mutex
-	runs     []*run
-	groups   map[string][]string
-	content  map[string][]byte
-	etag     map[string]string
-	status   map[string]int
-	cut      map[string]int
-	pauses   map[string]*pause
-	noRange  map[string]bool
-	requests []string
-	ranges   []string
+	t         *testing.T
+	srv       *httptest.Server
+	mu        sync.Mutex
+	runs      []*run
+	groups    map[string][]string
+	withdrawn map[string]string
+	members   func(http.ResponseWriter, *http.Request)
+	atDDBJ    map[string]int
+	content   map[string][]byte
+	etag      map[string]string
+	status    map[string]int
+	cut       map[string]int
+	pauses    map[string]*pause
+	noRange   map[string]bool
+	requests  []string
+	ranges    []string
 }
 
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{t: t, groups: map[string][]string{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, pauses: map[string]*pause{}, noRange: map[string]bool{}}
+	s := &Server{t: t, groups: map[string][]string{}, withdrawn: map[string]string{}, atDDBJ: map[string]int{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, pauses: map[string]*pause{}, noRange: map[string]bool{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -160,6 +164,58 @@ func (s *Server) RemoveRun(study, accession string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.groups[study] = slices.DeleteFunc(s.groups[study], func(a string) bool { return a == accession })
+}
+
+// Withdraw takes a run out of every answer of the ENA. The list of the NCBI
+// keeps it out of the public under this word, or says nothing of it when the
+// word is empty.
+func (s *Server) Withdraw(accession, word string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for group := range s.groups {
+		s.groups[group] = slices.DeleteFunc(s.groups[group], func(a string) bool { return a == accession })
+	}
+	if word != "" {
+		s.withdrawn[accession] = word
+	}
+}
+
+// ServeRunMembers answers for the list of runs of the NCBI in place of the
+// one made of the runs given to AddRun and Withdraw.
+func (s *Server) ServeRunMembers(serve http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.members = serve
+}
+
+// AnswerAtDDBJ gives the status of the page of a run at the DDBJ, which is
+// 404 for every other run.
+func (s *Server) AnswerAtDDBJ(accession string, status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.atDDBJ[accession] = status
+}
+
+// RunMembers writes the list of runs of the NCBI, SRA_Run_Members.tab: the
+// runs out of the public in order, each with its word, and then the public.
+func RunMembers(withdrawn map[string]string, public []string) []byte {
+	var b bytes.Buffer
+	b.WriteString("Run\tMember_Name\tExperiment\tSample\tStudy\tSpots\tBases\tStatus\tBioSample\n")
+	for _, run := range slices.Sorted(maps.Keys(withdrawn)) {
+		fmt.Fprintf(&b, "%s\t-\t-\t-\t-\t-\t-\t%s\t-\n", run, withdrawn[run])
+	}
+	for _, run := range slices.Sorted(slices.Values(public)) {
+		number := run[3:]
+		fmt.Fprintf(&b, "%s\tdefault\tSRX%s\tSRS%s\tSRP%s\t767956\t224193975\tlive\tSAMN%s\n", run, number, number, number, number)
+	}
+	return b.Bytes()
+}
+
+// ServeAsNCBI serves the bytes as the NCBI does its list: by ranges, under
+// the time of the last change and with no media type.
+func ServeAsNCBI(w http.ResponseWriter, req *http.Request, changed time.Time, list []byte) {
+	w.Header()["Content-Type"] = nil
+	http.ServeContent(w, req, "", changed, bytes.NewReader(list))
 }
 
 // Declare changes what the filereport says about a run without changing
@@ -302,8 +358,18 @@ func filePath(accession, base string) string {
 }
 
 func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
-	if req.URL.Path == "/ena/portal/api/filereport" {
+	switch {
+	case req.URL.Path == "/ena/portal/api/filereport":
 		s.report(w, req)
+		return
+	case req.URL.Path == "/ena/portal/api/search":
+		s.search(w, req)
+		return
+	case req.Header.Get("X-Original-Host") == "ftp.ncbi.nlm.nih.gov":
+		s.runMembers(w, req)
+		return
+	case req.Header.Get("X-Original-Host") == "ddbj.nig.ac.jp":
+		s.ddbjEntry(w, req)
 		return
 	}
 	s.mu.Lock()
@@ -366,6 +432,56 @@ func (s *Server) report(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	io.WriteString(w, b.String())
+}
+
+func (s *Server) search(w http.ResponseWriter, req *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain")
+	io.WriteString(w, "run_accession\n")
+	for _, run := range strings.Split(req.URL.Query().Get("includeAccessions"), ",") {
+		if slices.Contains(s.groups[run], run) {
+			io.WriteString(w, run+"\n")
+		}
+	}
+}
+
+var membersChanged = time.Date(2026, 12, 24, 10, 16, 56, 0, time.UTC)
+
+func (s *Server) runMembers(w http.ResponseWriter, req *http.Request) {
+	s.mu.Lock()
+	serve := s.members
+	var public []string
+	for _, r := range s.runs {
+		if _, out := s.withdrawn[r.accession]; !out {
+			public = append(public, r.accession)
+		}
+	}
+	withdrawn := map[string]string{"DRR000235": "suppressed"}
+	maps.Copy(withdrawn, s.withdrawn)
+	s.mu.Unlock()
+	switch {
+	case serve != nil:
+		serve(w, req)
+	case req.URL.Path != "/sra/reports/Metadata/SRA_Run_Members.tab":
+		http.NotFound(w, req)
+	default:
+		ServeAsNCBI(w, req, membersChanged, RunMembers(withdrawn, public))
+	}
+}
+
+func (s *Server) ddbjEntry(w http.ResponseWriter, req *http.Request) {
+	run, ok := strings.CutPrefix(req.URL.Path, "/search/api/entries/sra-run/")
+	s.mu.Lock()
+	status := s.atDDBJ[run]
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	if !ok || status == 0 {
+		w.Header().Set("Content-Type", "application/problem+json")
+		status = http.StatusNotFound
+	}
+	w.WriteHeader(status)
+	io.WriteString(w, `{}`)
 }
 
 type cutWriter struct {
