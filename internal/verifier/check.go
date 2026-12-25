@@ -19,9 +19,9 @@ import (
 )
 
 type Options struct {
-	Format    string
-	Expected  Expected
-	Structure bool
+	Format        string
+	Expected      Expected
+	StructureOnly bool
 	// Identity, when set, names a FASTA or a GTF by its content in the same
 	// read, in the Identity of its report.
 	Identity *identity.Table
@@ -49,7 +49,7 @@ func CheckFile(ctx context.Context, name secret.Name, opts Options) (*FileReport
 		return checkQuick(ctx, name, opts)
 	}
 	pass := StatusVerified
-	if opts.Structure {
+	if opts.StructureOnly {
 		pass = StatusValid
 	}
 	rep := newReport(name, pass)
@@ -62,7 +62,7 @@ func CheckFile(ctx context.Context, name secret.Name, opts Options) (*FileReport
 }
 
 func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Options) (*FileReport, error) {
-	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), Hashes: !opts.Structure, Identify: opts.Identity != nil})
+	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), ComputeHashes: !opts.StructureOnly, Identify: opts.Identity != nil})
 	var changed *changedError
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -84,10 +84,10 @@ func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Option
 func reportFromFacts(rep *FileReport, res facts.Result, exp Expected, opts Options) *FileReport {
 	rep.Result = res
 	rep.Container, rep.Content, rep.Size = res.Container, res.Content, res.Size
-	if opts.Structure {
+	if opts.StructureOnly {
 		exp = Expected{}
 	}
-	if !opts.Structure {
+	if !opts.StructureOnly {
 		rep.BLAKE3, rep.MD5, rep.SHA256 = res.RootHex(), res.MD5Hex(), res.SHA256Hex()
 	}
 	if opts.Identity != nil {
@@ -97,7 +97,7 @@ func reportFromFacts(rep *FileReport, res facts.Result, exp Expected, opts Optio
 	if opts.Unread && declared == "" {
 		declared = unreadContent(rep.Name, res)
 	}
-	rep.Assertions = Evaluate(rep.Name, res, exp, declared, !opts.Structure)
+	rep.Assertions = Evaluate(rep.Name, res, exp, declared, !opts.StructureOnly)
 	if exp.Lock != nil {
 		rep.Assertions = append(rep.Assertions, lockedFields(*exp.Lock, LockEntry(rep.Name, res, rep.Identity), failedAtOrAbove(rep.Assertions, model.Blocking))...)
 	}
@@ -167,7 +167,7 @@ func CheckAll(ctx context.Context, names []secret.Name, opts Options) (report Re
 	if err != nil {
 		return Report{}, err
 	}
-	if !opts.Structure && !opts.Quick {
+	if !opts.StructureOnly && !opts.Quick {
 		EvaluatePairs(reports)
 	}
 	return Report{Files: reports, Quick: opts.Quick}, nil

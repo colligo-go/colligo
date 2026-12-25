@@ -27,7 +27,7 @@ func expectResults(ctx context.Context, st *store.Store, want Results, experimen
 		e := &experiments[i]
 		for j := range e.Samples {
 			s := &e.Samples[j]
-			if s.Reference {
+			if s.IsReference {
 				continue
 			}
 			s.Expected, s.Unprocessed = true, why(s.Accession)

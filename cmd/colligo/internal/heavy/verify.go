@@ -185,7 +185,7 @@ type verifiedFileDoc struct {
 	Reason    string          `json:"reason,omitempty"`
 	Groups    []int           `json:"diverging_groups,omitempty"`
 	Failed    []failedDoc     `json:"failed,omitempty"`
-	Read      int64           `json:"bytes_read"`
+	BytesRead int64           `json:"bytes_read"`
 	Extracted bool            `json:"facts_extracted,omitempty"`
 }
 
@@ -215,7 +215,7 @@ func failedDocs(as []model.Assertion) []failedDoc {
 func emitVerify(w io.Writer, res custody.Result, ceiling int64, code int, s *fetchSettings) error {
 	doc := verifyDoc{SchemaVersion: 1, Mode: res.Mode.String(), Ceiling: ceiling, Counts: res.Counts(), NotDone: res.NotDone, Oldest: res.Oldest, Files: []verifiedFileDoc{}, ExitCode: code}
 	for _, f := range res.Files {
-		doc.Files = append(doc.Files, verifiedFileDoc{Path: f.Path, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Groups: f.Diverging, Failed: failedDocs(f.Failed), Read: f.Read, Extracted: f.Extracted})
+		doc.Files = append(doc.Files, verifiedFileDoc{Path: f.Path, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Groups: f.Diverging, Failed: failedDocs(f.Failed), BytesRead: f.BytesRead, Extracted: f.Extracted})
 	}
 	if s.jsonOut {
 		enc := json.NewEncoder(w)
@@ -262,11 +262,11 @@ func verifySummary(res custody.Result) string {
 	if len(parts) == 0 {
 		parts = []string{"nothing to read"}
 	}
-	var read int64
+	var bytesRead int64
 	for _, f := range res.Files {
-		read += f.Read
+		bytesRead += f.BytesRead
 	}
-	return fmt.Sprintf("colligo verify (%s): %d %s under custody, %d bytes read: %s", res.Mode, len(res.Files), plural(len(res.Files), "file", "files"), read, strings.Join(parts, ", "))
+	return fmt.Sprintf("colligo verify (%s): %d %s under custody, %d bytes read: %s", res.Mode, len(res.Files), plural(len(res.Files), "file", "files"), bytesRead, strings.Join(parts, ", "))
 }
 
 func verifyVerdict(res custody.Result, code int, permissive bool) string {

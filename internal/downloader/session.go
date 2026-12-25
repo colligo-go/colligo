@@ -329,7 +329,7 @@ func (s *session) receive(ctx context.Context, lease *Lease, w *partWriter) erro
 	body := lease.count(io.LimitReader(resp.Body, w.end-w.off))
 	var res facts.Result
 	if whole {
-		res, err = facts.Compute(ctx, body, facts.Options{Format: format.Uncompressed(s.req.Format), Hashes: true, Identify: s.req.Identify, Sinks: []io.Writer{w}})
+		res, err = facts.Compute(ctx, body, facts.Options{Format: format.Uncompressed(s.req.Format), ComputeHashes: true, Identify: s.req.Identify, Sinks: []io.Writer{w}})
 	} else {
 		_, err = io.CopyBuffer(w, body, make([]byte, copyBufferSize))
 	}
@@ -474,7 +474,7 @@ func (s *session) readOf(ctx context.Context, name secret.Name) (reading, error)
 	if err != nil {
 		return reading{}, &DiskError{Name: name, Op: "stat", Err: err}
 	}
-	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: format.Uncompressed(s.req.Format), Hashes: true, Identify: s.req.Identify})
+	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: format.Uncompressed(s.req.Format), ComputeHashes: true, Identify: s.req.Identify})
 	if err != nil {
 		if ctx.Err() != nil {
 			return reading{}, ctx.Err()

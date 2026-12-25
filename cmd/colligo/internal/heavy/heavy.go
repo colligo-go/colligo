@@ -370,11 +370,11 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
-	jobs := given(fs, "jobs")
-	if jobs && s.jobs < 1 {
+	jobsGiven := given(fs, "jobs")
+	if jobsGiven && s.jobs < 1 {
 		return cfg, errors.New("--jobs takes a number of files above 0")
 	}
-	if jobs && s.command == "fetch" {
+	if jobsGiven && s.command == "fetch" {
 		flags.Jobs = s.jobs
 	}
 	if given(fs, "connections") {
@@ -387,7 +387,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	s.permissive = cfg.Study.Mode == "permissive"
-	if jobs && s.command != "fetch" {
+	if jobsGiven && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
 	db, err := cfg.Study.DB.Absolute()

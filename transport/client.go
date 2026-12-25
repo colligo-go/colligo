@@ -304,8 +304,8 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 	}
 }
 
-func (c *Client) attemptContext(ctx context.Context, data bool) (context.Context, context.CancelFunc, *watchdog) {
-	if !data {
+func (c *Client) attemptContext(ctx context.Context, isData bool) (context.Context, context.CancelFunc, *watchdog) {
+	if !isData {
 		attemptCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
 		return attemptCtx, cancel, nil
 	}

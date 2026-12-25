@@ -68,7 +68,7 @@ func TestCheckFileReadsEveryByteExactlyOnce(t *testing.T) {
 		for base, data := range files {
 			name := write(t, dir, base, data)
 			got := leastBytesRead(t, int64(len(data)), func() {
-				if _, err := CheckFile(context.Background(), name, Options{Structure: structure}); err != nil {
+				if _, err := CheckFile(context.Background(), name, Options{StructureOnly: structure}); err != nil {
 					t.Fatal(err)
 				}
 			})

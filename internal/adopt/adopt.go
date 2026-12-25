@@ -91,7 +91,7 @@ type FileResult struct {
 	Failed      []model.Assertion
 	Notes       []model.Assertion
 	Root        string
-	Read        int64
+	BytesRead   int64
 }
 
 func (f *FileResult) fail(outcome Outcome, severity model.Severity, reason string) {
@@ -263,7 +263,7 @@ func take(ctx context.Context, st *store.Store, run *store.Run, id store.FileID,
 		return out, nil
 	}
 	read, baseline, err := custody.ReadOnce(ctx, f.Name, f.Format, false)
-	out.Read = read.Size
+	out.BytesRead = read.Size
 	switch {
 	case ctx.Err() != nil:
 		return out, ctx.Err()

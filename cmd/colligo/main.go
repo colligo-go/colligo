@@ -125,21 +125,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 type settings struct {
 	presentation
-	jsonOut     bool
-	permissive  bool
-	recursive   bool
-	quick       bool
-	crossCheck  bool
-	certificate bool
-	format      string
-	jobs        int
-	expected    multiFlag
-	samplesheet string
-	source      string
-	filesFrom   string
-	lock        string
-	md5List     string
-	root        string
+	jsonOut          bool
+	permissive       bool
+	recursive        bool
+	quick            bool
+	crossCheck       bool
+	writeCertificate bool
+	format           string
+	jobs             int
+	expected         multiFlag
+	samplesheet      string
+	source           string
+	filesFrom        string
+	lock             string
+	md5List          string
+	root             string
 }
 
 func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.FlagSet, *settings) {
@@ -156,7 +156,7 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 	if !structureOnly {
 		fs.BoolVar(&s.quick, "quick", false, "read only magic bytes, the tail and a sample of the start; never verified")
 		fs.BoolVar(&s.crossCheck, "cross-check", false, "write colligo.sha256 and colligo.b3 for sha256sum -c and b3sum -c")
-		fs.BoolVar(&s.certificate, "certificate", false, "write <file>.colligo-cert.json next to each file")
+		fs.BoolVar(&s.writeCertificate, "certificate", false, "write <file>.colligo-cert.json next to each file")
 		fs.Var(&s.expected, "expected", "key=value declaration: md5, sha256, blake3, size, reads, bases (one file only)")
 		fs.StringVar(&s.samplesheet, "samplesheet", "", "check an nf-core samplesheet (CSV) against the content of the files it lists")
 		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
@@ -295,7 +295,7 @@ func checkRequest(ctx context.Context, req request.Request, expected verifier.Ex
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was checked\n", err)
 		return verifier.ExitFatal
 	}
-	opts := verifier.Options{Format: s.format, Expected: expected, Structure: command == "validate", Quick: s.quick, Jobs: s.jobs}
+	opts := verifier.Options{Format: s.format, Expected: expected, StructureOnly: command == "validate", Quick: s.quick, Jobs: s.jobs}
 	if s.lock != "" {
 		table, err := identity.Embedded()
 		if err != nil {
@@ -335,7 +335,7 @@ func emit(report verifier.Report, code int, s *settings, stdout, stderr io.Write
 			return verifier.ExitFatal
 		}
 	}
-	if s.certificate {
+	if s.writeCertificate {
 		for _, f := range report.Files {
 			if !manifest.Certifiable(f) {
 				continue

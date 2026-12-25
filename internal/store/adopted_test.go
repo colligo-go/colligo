@@ -50,7 +50,7 @@ func declareAdopted(t *testing.T, s *Store, run *Run, rels ...string) []FileID {
 
 func readOf(t *testing.T, data string) facts.Result {
 	t.Helper()
-	res, err := facts.Compute(context.Background(), strings.NewReader(data), facts.Options{Hashes: true})
+	res, err := facts.Compute(context.Background(), strings.NewReader(data), facts.Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -245,7 +245,7 @@ type adoptedFileDoc struct {
 	Groups         []int          `json:"diverging_groups,omitempty"`
 	Failed         []failedDoc    `json:"failed,omitempty"`
 	Notes          []failedDoc    `json:"notes,omitempty"`
-	Read           int64          `json:"bytes_read"`
+	BytesRead      int64          `json:"bytes_read"`
 }
 
 type adoptDoc struct {
@@ -263,7 +263,7 @@ func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fe
 		doc := adoptDoc{SchemaVersion: 1, Source: req.Source, Experiment: req.Experiment, Counts: res.Counts(), Files: []adoptedFileDoc{}, Duplicates: duplicateDocs(res.Duplicates), ExitCode: code}
 		for _, f := range res.Files {
 			doc.Files = append(doc.Files, adoptedFileDoc{Path: f.Path, Sample: f.Sample, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Format: f.Format,
-				ContentChecked: !f.Unchecked && f.Outcome != adopt.Unreadable, NotCompared: f.NotCompared, Root: f.Root, Groups: f.Diverging, Failed: failedDocs(f.Failed), Notes: failedDocs(f.Notes), Read: f.Read})
+				ContentChecked: !f.Unchecked && f.Outcome != adopt.Unreadable, NotCompared: f.NotCompared, Root: f.Root, Groups: f.Diverging, Failed: failedDocs(f.Failed), Notes: failedDocs(f.Notes), BytesRead: f.BytesRead})
 		}
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
@@ -314,11 +314,11 @@ func adoptSummary(req adopt.Request, res adopt.Result) string {
 	if len(parts) == 0 {
 		parts = []string{"nothing was read"}
 	}
-	var read int64
+	var bytesRead int64
 	for _, f := range res.Files {
-		read += f.Read
+		bytesRead += f.BytesRead
 	}
-	return fmt.Sprintf("colligo adopt %s:%s: %d %s, %d bytes read: %s", req.Source, req.Experiment, len(res.Files), plural(len(res.Files), "file", "files"), read, strings.Join(parts, ", "))
+	return fmt.Sprintf("colligo adopt %s:%s: %d %s, %d bytes read: %s", req.Source, req.Experiment, len(res.Files), plural(len(res.Files), "file", "files"), bytesRead, strings.Join(parts, ", "))
 }
 
 func adoptVerdict(res adopt.Result, code int, permissive bool) string {

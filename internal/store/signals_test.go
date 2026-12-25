@@ -27,7 +27,7 @@ func openLinks(t *testing.T) *Store {
 
 func rootOf(t *testing.T, content string) string {
 	t.Helper()
-	res, err := facts.Compute(context.Background(), strings.NewReader(content), facts.Options{Hashes: true})
+	res, err := facts.Compute(context.Background(), strings.NewReader(content), facts.Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}

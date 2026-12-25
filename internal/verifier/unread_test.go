@@ -32,7 +32,7 @@ func TestAFormatNoExtractorReadsIsNeverSaidToBeChecked(t *testing.T) {
 		"a web page in the place of a VCF":         {"x.vcf", "vcf", []byte("<!DOCTYPE html><html></html>"), diagnoses.HTMLBody},
 		"a FASTQ with a format colligo does check": {"x.fastq", format.ContentFastq, broken, diagnoses.StructureInvalid},
 	} {
-		res, err := facts.Compute(context.Background(), bytes.NewReader(c.data), facts.Options{Format: format.Uncompressed(c.declared), Hashes: true})
+		res, err := facts.Compute(context.Background(), bytes.NewReader(c.data), facts.Options{Format: format.Uncompressed(c.declared), ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}

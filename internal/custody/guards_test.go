@@ -73,10 +73,10 @@ func TestAFileReplacedWithTheSameSizeAndTimeIsCaughtByItsInode(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := byPath(s.verify(Options{Mode: TrustMtime}))[big]
-	if f.Outcome != Changed || f.Read != 0 || f.Reason != "its inode changed since its last read, and it was not read" {
+	if f.Outcome != Changed || f.BytesRead != 0 || f.Reason != "its inode changed since its last read, and it was not read" {
 		t.Fatalf("trust-mtime result %+v", f)
 	}
-	if f := byPath(s.verify(Options{}))[big]; f.Outcome != Verified || f.Read == 0 {
+	if f := byPath(s.verify(Options{}))[big]; f.Outcome != Verified || f.BytesRead == 0 {
 		t.Fatalf("gated result %+v: a new inode is a changed stat, so the gate reads it", f)
 	}
 }

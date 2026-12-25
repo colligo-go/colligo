@@ -92,7 +92,7 @@ func (t *treeBuilder) sum() (root [32]byte, groups [][32]byte) {
 	return cvBytes(mergeCVs(cvs, true)), groups
 }
 
-func mergeCVs(cvs [][8]uint32, root bool) [8]uint32 {
+func mergeCVs(cvs [][8]uint32, isRoot bool) [8]uint32 {
 	if len(cvs) == 1 {
 		return cvs[0]
 	}
@@ -100,7 +100,7 @@ func mergeCVs(cvs [][8]uint32, root bool) [8]uint32 {
 	left := mergeCVs(cvs[:mid], false)
 	right := mergeCVs(cvs[mid:], false)
 	var flags uint32
-	if root {
+	if isRoot {
 		flags = guts.FlagRoot
 	}
 	return guts.ChainingValue(guts.ParentNode(left, right, &guts.IV, flags))

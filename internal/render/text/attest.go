@@ -182,7 +182,7 @@ func (v attestView) footer() []string {
 	if len(states) > 0 {
 		files += ": " + strings.Join(states, ", ")
 	}
-	parts := []string{files, format.Size(v.Read) + " read", "manifest of " + v.Manifest.CreatedAt}
+	parts := []string{files, format.Size(v.BytesRead) + " read", "manifest of " + v.Manifest.CreatedAt}
 	if v.Elapsed > 0 {
 		parts = append(parts, format.Duration(v.Elapsed))
 	}

@@ -59,7 +59,7 @@ func identifyFile(ctx context.Context, name secret.Name, table identity.Table, p
 }
 
 func identifySource(ctx context.Context, answer *Identification, f readSource, table identity.Table) (*Identification, error) {
-	res, err := readOnce(ctx, answer.Name, f, facts.Options{Identify: true, MD5: true})
+	res, err := readOnce(ctx, answer.Name, f, facts.Options{Identify: true, ComputeMD5: true})
 	var changed *changedError
 	switch {
 	case err != nil && ctx.Err() != nil:

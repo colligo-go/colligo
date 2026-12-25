@@ -258,8 +258,8 @@ func TestTheGateReadsNothingAfterAFetchAndClaimsNothing(t *testing.T) {
 		t.Fatalf("counts %v", c)
 	}
 	for _, f := range res.Files {
-		if f.Read != 0 {
-			t.Fatalf("%s was read (%d bytes) although its stat equals its baseline", f.Path, f.Read)
+		if f.BytesRead != 0 {
+			t.Fatalf("%s was read (%d bytes) although its stat equals its baseline", f.Path, f.BytesRead)
 		}
 	}
 	if after := s.lastVerified(); !mapsEqual(before, after) {
@@ -316,7 +316,7 @@ func TestDeepReadsEveryFileAndTakesFactsAgainOnlyForANewerExtractor(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := byPath(res)[big].Read; got != info.Size() {
+	if got := byPath(res)[big].BytesRead; got != info.Size() {
 		t.Fatalf("read %d bytes of %d", got, info.Size())
 	}
 	for _, f := range res.Files {
@@ -381,13 +381,13 @@ func TestAByteChangedUnderTheSameStatPassesTheGateAndDeepNamesItsGroup(t *testin
 func TestADamagedFileFailsEveryVerifyUntilItIsRepaired(t *testing.T) {
 	s := fetched(t)
 	s.flipKeepingStat(big, facts.GroupSize+12345)
-	if f := byPath(s.verify(Options{Mode: Deep}))[big]; f.Outcome != Stale || f.Read == 0 {
+	if f := byPath(s.verify(Options{Mode: Deep}))[big]; f.Outcome != Stale || f.BytesRead == 0 {
 		t.Fatalf("result %+v", f)
 	}
 	for _, mode := range []Mode{Gated, Deep, TrustMtime, Scrub} {
 		res := s.verify(Options{Mode: mode})
 		f := byPath(res)[big]
-		if f.Outcome != Stale || f.Severity != model.Fatal || f.Read != 0 || res.NotDone != 0 || res.ExitCode(true) != verifier.ExitFatal {
+		if f.Outcome != Stale || f.Severity != model.Fatal || f.BytesRead != 0 || res.NotDone != 0 || res.ExitCode(true) != verifier.ExitFatal {
 			t.Errorf("%s: exit %d, %d files not done, %+v", mode, res.ExitCode(true), res.NotDone, f)
 		}
 		for _, want := range []string{"not read again", "group 1 of 3", "removing it lets fetch download it again"} {
@@ -457,7 +457,7 @@ func TestTrustMtimeComparesTheStatAndNeverVerifies(t *testing.T) {
 	before := s.lastVerified()
 	res = s.verify(Options{Mode: TrustMtime})
 	f := byPath(res)[big]
-	if f.Outcome != Changed || f.Severity != model.Blocking || f.Read != 0 || !strings.Contains(f.Reason, "modification time") {
+	if f.Outcome != Changed || f.Severity != model.Blocking || f.BytesRead != 0 || !strings.Contains(f.Reason, "modification time") {
 		t.Fatalf("result %+v", f)
 	}
 	if res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitQuick {
@@ -533,7 +533,7 @@ func TestAFailedCheckFailsEveryVerifyUntilAReadPasses(t *testing.T) {
 	s.exec(`UPDATE files SET reads_expected = 1 WHERE path = ?`, mateOne)
 	s.verify(Options{Mode: Deep})
 	res := s.verify(Options{})
-	if f := byPath(res)[mateOne]; f.Outcome != Invalid || f.Severity != model.Blocking || f.Read != 0 || res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitOK {
+	if f := byPath(res)[mateOne]; f.Outcome != Invalid || f.Severity != model.Blocking || f.BytesRead != 0 || res.ExitCode(false) != verifier.ExitIncomplete || res.ExitCode(true) != verifier.ExitOK {
 		t.Fatalf("exit %d, %+v", res.ExitCode(false), f)
 	}
 	s.exec(`UPDATE files SET md5_expected = ? WHERE path = ?`, strings.Repeat("0", 32), mateOne)
@@ -541,7 +541,7 @@ func TestAFailedCheckFailsEveryVerifyUntilAReadPasses(t *testing.T) {
 	s.touch(mateOne)
 	res = s.verify(Options{Mode: TrustMtime})
 	f := byPath(res)[mateOne]
-	if want := "found by an earlier run and not read again: it fails checksum_mismatch, count_mismatch; colligo verify --deep reads it"; f.Reason != want || f.Severity != model.Fatal || f.Read != 0 || res.ExitCode(true) != verifier.ExitFatal {
+	if want := "found by an earlier run and not read again: it fails checksum_mismatch, count_mismatch; colligo verify --deep reads it"; f.Reason != want || f.Severity != model.Fatal || f.BytesRead != 0 || res.ExitCode(true) != verifier.ExitFatal {
 		t.Fatalf("exit %d, %+v", res.ExitCode(true), f)
 	}
 	if len(f.Failed) != 2 || f.Failed[0].Declared != strings.Repeat("0", 32) || f.Failed[0].Observed != md5 || f.Failed[1].Severity != model.Blocking {
@@ -629,7 +629,7 @@ func TestTrustMtimeOnAFileWithoutABaselineSaysSoAndReadsNothing(t *testing.T) {
 	s.exec(`UPDATE files SET verified_size = NULL, verified_mtime = NULL, verified_inode = NULL WHERE path = ?`, big)
 	res := s.verify(Options{Mode: TrustMtime})
 	got := byPath(res)[big]
-	if got.Outcome != Changed || got.Severity != model.Blocking || got.Read != 0 || !strings.Contains(got.Reason, "no baseline") || res.ExitCode(false) != verifier.ExitIncomplete {
+	if got.Outcome != Changed || got.Severity != model.Blocking || got.BytesRead != 0 || !strings.Contains(got.Reason, "no baseline") || res.ExitCode(false) != verifier.ExitIncomplete {
 		t.Fatalf("result %+v exit %d", got, res.ExitCode(false))
 	}
 }

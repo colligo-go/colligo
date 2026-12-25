@@ -68,7 +68,7 @@ type Duplicate struct {
 // results, they are Expected of it, and Unprocessed is why it does not have them.
 type SampleSummary struct {
 	Accession   string
-	Reference   bool
+	IsReference bool
 	Declared    int
 	Downloaded  int
 	Verified    int
@@ -346,8 +346,8 @@ func failedCheck(d store.OpenDiscrepancy) bool {
 	if d.Step != "fetch" && d.Step != "recheck" {
 		return true
 	}
-	_, check := diagnoses.Lookup(d.Field)
-	return check || d.Severity == model.Fatal
+	_, isCheck := diagnoses.Lookup(d.Field)
+	return isCheck || d.Severity == model.Fatal
 }
 
 func declaredOf(field string, open []store.OpenDiscrepancy) map[string][]string {
@@ -484,7 +484,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			if !ok {
 				i = len(s.Samples)
 				samples[f.Sample] = i
-				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, Reference: f.Role == "reference"})
+				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, IsReference: f.Role == "reference"})
 			}
 			sample := &s.Samples[i]
 			sample.Declared++
