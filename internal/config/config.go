@@ -14,10 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"lukechampine.com/blake3"
 
@@ -61,20 +63,36 @@ type Verify struct {
 	ScrubIOCap  string
 }
 
+// Upstream is the [upstream] section: how long a study goes without asking its
+// sources again before status says so.
+type Upstream struct {
+	RecheckWindow string
+}
+
 // Reference is the [reference] section: the assets fetch downloads of a
 // release (gtf, fasta, transcripts), the first two when none is given.
 type Reference struct {
 	Assets []string
 }
 
-// Results is the [results] section, which only Scribo reads (CONTRACT.md §7).
+// Results is the [results] section: the table that Scribo writes and the fields
+// that every sample must have in it (CONTRACT.md §7).
 type Results struct {
 	Table  string
 	Fields []string
 }
 
 type Experiment struct {
-	Type string
+	Type    string
+	LeftOut []LeftOut `json:",omitempty"`
+}
+
+// LeftOut is what the study goes without, and why: a Run, or a File that its
+// source no longer declares. Only one of the two is set.
+type LeftOut struct {
+	Run    string
+	File   secret.Name
+	Reason string
 }
 
 // Config is the effective configuration: the defaults, then the TOML, then
@@ -84,6 +102,7 @@ type Config struct {
 	Sources     map[string]Source
 	Download    Download
 	Verify      Verify
+	Upstream    Upstream
 	Reference   Reference
 	Results     Results
 	Experiments map[string]Experiment
@@ -99,6 +118,7 @@ func Default() Config {
 		Sources:     map[string]Source{},
 		Download:    Download{Workers: 8, Connections: 1, RetryMax: 5, Resume: true},
 		Verify:      Verify{Workers: 2, ScrubWindow: "90d", ScrubIOCap: "20GB"},
+		Upstream:    Upstream{RecheckWindow: "30d"},
 		Experiments: map[string]Experiment{},
 		LogLevel:    slog.LevelInfo,
 	}
@@ -144,7 +164,6 @@ var planned = map[string]bool{
 	"sources.credential_command":    true,
 	"sources.credential_in_query":   true,
 	"sources.email":                 true,
-	"upstream.recheck_window":       true,
 	"cache.experiment_metadata_ttl": true,
 	"cache.file_status_ttl":         true,
 	"cache.reference_metadata_ttl":  true,
@@ -159,6 +178,7 @@ const notInUse = "no command of this version uses it: remove it, so that nobody 
 var (
 	durationValue = regexp.MustCompile(`^[1-9][0-9]*[smhd]$`)
 	sizeValue     = regexp.MustCompile(`^[1-9][0-9]*(B|KB|MB|GB|TB)$`)
+	runAccession  = regexp.MustCompile(`^[SED]RR[0-9]+$`)
 )
 
 type field struct {
@@ -249,8 +269,10 @@ var schema = map[string]map[string]field{
 		"scrub_window": {kindString, duration},
 		"scrub_io_cap": {kindString, size},
 	},
-	"upstream": {},
-	"cache":    {},
+	"upstream": {
+		"recheck_window": {kindString, duration},
+	},
+	"cache": {},
 	"reference": {
 		"assets": {kindStrings, assetKinds},
 	},
@@ -259,7 +281,8 @@ var schema = map[string]map[string]field{
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type": {kindString, nonEmpty},
+		"type":     {kindString, nonEmpty},
+		"left_out": {kindStrings, nil},
 	},
 }
 
@@ -383,6 +406,8 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		num("workers", &cfg.Verify.Workers)
 		text("scrub_window", &cfg.Verify.ScrubWindow)
 		text("scrub_io_cap", &cfg.Verify.ScrubIOCap)
+	case "upstream":
+		text("recheck_window", &cfg.Upstream.RecheckWindow)
 	case "reference":
 		if v, ok := k["assets"]; ok {
 			cfg.Reference.Assets = v.list
@@ -392,11 +417,41 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		if v, ok := k["fields"]; ok {
 			cfg.Results.Fields = v.list
 		}
+		if cfg.Results.Table == "" || len(cfg.Results.Fields) == 0 {
+			return &KeyError{Line: t.line, Entry: "[results]", Reason: "needs both table and fields, the columns of it that every sample must have a value in"}
+		}
 	case "experiments":
 		var e Experiment
 		text("type", &e.Type)
+		left := k["left_out"]
+		for i, entry := range left.list {
+			if err := e.leaveOut(entry); err != nil {
+				return &KeyError{Line: left.line, Entry: "left_out", Reason: fmt.Sprintf("entry %d %v", i+1, err)}
+			}
+		}
 		cfg.Experiments[id] = e
 	}
+	return nil
+}
+
+func (e *Experiment) leaveOut(entry string) error {
+	name, reason, _ := strings.Cut(entry, ": ")
+	l, file := LeftOut{Reason: strings.TrimSpace(reason)}, secret.NewName(name)
+	malformed := errors.New("must be a run or the name of a file, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"")
+	switch {
+	case l.Reason == "" || strings.ContainsFunc(l.Reason, unicode.IsControl):
+		return malformed
+	case runAccession.MatchString(name):
+		l.Run = name
+	case strings.Contains(name, ".") && fsaccess.CheckFileName(file.Raw) == nil:
+		l.File = file
+	default:
+		return malformed
+	}
+	if slices.ContainsFunc(e.LeftOut, func(o LeftOut) bool { return o.Run == l.Run && o.File == l.File }) {
+		return errors.New("names what an earlier one does")
+	}
+	e.LeftOut = append(e.LeftOut, l)
 	return nil
 }
 
@@ -532,7 +587,7 @@ type canonical struct {
 
 // Hash is the config_hash of tool_runs (RELIABILITY.md M8): the BLAKE3 of
 // the canonical JSON of what changes how data is acquired and verified. The
-// database path and the log level are left out.
+// database path, the log level and the recheck window are left out.
 func (c Config) Hash() (string, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {

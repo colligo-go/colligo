@@ -164,6 +164,48 @@ func TestAnAdoptionThatFailsKeepsWhatFailedAndNoBaseline(t *testing.T) {
 	}
 }
 
+func TestAnAdoptionKeepsWhatTheSourceSaidOfTheRun(t *testing.T) {
+	s, run := adoptRun(t)
+	ctx := context.Background()
+	id := declareAdopted(t, s, run, "x.fastq")[0]
+	adopt := func(a Adoption) {
+		t.Helper()
+		a.Read = readOf(t, "x")
+		if err := run.SaveAdoption(ctx, id, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adopt(Adoption{Status: model.StatusAdopted})
+	if err := run.SaveUnlistedRuns(ctx, "EXP1", []UnlistedRun{{Accession: "S1", Reason: "withdrawn", Status: "suppressed"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []Adoption{
+		{Status: model.StatusInvalid, Failed: []model.Assertion{{ID: "format_declared", Severity: model.Blocking}}},
+		{Status: model.StatusAdopted},
+	} {
+		adopt(a)
+		open, err := s.OpenDiscrepancies(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields []string
+		for _, d := range open {
+			if d.File == id {
+				fields = append(fields, d.Field)
+			}
+		}
+		want := []string{"source_status"}
+		for _, f := range a.Failed {
+			want = append(want, f.ID)
+		}
+		slices.Sort(fields)
+		slices.Sort(want)
+		if !slices.Equal(fields, want) {
+			t.Errorf("read again as %s: open %q on the file, want %q", a.Status, fields, want)
+		}
+	}
+}
+
 func TestComparingTheMatesClosesOnlyWhatComparingThemFound(t *testing.T) {
 	s, run := adoptRun(t)
 	ctx := context.Background()
@@ -253,7 +295,7 @@ func TestADownloadNeverTakesThePlaceOfAnAdoptedFile(t *testing.T) {
 	if _, err := run.SaveFile(ctx, f); err != nil {
 		t.Fatalf("the refusal ended the run: %v", err)
 	}
-	set, err := run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}})
+	set, err := run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}}, nil)
 	if err != nil || set.Changed {
 		t.Fatalf("set %+v (%v)", set, err)
 	}
@@ -261,7 +303,7 @@ func TestADownloadNeverTakesThePlaceOfAnAdoptedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err = run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}, {Identity: IdentityFor(sample.ID(), other)}})
+	set, err = run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}, {Identity: IdentityFor(sample.ID(), other)}}, nil)
 	if err != nil || len(set.Added) != 1 || len(set.Removed) != 0 {
 		t.Fatalf("set %+v (%v): an adopted file is no member of what the source declares", set, err)
 	}
@@ -387,6 +429,29 @@ func TestAClockBehindTheLastEventStopsARunBeforeItWrites(t *testing.T) {
 	}
 	if err := errors.Join(run.End(0), s.Close()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTheClockIsComparedWithEveryStepThatRecordsWhatAStudyHolds(t *testing.T) {
+	for _, step := range []string{"fetch", "recheck", "verify", "adopt"} {
+		now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+		s, err := openLocal(t, freshName(t), WithClock(func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		run, err := s.BeginRun(context.Background(), RunMeta{Step: step})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.End(0); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(-time.Hour)
+		var behind *ClockError
+		if _, err := s.BeginRun(context.Background(), RunMeta{Step: "fetch"}); !errors.As(err, &behind) {
+			t.Errorf("a clock behind the last %s: got %v", step, err)
+		}
 	}
 }
 

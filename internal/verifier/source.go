@@ -107,6 +107,7 @@ const (
 	roleLinked role = iota
 	roleShadowed
 	roleAmbiguous
+	roleOfRun
 )
 
 type claim struct {
@@ -215,6 +216,28 @@ func linkByContent(reports []*FileReport, samples []model.Sample, claims map[int
 	}
 }
 
+func filesOfWithdrawnRuns(reports []*FileReport, samples []model.Sample, claims map[int]*claim) map[int][]*FileReport {
+	withdrawn := map[fsaccess.Key]int{}
+	for i, s := range samples {
+		if status := statusAssertion(s); !status.Passed && !status.Skipped {
+			withdrawn[fsaccess.KeyOf(secret.NewName(s.Accession).Raw)] = i
+		}
+	}
+	files := map[int][]*FileReport{}
+	for k, r := range reports {
+		i, named := withdrawn[format.RunKey(r.Name)]
+		c, claimed := claims[k]
+		if !named || claimed && c.role == roleLinked {
+			continue
+		}
+		files[i] = append(files[i], r)
+		if !claimed {
+			claims[k] = &claim{ref: declaredRef{sample: i}, role: roleOfRun}
+		}
+	}
+	return files
+}
+
 func basesWereCompared(content []model.Assertion) bool {
 	for _, a := range content {
 		if a.ID == diagnoses.CountMismatch {
@@ -318,6 +341,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 	claims, files, rivals := l.claims, l.files, l.rivals
 	linkByContent(reports, decl.Samples, claims, files, rivals)
 	releaseMatesFoundByContent(reports, decl.Samples, claims, files)
+	unlinked := filesOfWithdrawnRuns(reports, decl.Samples, claims)
 
 	src := &SourceReport{ID: decl.Source, Accession: decl.Accession, AccessionFrom: decl.From, Assertions: issueAssertions(decl.Issues), Runs: []*RunReport{}}
 	where := decl.Source + " " + decl.Accession
@@ -378,7 +402,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 		}
 		run.Assertions = append(run.Assertions, content...)
 		run.Measured = totals
-		condemn(s.Accession, run.Assertions, linked)
+		condemn(s.Accession, run.Assertions, append(linked, unlinked[i]...))
 		src.Runs = append(src.Runs, run)
 	}
 	return src
@@ -429,8 +453,11 @@ func issueAssertions(issues []model.ValidationIssue) []model.Assertion {
 	out := []model.Assertion{}
 	for _, issue := range issues {
 		id := diagnoses.SourceFieldEmpty
-		if issue.Severity == model.Blocking {
+		switch {
+		case issue.Severity == model.Blocking:
 			id = diagnoses.SourceRowRejected
+		case issue.Code == diagnoses.SourceAccessionUnlisted:
+			id = issue.Code
 		}
 		out = append(out, newAssertion(id, false, diagnoses.Values{
 			Declared: issue.Code, Observed: issue.Message, Detail: issue.Subject}))

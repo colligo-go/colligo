@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,10 +12,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/drift"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
@@ -47,7 +50,61 @@ func main() {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)
 	}
-	os.Exit(max(run(*fixtures, client, os.Stdout, os.Stderr), runGencode(*references, client, os.Stdout, os.Stderr)))
+	os.Exit(verdict(run(*fixtures, client, os.Stdout, os.Stderr), runGencode(*references, client, os.Stdout, os.Stderr), runWithdrawn(client, os.Stdout, os.Stderr)))
+}
+
+func verdict(codes ...int) int {
+	if slices.Contains(codes, exitDrift) {
+		return exitDrift
+	}
+	return slices.Max(codes)
+}
+
+var knownRuns = []struct{ accession, word, about string }{
+	{"SRR3544617", "suppressed", "out of the public at the NCBI"},
+	{"DRR000235", "suppressed", "out of the public at the NCBI and at the DDBJ"},
+	{"DRR016182", "", "out of the public at the NCBI, public at the DDBJ"},
+	{"ERR5693995", "", "out of the public at the NCBI, public at the ENA"},
+	{"ERR0000001", "", "a number that no archive gave to a run"},
+}
+
+func runWithdrawn(archives transport.Transport, stdout, stderr io.Writer) int {
+	live := ena.New(ena.WithTransport(archives))
+	drifted := 0
+	for _, known := range knownRuns {
+		words, _, err := live.Withdrawn(context.Background(), []string{known.accession})
+		if drift.IsOutage(err) {
+			fmt.Fprintf(stderr, "drift: %s: an archive did not answer properly, this is not drift: %v\n", known.accession, err)
+			return exitFailure
+		}
+		lines := drift.DiffOutcome(drift.Outcome{Result: "ok"}, drift.Observe(source.Fetched{}, err))
+		if word := words[known.accession]; err == nil && word != known.word {
+			lines = append(lines, fmt.Sprintf("word of the archives: was %s, is now %s", cmp.Or(known.word, "none"), cmp.Or(word, "none")))
+		}
+		if report(stdout, known.accession+", "+known.about, lines, nil) {
+			drifted++
+		}
+	}
+	if drifted > 0 {
+		fmt.Fprintf(stdout, "\n%d of %d known runs are no longer what the archives said of them.\n", drifted, len(knownRuns))
+		return exitDrift
+	}
+	return exitClean
+}
+
+func report(w io.Writer, name string, lines, notes []string) (drifted bool) {
+	state := "ok"
+	if len(lines) > 0 {
+		state = "DRIFT"
+	}
+	fmt.Fprintf(w, "%-6s %s\n", state, name)
+	for _, line := range lines {
+		fmt.Fprintf(w, "         %s\n", line)
+	}
+	for _, note := range notes {
+		fmt.Fprintf(w, "         note: %s\n", note)
+	}
+	return len(lines) > 0
 }
 
 func runGencode(dir string, source transport.Transport, stdout, stderr io.Writer) int {
@@ -77,14 +134,8 @@ func runGencode(dir string, source transport.Transport, stdout, stderr io.Writer
 		if baselineErr == nil && liveErr == nil {
 			lines = append(lines, drift.DiffValues(baselineFetched, liveFetched)...)
 		}
-		if len(lines) == 0 {
-			fmt.Fprintf(stdout, "ok     %s\n", f.name)
-			continue
-		}
-		drifted++
-		fmt.Fprintf(stdout, "DRIFT  %s\n", f.name)
-		for _, line := range lines {
-			fmt.Fprintf(stdout, "         %s\n", line)
+		if report(stdout, f.name, lines, nil) {
+			drifted++
 		}
 	}
 	if drifted > 0 {
@@ -166,20 +217,8 @@ func run(dir string, source transport.Transport, stdout, stderr io.Writer) int {
 		if baselineErr == nil && liveErr == nil {
 			lines = append(lines, drift.DiffValues(baselineFetched, liveFetched)...)
 		}
-		if len(lines) == 0 {
-			fmt.Fprintf(stdout, "ok     %s\n", f.name)
-			for _, note := range notes {
-				fmt.Fprintf(stdout, "         note: %s\n", note)
-			}
-			continue
-		}
-		drifted++
-		fmt.Fprintf(stdout, "DRIFT  %s\n", f.name)
-		for _, line := range lines {
-			fmt.Fprintf(stdout, "         %s\n", line)
-		}
-		for _, note := range notes {
-			fmt.Fprintf(stdout, "         note: %s\n", note)
+		if report(stdout, f.name, lines, notes) {
+			drifted++
 		}
 	}
 	if drifted > 0 {

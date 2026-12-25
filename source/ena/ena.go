@@ -50,11 +50,7 @@ func WithClock(now func() time.Time) Option {
 
 // New returns an adapter that does nothing until WithTransport is given.
 func New(opts ...Option) *Source {
-	base, err := secret.NewEndpoint(defaultBase)
-	if err != nil {
-		panic(err)
-	}
-	s := &Source{base: base, maxResponse: defaultMaxResponse, now: time.Now}
+	s := &Source{base: mustEndpoint(defaultBase), maxResponse: defaultMaxResponse, now: time.Now}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -65,7 +61,9 @@ var _ source.Source = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
-func (s *Source) Hosts() []string { return []string{"ebi.ac.uk", s.base.Host()} }
+func (s *Source) Hosts() []string {
+	return []string{"ebi.ac.uk", s.base.Host(), mustEndpoint(runListURL).Host(), mustEndpoint(ddbjRunURL).Host()}
+}
 
 func (s Source) String() string   { return "source " + sourceID }
 func (s Source) GoString() string { return s.String() }

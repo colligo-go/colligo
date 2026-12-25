@@ -234,6 +234,45 @@ func TestSourceSuppressedRunWithoutFilesIsReported(t *testing.T) {
 	}
 }
 
+func TestSourceFilesNamedAfterAWithdrawnRunAreNotVerified(t *testing.T) {
+	dir := t.TempDir()
+	withdrawn := write(t, dir, "SRR1_1.fastq", reads("SRR1", 5, 4))
+	whole := write(t, dir, "SRR1", reads("SRR1", 5, 4))
+	longer := write(t, dir, "SRR10_1.fastq", reads("SRR10", 5, 4))
+	public := write(t, dir, "SRR2.fastq", reads("SRR2", 5, 4))
+	undeclared := write(t, dir, "SRR3.fastq", reads("SRR3", 5, 4))
+	rep := against(t, Declaration{Samples: []model.Sample{
+		sample("SRR1", "", "suppressed", nil, nil),
+		sample("SRR2", "SINGLE", "public", nil, nil),
+		sample("SRR3", "SINGLE", "", nil, nil),
+	}}, withdrawn, whole, longer, public, undeclared)
+	for i, want := range []string{diagnoses.SourceRunFailed, diagnoses.SourceRunFailed, diagnoses.SourceFileUnlisted, diagnoses.SourceFileUnlisted, diagnoses.SourceFileUnlisted} {
+		got := failed(rep.Files[i])
+		if !has(got, want) || has(got, diagnoses.SourceRunFailed) == has(got, diagnoses.SourceFileUnlisted) || (rep.Files[i].Status == StatusVerified) != (want == diagnoses.SourceFileUnlisted) {
+			t.Errorf("%s is %s with %v, and should have %s", rep.Files[i].Name, rep.Files[i].Status, got, want)
+		}
+	}
+	if len(rep.Source.Runs[0].Files) != 0 || rep.ExitCode(false) != ExitIncomplete {
+		t.Errorf("files %+v, exit %d", rep.Source.Runs[0].Files, rep.ExitCode(false))
+	}
+}
+
+func TestSourceEveryCopyOfAFileOfASuppressedRunFails(t *testing.T) {
+	dir := t.TempDir()
+	linked := write(t, dir, "SRR1.fastq.gz", gzipped(t, reads("SRR1", 5, 4)))
+	copied := write(t, dir, "SRR1.fastq", reads("SRR1", 5, 4))
+	trimmed := write(t, dir, "SRR1_trimmed.fastq", reads("SRR1", 5, 3))
+	rep := against(t, Declaration{Samples: []model.Sample{sample("SRR1", "SINGLE", "suppressed", nil, count(20), "SRR1.fastq.gz")}}, linked, copied, trimmed)
+	for _, f := range rep.Files {
+		if times := strings.Count(strings.Join(failed(f), " "), diagnoses.SourceRunFailed); times != 1 || f.Status == StatusVerified {
+			t.Errorf("%s is %s and says %d times that its run failed", f.Name, f.Status, times)
+		}
+	}
+	if !has(failed(rep.Files[1]), diagnoses.SourceFileUnlisted) {
+		t.Errorf("the copy no longer says that it is one: %v", failed(rep.Files[1]))
+	}
+}
+
 func TestSourceMissingAndUnlistedFilesAppear(t *testing.T) {
 	dir := t.TempDir()
 	r1 := write(t, dir, "R_1.fastq", reads("R", 5, 4))
@@ -325,10 +364,11 @@ func TestSourceIssuesAppearInTheReport(t *testing.T) {
 		Issues: []model.ValidationIssue{
 			{Severity: model.Advisory, Code: "empty_field", Subject: "R", Message: "read_count is empty"},
 			{Severity: model.Blocking, Code: "bad_md5", Subject: "R2", Message: "fastq_md5 has an entry that is not 32 hex digits"},
+			{Severity: model.Advisory, Code: diagnoses.SourceAccessionUnlisted, Subject: "R3", Message: "the archive did not answer"},
 		},
 	})
 	got := sourceFailures(rep)
-	if !has(got, diagnoses.SourceFieldEmpty) || !has(got, diagnoses.SourceRowRejected) || rep.ExitCode(false) != ExitIncomplete {
+	if !has(got, diagnoses.SourceFieldEmpty) || !has(got, diagnoses.SourceRowRejected) || !has(got, diagnoses.SourceAccessionUnlisted) || rep.ExitCode(false) != ExitIncomplete {
 		t.Fatalf("failures %v exit %d", got, rep.ExitCode(false))
 	}
 }

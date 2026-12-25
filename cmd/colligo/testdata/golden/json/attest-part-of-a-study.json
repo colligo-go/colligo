@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "manifest": "<dir>/study.json",
+  "root": "<dir>",
+  "study_id": "demo",
+  "created_at": "2026-12-24T09:00:00Z",
+  "files": [
+    {
+      "id": "reads/sample_R1.fastq",
+      "name": "reads/sample_R1.fastq",
+      "state": "conforming",
+      "custody_state": "verified"
+    },
+    {
+      "id": "reads/sample_R2.fastq",
+      "name": "reads/sample_R2.fastq",
+      "state": "conforming",
+      "custody_state": "stale"
+    },
+    {
+      "id": "aligned.bam",
+      "name": "aligned.bam",
+      "state": "conforming",
+      "custody_state": "adopted"
+    }
+  ],
+  "left_out": [],
+  "incomplete": [
+    {
+      "experiment": "PRJEB0001",
+      "reason": "not every declared file is downloaded"
+    },
+    {
+      "experiment": "EGAD1",
+      "reason": "no source has declared how many files the experiment has"
+    }
+  ],
+  "exit_code": 0
+}

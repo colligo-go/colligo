@@ -211,7 +211,13 @@ var explanations = map[string]Explanation{
 		Means:   "The archive says the run is not public: it is suppressed, withdrawn or restricted. The files on your disk are unchanged, but the archive no longer stands behind them.",
 		Why:     "Archives suppress runs when the data is found to be wrong or is withdrawn by whoever submitted it. Nothing on your disk changes when that happens, so only a comparison with the source shows it.",
 		Do:      "Read the archive record of the run to learn why, and do not use the data until you know.",
-		Confirm: "Open the run on the archive website and read its status. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession.",
+		Confirm: "Open the run on the archive website and read its status. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession. When the ENA shows no such run, its status comes from the list of runs that the NCBI publishes.",
+	},
+	SourceAccessionUnlisted: {
+		Means:   "The source has no record under this number, so nothing it declares could be compared with the files of that run. An archive that withdraws a run stops listing it, and answers in the same way for a number that never existed. In a study it is blocking: a run that fetch recorded is no longer listed, and the study is incomplete until the source lists it again or its configuration leaves the run out.",
+		Why:     "The run was withdrawn, the number was mistyped or belongs to another study, or the archive that keeps the list of withdrawn runs did not answer. The report says which of these Colligo could rule out.",
+		Do:      "Check the number. If it is right, run the same command again later, and until then do not take the data as still public. A study that goes on without the run says so in its configuration, with the reason: left_out = [\"<run>: <reason>\"] under [experiments.<accession>].",
+		Confirm: "Ask for one run by its own number, with '--source ena:<run>': a run that was withdrawn comes back with its status.",
 	},
 	SourceFileMissing: {
 		Means:   "The source lists a file for this run that is not among the files you checked.",

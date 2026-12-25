@@ -60,6 +60,7 @@ func TestRestrictedNamesGiveTheFindingsOfPublicOnesAndAreNotShown(t *testing.T) 
 		{"", canary + "-9.fa", []byte(">" + canary + "\nACGT\n")},
 		{"", "alone-" + canary + "_R1.fastq", copied},
 		{"", canary + "-5.fastq.gz.part", lone},
+		{"", "SRR8." + canary + ".fastq", copied},
 	}
 	for _, f := range files {
 		writeIn(t, dir, f.folder, f.base, f.data)
@@ -70,6 +71,7 @@ func TestRestrictedNamesGiveTheFindingsOfPublicOnesAndAreNotShown(t *testing.T) 
 	for _, n := range []string{"2", "3", "4", "6"} {
 		runs = append(runs, sample("SRR"+n, "SINGLE", "public", count(10), count(500), canary+"-"+n+".fastq.gz"))
 	}
+	runs = append(runs, sample("SRR8", "", "suppressed", nil, nil))
 
 	check := func(named func(raw string) secret.Name) Report {
 		var names []secret.Name
@@ -98,7 +100,7 @@ func TestRestrictedNamesGiveTheFindingsOfPublicOnesAndAreNotShown(t *testing.T) 
 		t.Errorf("restricted names give\n%s\nand public ones\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	all := strings.Join(want, "\n")
-	for _, reached := range []string{diagnoses.PairMissing, diagnoses.PairCount + ":false", diagnoses.PairIDs + ":false", diagnoses.SequenceNameRepeated + ":false", diagnoses.InputPartial, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous, diagnoses.SourceFileMissing, "by " + LinkedByMD5} {
+	for _, reached := range []string{diagnoses.PairMissing, diagnoses.PairCount + ":false", diagnoses.PairIDs + ":false", diagnoses.SequenceNameRepeated + ":false", diagnoses.InputPartial, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous, diagnoses.SourceFileMissing, diagnoses.SourceRunFailed, "by " + LinkedByMD5} {
 		if !strings.Contains(all, reached) {
 			t.Errorf("the files here never lead to %q", reached)
 		}

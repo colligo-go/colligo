@@ -99,33 +99,37 @@ func Get(w io.Writer, d GetDocument) error {
 }
 
 type attestDocument struct {
-	SchemaVersion int            `json:"schema_version"`
-	Manifest      secret.Name    `json:"manifest"`
-	Root          secret.Name    `json:"root"`
-	StudyID       string         `json:"study_id"`
-	CreatedAt     string         `json:"created_at"`
-	Files         []attestedFile `json:"files"`
-	ExitCode      int            `json:"exit_code"`
+	SchemaVersion int                  `json:"schema_version"`
+	Manifest      secret.Name          `json:"manifest"`
+	Root          secret.Name          `json:"root"`
+	StudyID       string               `json:"study_id"`
+	CreatedAt     string               `json:"created_at"`
+	Files         []attestedFile       `json:"files"`
+	LeftOut       []manifest.LeftOut   `json:"left_out"`
+	Incomplete    []manifest.Shortfall `json:"incomplete"`
+	ExitCode      int                  `json:"exit_code"`
 }
 
 type attestedFile struct {
-	ID              string         `json:"id"`
-	Name            secret.Name    `json:"name"`
-	State           manifest.State `json:"state"`
-	DivergingGroups []int          `json:"diverging_groups,omitempty"`
-	Reason          string         `json:"reason,omitempty"`
-	CustodyState    string         `json:"custody_state"`
+	ID              string            `json:"id"`
+	Name            secret.Name       `json:"name"`
+	State           manifest.State    `json:"state"`
+	DivergingGroups []int             `json:"diverging_groups,omitempty"`
+	Reason          string            `json:"reason,omitempty"`
+	CustodyState    string            `json:"custody_state"`
+	Signals         []manifest.Signal `json:"signals,omitempty"`
 }
 
 // Attest writes what comparing the folder root with the manifest at name found.
 func Attest(w io.Writer, a manifest.Attestation, name, root secret.Name) error {
 	files := make([]attestedFile, len(a.Files))
 	for i, f := range a.Files {
-		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState}
+		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState, Signals: f.File.Signals}
 	}
 	return encode(w, attestDocument{
 		SchemaVersion: AttestSchemaVersion, Manifest: name, Root: root, StudyID: a.Manifest.StudyID,
-		CreatedAt: a.Manifest.CreatedAt, Files: files, ExitCode: a.ExitCode()})
+		CreatedAt: a.Manifest.CreatedAt, Files: files, LeftOut: append([]manifest.LeftOut{}, a.Manifest.LeftOut...),
+		Incomplete: append([]manifest.Shortfall{}, a.Manifest.Incomplete...), ExitCode: a.ExitCode()})
 }
 
 func Check(w io.Writer, r verifier.Report, exitCode int) error {

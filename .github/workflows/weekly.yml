@@ -107,7 +107,7 @@ jobs:
 
       - run: go build -o "$RUNNER_TEMP/drift" ./internal/drift/cmd/drift
 
-      - name: Compare the recorded ENA responses and GENCODE MD5SUMS with today's
+      - name: Compare the recorded answers and the known runs with what the sources say today
         id: compare
         run: |
           set +e
@@ -123,7 +123,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "A source answer differs from the recorded fixtures in \`source/ena/testdata\` or \`source/gencode/testdata\`, in the structure Colligo reads or in the values it uses (public metadata of the recorded runs and releases)."
+            echo "A source answers in another way than it did. Either its answer differs from the recorded fixtures in \`source/ena/testdata\` or \`source/gencode/testdata\`, in the structure Colligo reads or in the values it uses, or an archive no longer says the same of one of the known runs in \`internal/drift/cmd/drift/main.go\`. Everything below is public metadata."
             echo
             echo '```'
             cat "$RUNNER_TEMP/drift.txt"
@@ -131,7 +131,7 @@ jobs:
             echo
             echo "Run: $RUN_URL"
             echo
-            echo "Re-record the fixtures as described in the README.md of the drifted testdata directory and adapt the adapter to the new format."
+            echo "Re-record a fixture as described in the README.md of its testdata directory and adapt the adapter to the new format. For a known run, see first whether its archive released or withdrew it: if so, put another run in its place, and if not, Colligo may be wrong about withdrawn runs until \`source/ena\` follows the new answer."
           } > "$RUNNER_TEMP/issue.md"
           gh label create fixture-drift --color B60205 --description "A source changed the format of its response" 2>/dev/null || true
           number=$(gh issue list --state open --label fixture-drift --json number --jq '.[0].number // empty')

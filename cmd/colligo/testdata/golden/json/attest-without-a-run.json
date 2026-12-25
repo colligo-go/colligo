@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "manifest": "<dir>/study.json",
+  "root": "<dir>",
+  "study_id": "demo",
+  "created_at": "2026-12-24T09:00:00Z",
+  "files": [
+    {
+      "id": "reads/sample_R1.fastq",
+      "name": "reads/sample_R1.fastq",
+      "state": "conforming",
+      "custody_state": "verified"
+    },
+    {
+      "id": "reads/sample_R2.fastq",
+      "name": "reads/sample_R2.fastq",
+      "state": "conforming",
+      "custody_state": "stale"
+    },
+    {
+      "id": "aligned.bam",
+      "name": "aligned.bam",
+      "state": "conforming",
+      "custody_state": "adopted"
+    }
+  ],
+  "left_out": [
+    {
+      "experiment": "PRJEB0001",
+      "run": "SRR0000002",
+      "reason": "suppressed by the archive"
+    },
+    {
+      "experiment": "PRJEB0001",
+      "file": "sample_R3.fastq",
+      "reason": "the source no longer declares it"
+    }
+  ],
+  "incomplete": [],
+  "exit_code": 0
+}

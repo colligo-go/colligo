@@ -28,6 +28,14 @@ Unlocks when: `v0.2.0` is released with the polished text output and the first u
 
 ---
 
+## Metadata kept between commands
+
+`[cache]` was in the first design of the configuration, with a time to live for the metadata of an experiment, the status of a file and the raw responses. No command reads it. Each command asks a source once, the answers are small, and `fetch` and `recheck` exist to hear what the source says now: an answer from a cache would hide the run that was withdrawn since (`RELIABILITY.md` M16).
+
+Unlocks when: a source limits its requests so much that a study cannot be asked about in one run, or asks for it in its terms of use.
+
+---
+
 ## Take an adopted file out of a study
 
 No command does it. A file adopted by mistake, or under the wrong sample, stays in the study: `status` counts it, `verify` reads it, and a deleted one is reported as gone every time. One that was damaged and has no other copy keeps `verify` and `status` at exit 2.
@@ -76,7 +84,7 @@ Status: genetic tools (somalier, NGSCheckMate) catch a swap after the fact, by c
 
 Chosen path: not a token in the plumbing, but Scribo importing the output of somalier or NGSCheckMate and returning `identity_confirmed` or `identity_mismatch` to custody (`CONTRACT.md` §4). It catches the swap after the fact, but with tools that already exist and without changing the pipeline.
 
-Unlocks when: Scribo's Slice 4 is ready. Nothing to implement in Colligo beyond consuming the signal (SPEC §14.1).
+Unlocks when: Scribo's Slice 4 is ready. Colligo already consumes the signal (SPEC §14.1, session 5.11), and has nothing else to implement.
 
 ---
 

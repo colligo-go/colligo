@@ -118,7 +118,7 @@ func TestVerifyDeepFindsAByteTheGateCannotSee(t *testing.T) {
 		t.Fatalf("the gate saw a change that kept the stat: exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ := c.verify("--config", c.conf, "--deep", "--permissive")
-	if code != verifier.ExitFatal || !strings.Contains(stdout, rel+"  stale: group 0 of 1 no longer match") || !strings.Contains(stdout, "✗ FAILED") {
+	if code != verifier.ExitFatal || !strings.Contains(stdout, rel+"  stale: group 0 of 1 no longer match") || !strings.Contains(stdout, "✗ FAILED  a file changed, is gone or no longer matches what was verified  exit 2") {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ = c.verify("--config", c.conf, "--json")
@@ -182,7 +182,7 @@ func TestVerifyUsageErrors(t *testing.T) {
 
 func TestAnInterruptedVerifyIsReportedWithTheCommandThatResumesIt(t *testing.T) {
 	in := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotVerified: 4}
-	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	got := strings.Join(interruption(in, &fetchSettings{configFile: "colligo.toml"}), "\n")
 	if !strings.Contains(got, "the verify started at 2026-12-06T10:00:00Z was killed before it ended; 4 files under custody were not verified by it") || !strings.HasSuffix(got, "to resume: colligo verify --config colligo.toml") {
 		t.Fatalf("got %s", got)
 	}
@@ -190,14 +190,14 @@ func TestAnInterruptedVerifyIsReportedWithTheCommandThatResumesIt(t *testing.T) 
 
 func TestAnInterruptedVerifyTellsWhatToDoWithStaleFilesAndFilesNotDone(t *testing.T) {
 	in := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", NotVerified: 2, Stale: 1, NotDone: 1, Experiments: []store.ExperimentRef{{Source: "ena", ID: "PRJEB1"}}}
-	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	got := strings.Join(interruption(in, &fetchSettings{configFile: "colligo.toml"}), "\n")
 	for _, want := range []string{"1 file is not done (ena:PRJEB1), which colligo fetch downloads", "1 file is stale", "no command repairs it", "removing it lets colligo fetch download it again", "to resume: colligo verify --config colligo.toml"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("no %q in %s", want, got)
 		}
 	}
 	only := &store.Interruption{Step: "verify", StartedAt: "2026-12-06T10:00:00Z", Stale: 2}
-	if got := interruption(only, &fetchSettings{}); strings.Contains(got, "to resume") || !strings.Contains(got, "2 files are stale") {
+	if got := strings.Join(interruption(only, &fetchSettings{}), "\n"); strings.Contains(got, "to resume") || !strings.Contains(got, "2 files are stale") {
 		t.Fatalf("%s: verify resumes nothing when only stale files are left", got)
 	}
 }

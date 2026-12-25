@@ -39,6 +39,8 @@ type Manifest struct {
 	Files          []File      `json:"files"`
 	Derived        []struct{}  `json:"derived"`
 	References     []Reference `json:"references"`
+	LeftOut        []LeftOut   `json:"left_out"`
+	Incomplete     []Shortfall `json:"incomplete"`
 }
 
 // File is a file of the study, whose name is relative to one folder. Without a
@@ -61,7 +63,15 @@ type File struct {
 	Reads          *int64          `json:"reads,omitempty"`
 	Bases          *int64          `json:"bases,omitempty"`
 	CustodyState   string          `json:"custody_state"`
+	Signals        []Signal        `json:"signals,omitempty"`
 	LastVerifiedAt string          `json:"last_verified_at,omitempty"`
+}
+
+// Signal is what Source observed of the content of a file after the pipeline of
+// the study (CONTRACT.md §4), and no read of the file can tell.
+type Signal struct {
+	Signal string `json:"signal"`
+	Source string `json:"source"`
 }
 
 // Reference is what the study knows of a file of a reference release, by the ID
@@ -74,13 +84,37 @@ type Reference struct {
 	ReleaseConfidence string `json:"release_confidence"`
 }
 
+// LeftOut is a run, or one file, that the configuration of the study takes out
+// of an experiment, with the reason it gives. The manifest lists no file of it.
+type LeftOut struct {
+	Experiment string      `json:"experiment"`
+	Run        string      `json:"run,omitempty"`
+	File       secret.Name `json:"file,omitzero"`
+	Reason     string      `json:"reason"`
+}
+
+// Shortfall is the reason an experiment was not complete when the study wrote
+// its manifest, which then does not list all that there is.
+type Shortfall struct {
+	Experiment string `json:"experiment"`
+	Reason     string `json:"reason"`
+}
+
+// Subject is what is left out: the run, or the name of the file.
+func (l LeftOut) Subject() string {
+	if l.Run != "" {
+		return l.Run
+	}
+	return l.File.String()
+}
+
 // New returns the manifest of a public study without a file yet.
 func New(study string, at time.Time) Manifest {
 	return Manifest{
 		SchemaVersion: SchemaVersion, StudyID: study, Classification: "public",
 		CreatedAt: at.UTC().Format(time.RFC3339),
 		Tool:      Tool{Version: buildinfo.Version(), GitSHA: buildinfo.GitSHA()},
-		Files:     []File{}, Derived: []struct{}{}, References: []Reference{},
+		Files:     []File{}, Derived: []struct{}{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
 	}
 }
 
@@ -108,6 +142,10 @@ func read(r io.Reader, limit int64) (Manifest, error) {
 			Called string `json:"name"`
 			From   string `json:"url"`
 		} `json:"files"`
+		LeftOut []struct {
+			LeftOut
+			Called string `json:"file"`
+		} `json:"left_out"`
 	}
 	bounded := &io.LimitedReader{R: r, N: limit + 1}
 	text := json.NewDecoder(bounded)
@@ -155,6 +193,11 @@ func read(r io.Reader, limit int64) (Manifest, error) {
 		}
 		seen[read.Called] = true
 		m.Files = append(m.Files, file)
+	}
+	for _, read := range doc.LeftOut {
+		out := read.LeftOut
+		out.File = secret.NewName(read.Called)
+		m.LeftOut = append(m.LeftOut, out)
 	}
 	return m, nil
 }

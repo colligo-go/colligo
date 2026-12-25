@@ -303,6 +303,26 @@ func TestAClockThatIsBehindStopsEveryCommandThatWrites(t *testing.T) {
 	}
 }
 
+func TestNoVerdictBlamesAFileWhenTheStudyCannotRecordTheRun(t *testing.T) {
+	c := newCLI(t, publicEGA)
+	c.fetched()
+	file := c.put("a.fastq.gz", enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A')))
+	c.edit(`CREATE TRIGGER no_room BEFORE UPDATE ON tool_runs BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+	for command, attempt := range map[string]func() (int, string, string){
+		"adopt": func() (int, string, string) {
+			return c.adopt("--source", "ega", "--experiment", "EGAD1", "--sample", "S1", file)
+		},
+		"recheck": func() (int, string, string) { return c.recheck() },
+		"status":  func() (int, string, string) { return c.status("--config", c.conf) },
+		"verify":  func() (int, string, string) { return c.verify("--config", c.conf) },
+	} {
+		code, stdout, stderr := attempt()
+		if code != verifier.ExitFatal || !strings.Contains(stderr, "no room") || !strings.HasSuffix(stdout, "\n✗ FAILED  the run could not finish or be recorded in the study: see the error above  exit 2\n") {
+			t.Errorf("%s: exit %d\n%s%s", command, code, stdout, stderr)
+		}
+	}
+}
+
 func TestAnAdoptStoppedBeforeItsFirstReadSaysSo(t *testing.T) {
 	var out strings.Builder
 	req := adopt.Request{Source: "ega", Experiment: "EGAD1"}
@@ -316,11 +336,11 @@ func TestAnAdoptStoppedBeforeItsFirstReadSaysSo(t *testing.T) {
 
 func TestAnInterruptedAdoptIsReportedWithHowToGoOn(t *testing.T) {
 	in := &store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", NotAdopted: 3}
-	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	got := strings.Join(interruption(in, &fetchSettings{configFile: "colligo.toml"}), "\n")
 	if want := "colligo: the adopt started at 2026-12-24T10:00:00Z was killed before it ended; 3 files are not adopted yet\n  to resume, run the same colligo adopt again: the files already read are not read again"; got != want {
 		t.Fatalf("got %s", got)
 	}
-	if got := interruption(&store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", Cancelled: true}, &fetchSettings{}); !strings.HasPrefix(got, "colligo: the adopt started at 2026-12-24T10:00:00Z was interrupted\n  to resume, run") {
+	if got := strings.Join(interruption(&store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", Cancelled: true}, &fetchSettings{}), "\n"); !strings.HasPrefix(got, "colligo: the adopt started at 2026-12-24T10:00:00Z was interrupted\n  to resume, run") {
 		t.Fatalf("got %s", got)
 	}
 }
@@ -371,5 +391,5 @@ func TestStatusOfAnExperimentWithDownloadedAndAdoptedFiles(t *testing.T) {
 		"COMPLETE  2 of 3 files verified within the window, 1 adopted without a checksum  exit 0\n")
 	c.edit(`UPDATE files SET last_verified_at = '2020-01-01T00:00:00.000Z' WHERE path LIKE '%_1.fastq.gz'`)
 	_, stdout, _ = c.status("--config", c.conf)
-	contains(t, stdout, "COMPLETE  1 of 3 files verified within the window, 1 adopted without a checksum; colligo verify reads the others  exit 0\n")
+	contains(t, stdout, "COMPLETE  1 of 3 files verified within the window, 1 adopted without a checksum; colligo verify --deep reads the others  exit 0\n")
 }

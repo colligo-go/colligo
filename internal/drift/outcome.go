@@ -64,6 +64,8 @@ func driftCause(err error) string {
 	var contentType *transport.ContentTypeError
 	var notFound *transport.NotFoundError
 	var tooLarge *transport.ResponseTooLargeError
+	var wholeFile *transport.RangeUnsupportedError
+	var elsewhere *transport.ForeignHostError
 	switch {
 	case errors.As(err, &contentType):
 		return "content type refused"
@@ -71,6 +73,10 @@ func driftCause(err error) string {
 		return "http not found"
 	case errors.As(err, &tooLarge):
 		return "response too large"
+	case errors.As(err, &wholeFile):
+		return "range ignored"
+	case errors.As(err, &elsewhere):
+		return "led to another host"
 	}
 	return ""
 }

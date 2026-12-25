@@ -1,0 +1,13 @@
+[31m✗ DOES NOT CONFORM[0m  [1m1 of 3 files of the study demo is not what its manifest lists[0m  [2mexit 3[0m
+
+  [31m✗[0m aligned.bam  size divergent: it has 12 bytes, and the manifest gives it 25165828; it was not read
+
+[1mChecked[0m
+  [32m✓[0m the bytes of 2 files are the ones the manifest gives
+
+[1mNot checked[0m
+  [2m–[0m files the manifest does not list: colligo does not look for them
+  [2m–[0m what the study itself did not hold as verified when it wrote the manifest: 1 stale
+  [2m–[0m what the study learned of its files after the pipeline, which no read of them can tell: 1 suspect (outlier:mapped_rate), 2 identity confirmed (somalier)
+
+[2m3 files: 2 conforming, 1 size divergent · 1.3 kB read · manifest of 2026-12-24T09:00:00Z · <time>[0m

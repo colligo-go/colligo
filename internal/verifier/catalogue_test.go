@@ -173,6 +173,9 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 		diagnoses.SourceRowRejected: func() Report {
 			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Blocking, Code: "bad_md5", Subject: "ERR7", Message: "fastq_md5 is malformed"}}})
 		},
+		diagnoses.SourceAccessionUnlisted: func() Report {
+			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Advisory, Code: diagnoses.SourceAccessionUnlisted, Subject: "ERR10", Message: "the archive did not answer"}}})
+		},
 		diagnoses.SourceFieldEmpty: func() Report {
 			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Advisory, Code: "empty_field", Subject: "ERR8", Message: "read_count is empty"}}})
 		},

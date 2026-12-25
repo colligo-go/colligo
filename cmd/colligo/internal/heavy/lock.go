@@ -12,6 +12,7 @@ import (
 	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/lockfile"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
@@ -28,7 +29,8 @@ lock, or to --root.
 
 A file cannot be pinned when it is not downloaded, is gone, failed a check or
 has another stat than at its last read. The lock is then not written, unless
---permissive, which pins the others. A file that its source replaced stays out.
+--permissive, which pins the others. A file that its source replaced stays out,
+and so does what the configuration leaves out of the study.
 
 colligo lock <path>... pins files that are in no study.
 
@@ -37,7 +39,7 @@ exit codes:
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
   2  fatal: a file is gone or no longer matches what was verified, even when
-     --permissive pins the others
+     --permissive pins the others; or the database failed
   3  blocking: a file cannot be pinned, the study holds none, or the clock is
      behind the last event of the study
   4  interrupted
@@ -80,15 +82,16 @@ func Lock(args []string, stdout, stderr io.Writer) int {
 	}
 	return onHoldings(s, fs, stderr, "nothing was pinned", func(h holdings) (answer, error) {
 		res, err := custody.Pin(h.held, place, s.permissive)
-		return answer{res.ExitCode(s.permissive), func(code int) error { return emitLock(stdout, res, place.Lock, code, s) }}, err
+		return answer{res.ExitCode(s.permissive), func(code int) error { return emitLock(stdout, res, h.report.LeftOut(), place.Lock, code, s) }}, err
 	})
 }
 
 type holdings struct {
-	ctx   context.Context
-	cfg   config.Config
-	store *store.Store
-	held  []custody.Holding
+	ctx    context.Context
+	cfg    config.Config
+	store  *store.Store
+	held   []custody.Holding
+	report custody.Report
 }
 
 type answer struct {
@@ -120,10 +123,10 @@ func onHoldings(s *fetchSettings, fs *flag.FlagSet, stderr io.Writer, nothing st
 		return code
 	}
 	defer st.Close()
-	held, err := custody.Holdings(ctx, st, custody.StatusOptions{Window: window})
+	held, report, err := custody.Holdings(ctx, st, custody.StatusOptions{Window: window})
 	var did answer
 	if err == nil {
-		did, err = act(holdings{ctx, cfg, st, held})
+		did, err = act(holdings{ctx, cfg, st, held, report})
 	}
 	code = did.code
 	var misplaced *lockfile.PlaceError
@@ -165,18 +168,19 @@ type changesDoc struct {
 }
 
 type lockDoc struct {
-	SchemaVersion int         `json:"schema_version"`
-	Lock          secret.Name `json:"lock"`
-	Files         int         `json:"files"`
-	Stale         int         `json:"stale"`
-	Changes       *changesDoc `json:"changes"`
-	LeftOut       []leftDoc   `json:"left_out"`
-	ExitCode      int         `json:"exit_code"`
+	SchemaVersion int                `json:"schema_version"`
+	Lock          secret.Name        `json:"lock"`
+	Files         int                `json:"files"`
+	Stale         int                `json:"stale"`
+	Changes       *changesDoc        `json:"changes"`
+	LeftOut       []leftDoc          `json:"left_out"`
+	Without       []manifest.LeftOut `json:"study_left_out"`
+	ExitCode      int                `json:"exit_code"`
 }
 
-func emitLock(w io.Writer, res custody.Pinned, lock secret.Name, code int, s *fetchSettings) error {
+func emitLock(w io.Writer, res custody.Pinned, left []manifest.LeftOut, lock secret.Name, code int, s *fetchSettings) error {
 	if s.jsonOut {
-		doc := lockDoc{SchemaVersion: 1, Lock: lock, Files: res.Files, Stale: res.Stale, Changes: (*changesDoc)(res.Changes), LeftOut: []leftDoc{}, ExitCode: code}
+		doc := lockDoc{SchemaVersion: 1, Lock: lock, Files: res.Files, Stale: res.Stale, Changes: (*changesDoc)(res.Changes), LeftOut: []leftDoc{}, Without: append([]manifest.LeftOut{}, left...), ExitCode: code}
 		for _, h := range res.Left {
 			doc.LeftOut = append(doc.LeftOut, leftDoc{Path: h.Path, Custody: h.Custody, Reason: h.Reason})
 		}
@@ -193,11 +197,12 @@ func emitLock(w io.Writer, res custody.Pinned, lock secret.Name, code int, s *fe
 		if res.Stale > 0 {
 			lines = append(lines, fmt.Sprintf("  ! the last read of %d %s is beyond the window of the study; colligo verify --deep reads %s", res.Stale, plural(res.Stale, "file", "files"), plural(res.Stale, "it", "them")))
 		}
+		lines = append(lines, leftOutLines(left)...)
 	}
-	return text.Write(w, theme.NoColor(), append(lines, lockVerdict(res, lock, code, s.permissive)))
+	return text.Write(w, theme.NoColor(), append(lines, lockVerdict(res, leavesOut(left), lock, code, s.permissive)))
 }
 
-func lockVerdict(res custody.Pinned, lock secret.Name, code int, permissive bool) string {
+func lockVerdict(res custody.Pinned, out string, lock secret.Name, code int, permissive bool) string {
 	exit := fmt.Sprintf("exit %d", code)
 	left := fmt.Sprintf("%d %s", len(res.Left), plural(len(res.Left), "file", "files"))
 	switch {
@@ -209,7 +214,7 @@ func lockVerdict(res custody.Pinned, lock secret.Name, code int, permissive bool
 		if permissive && code == verifier.ExitOK {
 			exit += " (--permissive)"
 		}
-		return fmt.Sprintf("! PINNED  %s, without the %s that cannot be  %s", doors.LockWritten(lock, res.Files, *res.Changes), left, exit)
+		return fmt.Sprintf("! PINNED  %s, without the %s that cannot be%s  %s", doors.LockWritten(lock, res.Files, *res.Changes), left, out, exit)
 	}
-	return fmt.Sprintf("✓ PINNED  %s  %s", doors.LockWritten(lock, res.Files, *res.Changes), exit)
+	return fmt.Sprintf("✓ PINNED  %s%s  %s", doors.LockWritten(lock, res.Files, *res.Changes), out, exit)
 }

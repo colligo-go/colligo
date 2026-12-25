@@ -1,6 +1,7 @@
 package request_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,6 +106,14 @@ func TestEnaAloneDoesNotDeduceFromFilesThatCarryNoRun(t *testing.T) {
 		} else {
 			usageMessage(t, err)
 		}
+	}
+}
+
+func TestRunsAreTheOnesTheNamesCarryEachOnce(t *testing.T) {
+	files := filesNamed("SRR2_1.fastq.gz", "SRR2_2.fastq.gz", "notes.fastq", "DRR021374x.fastq", "ERR1.sra", "PRJDB1_1.fastq", "SRR3")
+	files = append(files, request.File{Name: secret.RestrictedName("SRR4_1.fastq.gz", "file-1")})
+	if got := (request.Request{Files: files}).Runs(); !slices.Equal(got, []string{"SRR2", "ERR1", "SRR3"}) {
+		t.Errorf("runs %v", got)
 	}
 }
 

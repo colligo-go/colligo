@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -30,15 +32,16 @@ const (
 
 var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
 
-// FileCustody is the custody of one file of the study. Gone says a file
-// under custody is no longer at its path, and Current that nothing tells it
-// from the content of its last read, however old that is.
+// FileCustody is the custody of one file. Gone says that it left its path, and
+// Current that nothing tells it from its last read, however old, and no check
+// failed. Signals is what Scribo observed of its content (CONTRACT.md §4).
 type FileCustody struct {
 	store.FileRecord
 	Custody Custody
 	Reason  string
 	Gone    bool
 	Current bool
+	Signals []store.Signal
 }
 
 // SupersededFile is a file the source swapped under the same URL
@@ -60,31 +63,42 @@ type Duplicate struct {
 	Files []store.FileRecord
 }
 
-// SampleSummary is the funnel of one sample: the files declared, those done
-// or adopted and those whose custody is verified. A superseded file is in none.
+// SampleSummary is the funnel of one sample: the files declared, those done or
+// adopted and those verified, but for the superseded. When the configuration names
+// results, they are Expected of it, and Unprocessed is why it does not have them.
 type SampleSummary struct {
-	Accession  string
-	Declared   int
-	Downloaded int
-	Verified   int
+	Accession   string
+	Reference   bool
+	Declared    int
+	Downloaded  int
+	Verified    int
+	Expected    bool
+	Unprocessed string
 }
 
-// ExperimentSummary is the funnel of one experiment, a line for each sample
-// recorded. ExpectedFileCount is -1 when no fetch recorded it, and Adopted
-// counts the files no source declared. Complete follows RELIABILITY.md M6.
+// ExperimentSummary is the funnel of an experiment, with the Reason it is not
+// Complete. ExpectedFileCount is -1 when no fetch recorded it. Swapped files are
+// declared anew, Outside ones LeftOut, and RecheckDue is why to ask again.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
 	Type              string
+	AskedAt           string
+	RecheckDue        string
 	ExpectedFileCount int
 	Adopted           int
 	Declared          int
 	Downloaded        int
 	Verified          int
 	Complete          bool
+	Reason            string
 	Samples           []SampleSummary
 	Empty             []string
 	Rejected          []string
+	Unlisted          []string
+	Swapped           []secret.Name
+	LeftOut           []manifest.LeftOut
+	Outside           []secret.Name
 }
 
 // Report is the state of the study at At, under a window of Window. Files
@@ -99,6 +113,20 @@ type Report struct {
 	Duplicates  []Duplicate
 	Open        []store.OpenDiscrepancy
 	Interrupted *store.Interruption
+}
+
+// Processed counts the samples that have their results, and the ones they are
+// expected of.
+func (e ExperimentSummary) Processed() (processed, expected int) {
+	for _, s := range e.Samples {
+		if s.Expected {
+			expected++
+			if s.Unprocessed == "" {
+				processed++
+			}
+		}
+	}
+	return processed, expected
 }
 
 func (r Report) Counts() map[Custody]int {
@@ -134,29 +162,74 @@ func (r Report) Fatal() bool {
 	return false
 }
 
-func (r Report) Complete() bool {
+// LeftOut is what the configuration leaves out of every experiment.
+func (r Report) LeftOut() []manifest.LeftOut {
+	var out []manifest.LeftOut
 	for _, e := range r.Experiments {
-		if !e.Complete {
-			return false
-		}
+		out = append(out, e.LeftOut...)
 	}
-	return len(r.Experiments) > 0
+	return out
 }
 
-// ExitCode is 2 when something is fatal and 0 otherwise: status only
-// reads, and an incomplete study is for --require-complete (Slice 5).
-func (r Report) ExitCode() int {
-	if r.Fatal() {
+// Shortfalls is why each experiment that is not complete is not.
+func (r Report) Shortfalls() []manifest.Shortfall {
+	var out []manifest.Shortfall
+	for _, e := range r.Experiments {
+		if !e.Complete {
+			out = append(out, manifest.Shortfall{Experiment: e.ID, Reason: e.Reason})
+		}
+	}
+	return out
+}
+
+// Lacking reports whether an experiment is known to lack something. One that
+// only adopt made is not complete, since nobody counted its files, and that
+// alone is not known to be a lack.
+func (r Report) Lacking() bool {
+	return slices.ContainsFunc(r.Shortfalls(), func(s manifest.Shortfall) bool { return s.Reason != uncounted })
+}
+
+// Complete reports whether the study holds files and every experiment is
+// complete (RELIABILITY.md M6).
+func (r Report) Complete() bool { return r.Incomplete() == "" }
+
+// Incomplete is why the study is not complete, as the first of its experiments
+// that is not gives it, and empty when the study is.
+func (r Report) Incomplete() string {
+	for _, e := range r.Experiments {
+		if !e.Complete {
+			return e.Reason
+		}
+	}
+	switch {
+	case len(r.Experiments) == 0:
+		return "no experiment is recorded"
+	case len(r.Files) == 0:
+		return "the configuration leaves out every run of the study"
+	}
+	return ""
+}
+
+// ExitCode is 2 when something is fatal, 3 when the study has to be complete
+// and is not, and 0 otherwise.
+func (r Report) ExitCode(requireComplete bool) int {
+	switch {
+	case r.Fatal():
 		return verifier.ExitFatal
+	case requireComplete && !r.Complete():
+		return verifier.ExitIncomplete
 	}
 	return verifier.ExitOK
 }
 
-// StatusOptions configures Status. Now is the clock the window is measured
+// StatusOptions configures Status. A RecheckWindow of 0 is no window, Results
+// without a Table expects none, and Now is the clock both windows are measured
 // with, time.Now when nil.
 type StatusOptions struct {
-	Window time.Duration
-	Now    func() time.Time
+	Window        time.Duration
+	RecheckWindow time.Duration
+	Results       Results
+	Now           func() time.Time
 }
 
 // Status derives the custody of every file and the funnel of every
@@ -172,11 +245,24 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	if err != nil {
 		return report, err
 	}
-	files, err := st.Files(ctx)
+	all, err := st.Files(ctx)
 	if err != nil {
 		return report, err
 	}
+	var files []store.FileRecord
+	outside := map[string][]secret.Name{}
+	for _, f := range all {
+		if f.LeftOut {
+			outside[f.Experiment] = append(outside[f.Experiment], f.Path)
+			continue
+		}
+		files = append(files, f)
+	}
 	report.Open, err = st.OpenDiscrepancies(ctx)
+	if err != nil {
+		return report, err
+	}
+	signals, err := st.Signals(ctx)
 	if err != nil {
 		return report, err
 	}
@@ -197,27 +283,39 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
-		c := FileCustody{FileRecord: f}
+		c := FileCustody{FileRecord: f, Signals: signals[f.Root]}
 		c.Custody, c.Reason, c.Gone = notCurrent(f, found[f.ID])
+		if c.Custody == "" {
+			c.Custody, c.Reason = ofAnother(c.Signals)
+		}
 		if c.Custody == "" {
 			c.Current = true
 			c.Custody, c.Reason = byAge(f, report.At, opts.Window)
 		}
 		report.Files = append(report.Files, c)
 	}
-	report.Experiments = summarize(experiments, report.Files, holding, rejectedRecords(report.Open))
+	report.Experiments = summarize(experiments, report.Files, holding, outside, report.Open)
+	for i := range report.Experiments {
+		e := &report.Experiments[i]
+		if e.AskedAt != "" && opts.RecheckWindow > 0 {
+			e.RecheckDue = outOfWindow("the last answer of its source", e.AskedAt, report.At, opts.RecheckWindow)
+		}
+	}
 	report.Duplicates = Duplicates(files)
+	if opts.Results.Table != "" {
+		return report, expectResults(ctx, st, opts.Results, report.Experiments, all, signals)
+	}
 	return report, nil
 }
 
 // Duplicates returns each content that files done or adopted under two or more
-// accessions share. A reference is left out: two releases may well publish the
-// same file.
+// accessions share, but for a file out of the study and for a reference: two
+// releases may well publish the same file.
 func Duplicates(files []store.FileRecord) []Duplicate {
 	index := map[string]int{}
 	var all []Duplicate
 	for _, f := range files {
-		if f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
+		if f.LeftOut || f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
 			continue
 		}
 		i, seen := index[f.Root]
@@ -244,17 +342,17 @@ func findings(open []store.OpenDiscrepancy) map[store.FileID][]store.OpenDiscrep
 }
 
 func failedCheck(d store.OpenDiscrepancy) bool {
-	if d.Step != "fetch" {
+	if d.Step != "fetch" && d.Step != "recheck" {
 		return true
 	}
 	_, check := diagnoses.Lookup(d.Field)
 	return check || d.Severity == model.Fatal
 }
 
-func rejectedRecords(open []store.OpenDiscrepancy) map[string][]string {
+func declaredOf(field string, open []store.OpenDiscrepancy) map[string][]string {
 	out := map[string][]string{}
 	for _, d := range open {
-		if d.Field == diagnoses.SourceRowRejected && !slices.Contains(out[d.Experiment], d.Declared) {
+		if d.Field == field && !slices.Contains(out[d.Experiment], d.Declared) {
 			out[d.Experiment] = append(out[d.Experiment], d.Declared)
 		}
 	}
@@ -302,17 +400,33 @@ func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, str
 	return "", "", false
 }
 
-func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
-	last, err := store.ParseTime(f.LastVerifiedAt)
+func ofAnother(signals []store.Signal) (Custody, string) {
+	for _, s := range signals {
+		if s.Kind == store.SignalIdentityMismatch {
+			return CustodyInvalid, fmt.Sprintf("its content is the one verified, but its results are not of the individual that the study declares (%s by %s): %s", s.Kind, s.Source, s.Detail)
+		}
+	}
+	return "", ""
+}
+
+func outOfWindow(what, moment string, at time.Time, window time.Duration) string {
+	last, err := store.ParseTime(moment)
 	if err != nil {
-		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt)
+		return fmt.Sprintf("%s has an unreadable time (%s)", what, moment)
 	}
 	age := at.Sub(last)
-	if age < 0 {
-		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt)
+	switch {
+	case age < 0:
+		return fmt.Sprintf("%s is dated %s, after the clock of this machine: that clock was wrong or this one is", what, moment)
+	case age > window:
+		return fmt.Sprintf("%s was %s ago, beyond the window of %s", what, roundAge(age), Days(window))
 	}
-	if age > window {
-		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window))
+	return ""
+}
+
+func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
+	if why := outOfWindow("its last read", f.LastVerifiedAt, at, window); why != "" {
+		return CustodyStale, why + "; colligo verify --deep reads it"
 	}
 	if f.Status == model.StatusAdopted {
 		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
@@ -339,20 +453,37 @@ func Days(d time.Duration) string {
 
 func sampleKey(experiment, sample string) string { return experiment + "\x00" + sample }
 
-func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, rejected map[string][]string) []ExperimentSummary {
+func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, outside map[string][]secret.Name, open []store.OpenDiscrepancy) []ExperimentSummary {
+	rejected, unlisted := declaredOf(diagnoses.SourceRowRejected, open), declaredOf(diagnoses.SourceAccessionUnlisted, open)
+	swapped, pending := map[store.FileID]bool{}, map[string][]store.OpenDiscrepancy{}
+	for _, d := range open {
+		swapped[d.File] = swapped[d.File] || strings.HasPrefix(d.Field, "swapped_")
+		if d.Severity != model.Advisory {
+			pending[d.Experiment] = append(pending[d.Experiment], d)
+		}
+	}
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
-		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID]}
+		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, AskedAt: e.FetchedAt, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID], Outside: outside[e.ID]}
+		runsOut := map[string]bool{}
+		for _, l := range e.LeftOut {
+			s.LeftOut = append(s.LeftOut, manifest.LeftOut{Experiment: e.ID, Run: l.Run, File: l.File, Reason: l.Reason})
+			if l.Run != "" {
+				runsOut[l.Run] = true
+			}
+		}
 		samples := map[string]int{}
+		var held []FileCustody
 		for _, f := range files {
 			if f.Experiment != e.ID {
 				continue
 			}
+			held = append(held, f)
 			i, ok := samples[f.Sample]
 			if !ok {
 				i = len(s.Samples)
 				samples[f.Sample] = i
-				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample})
+				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, Reference: f.Role == "reference"})
 			}
 			sample := &s.Samples[i]
 			sample.Declared++
@@ -368,17 +499,66 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 				sample.Verified++
 				s.Verified++
 			}
+			if swapped[f.ID] {
+				s.Swapped = append(s.Swapped, f.Path)
+			}
 		}
 		for _, accession := range e.Samples {
-			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] {
+			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] || runsOut[accession] {
 				continue
 			}
 			samples[accession] = len(s.Samples)
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0
+		s.Reason = shortfall(s, held, pending[e.ID])
+		s.Complete = s.Reason == ""
 		out = append(out, s)
 	}
 	return out
+}
+
+const uncounted = "no source has declared how many files the experiment has"
+
+func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDiscrepancy) string {
+	fetched := s.Declared - s.Adopted
+	some := func(is func(FileCustody) bool) bool { return slices.ContainsFunc(held, is) }
+	open := func(field string) bool {
+		return slices.ContainsFunc(pending, func(d store.OpenDiscrepancy) bool { return strings.HasPrefix(d.Field, field) })
+	}
+	switch {
+	case fetched < s.ExpectedFileCount || some(func(f FileCustody) bool { return f.Origin != store.OriginAdopted && f.Status != model.StatusDone }):
+		return "not every declared file is downloaded"
+	case len(s.Empty) > 0:
+		return "a sample has no file the source lists to download"
+	case len(s.Unlisted) > 0:
+		return "the source no longer lists a run of the study"
+	case open(diagnoses.SourceStatus):
+		return "the source has withdrawn a run of the study"
+	case len(s.Rejected) > 0:
+		return "the source returned a record that could not be used"
+	case len(s.Swapped) > 0:
+		return "the source has swapped a file of the study, and colligo fetch downloads the new one beside it"
+	case s.ExpectedFileCount >= 0 && fetched > s.ExpectedFileCount:
+		return "the study holds a file that the source does not declare"
+	case s.Downloaded < s.Declared:
+		return "not every adopted file is under custody"
+	case some(func(f FileCustody) bool { return f.Gone }):
+		return "a file is gone from its path"
+	case some(func(f FileCustody) bool { return f.Custody == CustodyInvalid }):
+		return "a file failed a check"
+	case some(func(f FileCustody) bool { return !f.Current }):
+		return "a file may have changed since its last read, and colligo verify reads it"
+	case open("source_set_"):
+		return "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them"
+	case open("release_unconfirmed"):
+		return "nothing confirms the release of a reference"
+	case len(pending) > 0:
+		return "a blocking finding is open"
+	case s.ExpectedFileCount < 0:
+		return uncounted
+	case len(held) == 0 && !slices.ContainsFunc(s.LeftOut, func(l manifest.LeftOut) bool { return l.Run != "" }):
+		return "the experiment holds no file"
+	}
+	return ""
 }

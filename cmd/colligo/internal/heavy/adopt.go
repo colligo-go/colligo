@@ -54,7 +54,7 @@ exit codes:
   1  usage or configuration error, or a file that cannot be adopted as it was
      given: nothing was adopted
   2  fatal: a file does not have its MD5, cannot be read, or is not the one
-     the study took before
+     the study took before; or the database failed
   3  blocking: a check of a file or of a pair failed, or the clock is behind
      the last event of the study
   4  interrupted: run the same command again
@@ -295,8 +295,10 @@ func adoptVerdict(res adopt.Result, code int, permissive bool) string {
 	switch {
 	case code == verifier.ExitInterrupted:
 		return "! INTERRUPTED  run the same colligo adopt again: the files already read are not read again  " + exit
-	case code == verifier.ExitFatal:
+	case res.ExitCode(permissive) == verifier.ExitFatal:
 		return "✗ FAILED  a file above is not the one it was said to be, or was not read  " + exit
+	case code == verifier.ExitFatal:
+		return notRecorded + exit
 	case blocking:
 		return "✗ FAILED  a check above failed; the files are recorded, and colligo status lists them  " + exit
 	}

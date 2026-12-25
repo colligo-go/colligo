@@ -63,6 +63,7 @@ func buildFixture(t *testing.T) (string, error) {
 		transport.WithHTTPClient(src.HTTPClient()),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),
+		transport.WithRate("ncbi.nlm.nih.gov", 1000),
 		transport.WithMaxAttempts(1),
 		transport.WithJitter(func(time.Duration) time.Duration { return 0 }),
 	)

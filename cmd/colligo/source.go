@@ -10,6 +10,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/upstream"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
@@ -33,19 +34,20 @@ func adapterFor(net transport.Transport, log *logf.Logger) (source.Source, error
 	return ena.New(ena.WithTransport(net)), nil
 }
 
-func fetcher(net transport.Transport, log *logf.Logger) verifier.Fetch {
+func fetcher(net transport.Transport, log *logf.Logger, held []string) verifier.Fetch {
 	return func(ctx context.Context, ref request.SourceRef) (verifier.Declaration, error) {
 		adapter, err := adapterFor(net, log)
 		if err != nil {
 			return verifier.Declaration{}, err
 		}
 		log.Debug("source query", logf.Str("source", ref.ID), logf.Str("accession", ref.Accession))
-		fetched, err := adapter.Fetch(ctx, ref.Accession)
-		logFetched(log, fetched, err)
-		if err != nil {
+		answer, err := upstream.Fetch(ctx, adapter, ref.Accession, held)
+		logFetched(log, answer.Fetched, err)
+		if err != nil && len(answer.Withdrawn) == 0 {
 			return verifier.Declaration{}, err
 		}
-		return verifier.Declaration{Source: ref.ID, Accession: ref.Accession, Samples: fetched.Samples, Issues: fetched.Issues}, nil
+		samples, issues := answer.Declared()
+		return verifier.Declaration{Source: ref.ID, Accession: ref.Accession, Samples: samples, Issues: issues}, nil
 	}
 }
 

@@ -43,6 +43,7 @@ func TestTheManifestOfAStudyIsAttestedByWhoReceivesACopy(t *testing.T) {
 	out := filepath.Join(c.dir, "study.json")
 	code, said, errs := c.manifest("--out", out)
 	want := "colligo manifest export: 3 files of the study demo: 2 verified, 1 adopted\n" +
+		"  ! ega:EGAD1  not complete: no source has declared how many files the experiment has\n" +
 		"✓ WRITTEN  " + out + ", with the outboard of 1 file in " + out + ".outboard  exit 0\n"
 	if code != verifier.ExitOK || said != want {
 		t.Fatalf("exit %d\n%s%s", code, said, errs)
@@ -65,15 +66,29 @@ func TestAManifestSaysWhichFilesNoLongerHaveTheTrustOfTheStudy(t *testing.T) {
 	c.fetched()
 	out := filepath.Join(c.dir, "study.json")
 	c.edit(`UPDATE files SET status = 'pending', blake3_root = NULL, last_verified_at = NULL WHERE path LIKE '%_2.fastq.gz'`)
-	code, said, errs := c.manifest("--out", out)
-	want := "colligo manifest export: 2 files of the study demo: 1 verified, 1 unverified\n" +
+	state := "colligo manifest export: 2 files of the study demo: 1 verified, 1 unverified\n" +
 		"  · ena/PRJEB0001/SRR0000001_2.fastq.gz  unverified: not downloaded (pending)\n" +
-		"✓ WRITTEN  " + out + "  exit 0\n"
-	if code != verifier.ExitOK || said != want {
+		"  ! ena:PRJEB0001  not complete: not every declared file is downloaded\n"
+	code, said, errs := c.manifest("--out", out)
+	if code != verifier.ExitIncomplete || said != state+"✗ NOT WRITTEN  the study is not complete; --permissive writes its manifest, which says so  exit 3\n" {
 		t.Fatalf("exit %d\n%s%s", code, said, errs)
 	}
-	if code, said, _ = c.manifest("--out", out, "--quiet"); code != verifier.ExitOK || said != "✓ WRITTEN  "+out+"  exit 0\n" {
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("a refused manifest was written")
+	}
+	if code, said, errs = c.manifest("--out", out, "--permissive"); code != verifier.ExitOK || said != state+"! WRITTEN  "+out+", of a study that is not complete  exit 0 (--permissive)\n" {
+		t.Fatalf("exit %d\n%s%s", code, said, errs)
+	}
+	if code, said, _ = c.manifest("--out", out, "--permissive", "--quiet"); code != verifier.ExitOK || said != "! WRITTEN  "+out+", of a study that is not complete  exit 0 (--permissive)\n" {
 		t.Fatalf("exit %d\n%s", code, said)
+	}
+	before, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.manifest("--out", out)
+	if after, err := os.ReadFile(out); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("a refused export touched the manifest that was there (%v)", err)
 	}
 	if a := c.attest(out, c.dir); a.ExitCode() != verifier.ExitIncomplete || a.Counts()[manifest.NotAttestable] != 1 {
 		t.Fatalf("exit %d: %+v", a.ExitCode(), a.Files)
@@ -84,6 +99,27 @@ func TestAManifestSaysWhichFilesNoLongerHaveTheTrustOfTheStudy(t *testing.T) {
 	}
 	if a := c.attest(out, c.dir); len(a.Files) != 2 {
 		t.Fatal("an empty study replaced the manifest that was there")
+	}
+}
+
+func TestAManifestOfAStudyWithADamageIsNeverAnExportThatPassed(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	out := filepath.Join(c.dir, "study.json")
+	c.flipKeepingStat("ena/PRJEB0001/SRR0000001_1.fastq.gz", 33)
+	c.verify("--config", c.conf, "--deep")
+	code, said, _ := c.manifest("--out", out)
+	if _, err := os.Stat(out); code != verifier.ExitFatal || !strings.HasSuffix(said, "✗ NOT WRITTEN  the study is not complete; --permissive writes its manifest, which says so  exit 2\n") || !os.IsNotExist(err) {
+		t.Fatalf("exit %d, %v\n%s", code, err, said)
+	}
+	if err := os.WriteFile(c.conf, []byte(strings.Replace(publicENA, "[study]\n", "[study]\nmode = \"permissive\"\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, said, _ = c.manifest("--out", out); code != verifier.ExitFatal || !strings.HasSuffix(said, "! WRITTEN  "+out+", of a study that is not complete  exit 2\n") {
+		t.Fatalf("exit %d\n%s", code, said)
+	}
+	if a := c.attest(out, c.dir); a.ExitCode() != verifier.ExitIncomplete || a.Counts()[manifest.Diverging] != 1 || len(a.Manifest.Incomplete) != 1 {
+		t.Fatalf("exit %d: %+v", a.ExitCode(), a)
 	}
 }
 

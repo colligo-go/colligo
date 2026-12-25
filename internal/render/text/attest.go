@@ -81,13 +81,44 @@ func (v attestView) checked() []string {
 	}
 	lines = append(lines, t.Apply(theme.Strong, "Not checked"))
 	not := []string{"files the manifest does not list: colligo does not look for them"}
+	if out := v.leftOut(); out != "" {
+		not = append(not, out)
+	}
+	if short := v.incomplete(); short != "" {
+		not = append(not, short)
+	}
 	if doubted := v.doubted(); doubted != "" {
 		not = append(not, doubted)
+	}
+	if signalled := v.signalled(); signalled != "" {
+		not = append(not, signalled)
 	}
 	for _, n := range not {
 		lines = append(lines, bullet(t, v.opts.Width, t.Apply(theme.Dim, t.NotChecked), n)...)
 	}
 	return lines
+}
+
+func (v attestView) leftOut() string {
+	if len(v.Manifest.LeftOut) == 0 {
+		return ""
+	}
+	said := make([]string, len(v.Manifest.LeftOut))
+	for i, l := range v.Manifest.LeftOut {
+		said[i] = fmt.Sprintf("%s (%s)", l.Subject(), l.Reason)
+	}
+	return "what the study goes without: " + strings.Join(said, ", ")
+}
+
+func (v attestView) incomplete() string {
+	if len(v.Manifest.Incomplete) == 0 {
+		return ""
+	}
+	said := make([]string, len(v.Manifest.Incomplete))
+	for i, s := range v.Manifest.Incomplete {
+		said[i] = fmt.Sprintf("%s (%s)", s.Experiment, s.Reason)
+	}
+	return "the rest of the study, which was not complete when it wrote the manifest: " + strings.Join(said, ", ")
 }
 
 func (v attestView) doubted() string {
@@ -113,6 +144,30 @@ func (v attestView) doubted() string {
 		parts[i] = fmt.Sprintf("%d %s", counts[state], state)
 	}
 	return fmt.Sprintf("what the study itself did not hold as verified when it wrote the manifest: %s", strings.Join(parts, ", "))
+}
+
+func (v attestView) signalled() string {
+	counts := map[manifest.Signal]int{}
+	var signals []manifest.Signal
+	for _, f := range v.Files {
+		if f.State != manifest.Conforming {
+			continue
+		}
+		for _, s := range f.File.Signals {
+			if counts[s] == 0 {
+				signals = append(signals, s)
+			}
+			counts[s]++
+		}
+	}
+	if len(signals) == 0 {
+		return ""
+	}
+	parts := make([]string, len(signals))
+	for i, s := range signals {
+		parts[i] = fmt.Sprintf("%d %s (%s)", counts[s], strings.ReplaceAll(s.Signal, "_", " "), s.Source)
+	}
+	return "what the study learned of its files after the pipeline, which no read of them can tell: " + strings.Join(parts, ", ")
 }
 
 func (v attestView) footer() []string {

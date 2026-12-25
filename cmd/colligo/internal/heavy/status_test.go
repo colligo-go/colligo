@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
@@ -90,6 +92,120 @@ func TestStatusShowsTheFunnelAndRecordsItsRun(t *testing.T) {
 	}
 }
 
+func TestAScriptStopsAtAStudyThatIsNotComplete(t *testing.T) {
+	c := newCLI(t, strings.Replace(publicENA, "[study]\n", "[study]\nmode = \"permissive\"\n", 1))
+	c.fetched()
+	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	asked := func(want int, verdict string) {
+		t.Helper()
+		code, stdout, stderr := c.status("--config", c.conf, "--require-complete")
+		if code != want || !strings.HasSuffix(stdout, fmt.Sprintf("\n%s  exit %d\n", verdict, want)) {
+			t.Errorf("exit %d, want %d and %q\n%s%s", code, want, verdict, stdout, stderr)
+		}
+		if step, shape, exit := c.lastRun(); step != "status" || shape != "status --config <value> --require-complete" || exit != want {
+			t.Errorf("recorded %s, %q, exit %d", step, shape, exit)
+		}
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(c.dir, mate), later, later); err != nil {
+		t.Fatal(err)
+	}
+	asked(verifier.ExitIncomplete, "✗ INCOMPLETE  a file may have changed since its last read, and colligo verify reads it")
+	if code, stdout, _ := c.verify("--config", c.conf); code != verifier.ExitOK {
+		t.Fatalf("verify: exit %d\n%s", code, stdout)
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+
+	c.single("PRJEB0001", "SRR0000002")
+	c.recheck()
+	asked(verifier.ExitIncomplete, "✗ INCOMPLETE  not every declared file is downloaded")
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete", "--json")
+	if exit, why := fieldOf(t, stdout, "exit_code"), fieldOf(t, stdout, "experiments", "reason"); code != verifier.ExitIncomplete || exit != "3" || why != `"noteverydeclaredfileisdownloaded"` || fieldOf(t, stdout, "complete") != "false" {
+		t.Errorf("exit %d, and exit_code %s, reason %s in\n%s", code, exit, why, stdout)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.HasSuffix(stdout, "\nINCOMPLETE  not every declared file is downloaded  exit 0 (3 with --require-complete)\n") {
+		t.Errorf("exit %d without the flag\n%s", code, stdout)
+	}
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("fetch: exit %d\n%s", code, stdout)
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if why := fieldOf(t, stdout, "experiments", "reason"); why != "" {
+		t.Errorf("a complete experiment has the reason %s", why)
+	}
+
+	if err := os.Remove(filepath.Join(c.dir, mate)); err != nil {
+		t.Fatal(err)
+	}
+	asked(verifier.ExitFatal, "✗ FATAL  a file is gone or no longer matches what was verified")
+}
+
+func TestStatusSaysWhatScriboObservedOfAFileAfterThePipeline(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	if _, stdout, _ := c.status("--config", c.conf, "--json"); fieldOf(t, stdout, "files", "signals") != "[]" {
+		t.Errorf("a file without a signal\n%s", stdout)
+	}
+	c.edit(store.InputSignalsDDL)
+	signal := func(mate, kind, source, detail string) {
+		c.edit(`INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at)
+			SELECT 1, blake3_root, ?, ?, ?, '2026-12-25T10:00:00.000Z' FROM files WHERE path LIKE ?`, kind, source, detail, "%"+mate+".fastq.gz")
+	}
+	signal("_1", store.SignalIdentityConfirmed, "somalier", "{}")
+	signal("_2", store.SignalIdentityConfirmed, "somalier", "{}")
+	signal("_2", store.SignalIdentityConfirmed, "ngscheckmate", "{}")
+	signal("_1", store.SignalSuspect, "outlier:mapped", `{"z":7}`)
+	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete")
+	want := "  ? " + mate + "  verified, and suspect after the pipeline (outlier:mapped): {\"z\":7}\n" +
+		"  ✓ the identity of 2 files was confirmed after the pipeline (ngscheckmate, somalier)\n" +
+		"open discrepancies: 0 fatal, 0 blocking, 0 advisory\n" +
+		"✓ COMPLETE AND VERIFIED  every file was read and passed within the window; 1 file is suspect  exit 0\n"
+	if code != verifier.ExitOK || !strings.HasSuffix(stdout, want) {
+		t.Errorf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if got := fieldOf(t, stdout, "files", "signals"); got != `[{"signal":"identity_confirmed","source":"somalier","detail":"{}","at":"2026-12-25T10:00:00.000Z"},{"signal":"suspect","source":"outlier:mapped","detail":"{\"z\":7}","at":"2026-12-25T10:00:00.000Z"}]` {
+		t.Errorf("signals %s", got)
+	}
+
+	signal("_1", store.SignalIdentityMismatch, "somalier", `{"relatedness":0.02}`)
+	code, stdout, _ = c.status("--config", c.conf, "--require-complete")
+	if code != verifier.ExitIncomplete || !strings.HasSuffix(stdout, "✗ INCOMPLETE  a file failed a check  exit 3\n") {
+		t.Errorf("exit %d\n%s", code, stdout)
+	}
+	contains(t, stdout, "  ✗ "+mate+"  invalid: its content is the one verified, but its results are not of the individual that the study declares (identity_mismatch by somalier): {\"relatedness\":0.02}\n",
+		"  ? "+mate+"  invalid, and suspect after the pipeline (outlier:mapped): ",
+		"  ✓ the identity of 1 file was confirmed after the pipeline (ngscheckmate, somalier)\n")
+	if code, stdout, _ := c.lock("--config", c.conf, "--out", filepath.Join(c.dir, "colligo.lock")); code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ "+mate+"  invalid: its content is the one verified, but its results are not of the individual") {
+		t.Errorf("lock: exit %d\n%s", code, stdout)
+	}
+}
+
+func TestASetThatTheSourceChangedIsCompleteOnceItWasAskedAgain(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	c.single("PRJEB0001", "SRR0000002")
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitIncomplete || !strings.Contains(stdout, "3 of 3 files done") {
+		t.Fatalf("fetch: exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete")
+	if code != verifier.ExitIncomplete {
+		t.Errorf("exit %d, and the fetch before it was blocking", code)
+	}
+	contains(t, stdout, "  blocking  source_set_added  ena:PRJEB0001: SRR0000002/SRR0000002.fastq.gz\n", "✗ INCOMPLETE  the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them  exit 3\n")
+	if code, stdout, _ := c.recheck(); code != verifier.ExitOK {
+		t.Fatalf("recheck: exit %d\n%s", code, stdout)
+	}
+	if code, stdout, _ := c.status("--config", c.conf, "--require-complete"); code != verifier.ExitOK || !strings.Contains(stdout, "✓ COMPLETE AND VERIFIED") {
+		t.Errorf("exit %d after the recheck\n%s", code, stdout)
+	}
+}
+
 func TestStatusIsFatalOnceVerifyFoundAFileDiverging(t *testing.T) {
 	c := newCLI(t, publicENA)
 	c.fetched()
@@ -164,11 +280,11 @@ func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testin
 	c.fetched()
 	c.ena.RemoveRun("PRJEB0001", "SRR0000002")
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
-	if code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ PRJEB0001: the source set changed since the last fetch: no longer declared ena/PRJEB0001/SRR0000002.fastq.gz") {
+	if code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ PRJEB0001: the source set changed since the last fetch or recheck: no longer declared ena/PRJEB0001/SRR0000002.fastq.gz") {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ = c.status("--config", c.conf)
-	for _, want := range []string{"ena:PRJEB0001  incomplete: 3 files (2 declared by the source) → 3 downloaded → 3 verified", "blocking  source_set_removed  ena/PRJEB0001/SRR0000002.fastq.gz", "INCOMPLETE"} {
+	for _, want := range []string{"ena:PRJEB0001  incomplete: 3 files (2 declared by the source) → 3 downloaded → 3 verified; 1 run the source no longer lists: SRR0000002\n", "blocking  source_set_removed  ena/PRJEB0001/SRR0000002.fastq.gz", "SRR0000002: the source no longer lists it: no archive says that it withdrew the run\n", "INCOMPLETE  the source no longer lists a run of the study"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
 		}

@@ -15,9 +15,11 @@ import (
 	"github.com/colligo-go/colligo/internal/acquire"
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/downloader"
+	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/identity"
 	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/upstream"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -27,13 +29,14 @@ import (
 )
 
 // Request is one accession of one source. Classification is the one the
-// configuration declares for the source; Type is the experiment type of
-// [experiments.<accession>], empty for the default of the source.
+// configuration declares for the source; Type and LeftOut are the ones of
+// [experiments.<accession>], Type empty for the default of the source.
 type Request struct {
 	Source         source.Source
 	Accession      string
 	Classification string
 	Type           string
+	LeftOut        []store.LeftOut
 }
 
 // Options of a fetch. Root is the directory of the study, where each
@@ -56,9 +59,9 @@ type Asset struct {
 	Confidence string
 }
 
-// Result of a fetch: the files as acquire judged them, the runs the source
-// declares without any file and the records of it that could not be used (each
-// blocking, RELIABILITY.md M6), and the assets of a reference.
+// Result of a fetch: the files as acquire judged them, and what keeps the study
+// from being complete (RELIABILITY.md M6): runs without files, records not
+// usable, and runs and files of the study that the source lists no more.
 type Result struct {
 	Source     string
 	Experiment string
@@ -66,6 +69,9 @@ type Result struct {
 	Files      []acquire.File
 	Empty      []string
 	Rejected   []model.ValidationIssue
+	Unlisted   []store.UnlistedRun
+	Undeclared []secret.Name
+	LeftOut    []store.LeftOut
 	Report     verifier.Report
 	Assets     []Asset
 	SetChanged *SourceSetError
@@ -117,8 +123,8 @@ func (r Result) Failures() []Failure {
 }
 
 // SourceSetError is an experiment whose source declares another set of files
-// than at the last fetch (RELIABILITY.md M6). Each file added or removed is a
-// blocking discrepancy.
+// than at the last fetch or recheck (RELIABILITY.md M6). Each file added or
+// removed is a blocking discrepancy.
 type SourceSetError struct {
 	Experiment string
 	Added      []secret.Name
@@ -136,7 +142,7 @@ func (e *SourceSetError) Error() string {
 	if len(parts) == 0 {
 		parts = append(parts, "a file it had dropped is declared again")
 	}
-	return fmt.Sprintf("%s: the source set changed since the last fetch: %s", e.Experiment, strings.Join(parts, "; "))
+	return fmt.Sprintf("%s: the source set changed since the last fetch or recheck: %s", e.Experiment, strings.Join(parts, "; "))
 }
 
 func (*SourceSetError) Severity() model.Severity { return model.Blocking }
@@ -181,11 +187,11 @@ func (e *SwappedError) Error() string {
 		}
 		parts = append(parts, fmt.Sprintf("%s %s (it declared %s when the file was downloaded)", c.Field, c.Declared, recorded))
 	}
-	msg := fmt.Sprintf("%s: the source now declares %s for the same URL, which the file does not have; the source swapped the file, and the one downloaded is kept as it is, unchanged and still matching what was declared then", e.Name, strings.Join(parts, ", "))
+	msg := fmt.Sprintf("%s: the source now declares %s for the same URL, which the file does not have; the source swapped the file", e.Name, strings.Join(parts, ", "))
 	if e.Replacement == (secret.Name{}) {
-		return msg
+		return msg + ". The one downloaded stays as it is, and colligo fetch downloads the new one beside it"
 	}
-	return fmt.Sprintf("%s. It stays at %s, now superseded, and the file the source declares now goes to %s; every result that used the old file is stale and must run again", msg, e.Name, e.Replacement)
+	return fmt.Sprintf("%s, and the one downloaded is kept as it is, unchanged and still matching what was declared then. It stays at %s, now superseded, and the file the source declares now goes to %s; every result that used the old file is stale and must run again", msg, e.Name, e.Replacement)
 }
 
 func (*SwappedError) Severity() model.Severity { return model.Blocking }
@@ -234,56 +240,53 @@ func (e *SourceFailedError) Error() string {
 
 func (e *SourceFailedError) Unwrap() error { return e.Err }
 
+// LeftOutError is a file that the configuration leaves out while the source
+// declares it: a run is judged with all its files, so only the whole run can be.
+type LeftOutError struct {
+	Name secret.Name
+	Run  string
+}
+
+func (e *LeftOutError) Error() string {
+	return fmt.Sprintf("left_out names %s, and the source declares it: take it off left_out, or leave out its whole run, %s", e.Name, e.Run)
+}
+
+func (*LeftOutError) Severity() model.Severity { return model.Blocking }
+
 // Fetch records what req.Source declares for req.Accession, downloads the
 // files and keeps their facts. It returns an error only when nothing could be
 // judged; after a cancellation every file keeps its progress in the store.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
-	id := req.Source.ID()
-	res := Result{Source: id}
-	fetched, err := req.Source.Fetch(ctx, req.Accession)
-	if errors.Is(err, context.Canceled) {
-		return res, err
-	}
-	if err := run.SaveSource(ctx, store.Source{ID: id, Classification: req.Classification}); err != nil {
-		return res, err
-	}
-	for _, raw := range fetched.Raw {
-		if err := run.SaveRawResponse(ctx, req.Accession, raw); err != nil {
-			return res, err
-		}
-	}
-	if err != nil {
-		return res, &SourceFailedError{Source: id, Accession: req.Accession, Err: err}
-	}
-	res.Experiment = fetched.Experiment.ID
-	dir, err := experimentDir(opts.Root, id, res.Experiment)
+	res, fetched, err := ask(ctx, run, req, opts.Root)
 	if err != nil {
 		return res, err
 	}
-	res.Dir = dir
-	if err := fsaccess.MkdirAll(dir); err != nil {
-		return res, &downloader.DiskError{Name: dir, Op: "mkdir", Err: err}
+	if err := fsaccess.MkdirAll(res.Dir); err != nil {
+		return res, &downloader.DiskError{Name: res.Dir, Op: "mkdir", Err: err}
 	}
-	release, err := acquire.Hold(acquire.Options{Dir: dir, FS: opts.FS, Logger: opts.Logger})
+	release, err := acquire.Hold(acquire.Options{Dir: res.Dir, FS: opts.FS, Logger: opts.Logger})
 	if err != nil {
 		return res, err
 	}
 	defer release()
-	declared, err := declare(ctx, run, req, fetched, dir)
+	declared, err := declare(ctx, run, req, fetched, &res)
 	if err != nil {
 		return res, err
 	}
-	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
-	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
-	res.Files, res.Empty, res.Rejected, res.Report, res.Complete = got.Files, got.Empty, declared.rejected, got.Report, got.Complete
-	if declared.set.Changed {
-		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
-		res.Complete = false
+	if err := declared.makeDirs(); err != nil {
+		return res, err
 	}
+	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
+	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
+	res.Files, res.Report = got.Files, got.Report
+	res.Complete = res.Complete && (got.Complete || len(fetched.Samples) == 0)
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
 		return res, err
 	}
 	swapped, err := declared.settle(ctx, run, &res, 0, fetched)
+	if err == nil {
+		err = run.SaveSwaps(ctx, res.Experiment, declared.judged, declared.swaps)
+	}
 	if err == nil && len(swapped) > 0 {
 		err = declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
 	}
@@ -291,6 +294,134 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	return res, declared.saveChecks(ctx, run, res)
+}
+
+// Recheck asks req.Source again and records its answer as Fetch does, but it
+// downloads nothing and reads no file (RELIABILITY.md M16): a done file has the
+// content that the study kept of its last read. Report judges only the runs.
+func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, root secret.Name) (Result, error) {
+	res, fetched, err := ask(ctx, run, req, root)
+	if err != nil {
+		return res, err
+	}
+	declared, err := declare(ctx, run, req, fetched, &res)
+	if err != nil {
+		return res, err
+	}
+	for _, r := range declared.recorded {
+		f := acquire.File{Run: r.run, Declared: r.declared, Name: r.Recorded.Name, Status: r.Status, Err: r.err}
+		if f.Status == model.StatusDone {
+			if len(r.Changes) > 0 {
+				stored, err := st.Facts(ctx, r.Root)
+				if err != nil {
+					return res, err
+				}
+				kept, err := facts.Kept(r.Root, stored)
+				if err != nil {
+					return res, fmt.Errorf("%s: %w; colligo fetch reads the file again", f.Name, err)
+				}
+				f.Facts = &kept
+			}
+			declared.compare(&f, r.Redeclaration)
+		}
+		res.Complete = res.Complete && f.Status == model.StatusDone && f.Err == nil
+		res.Files = append(res.Files, f)
+	}
+	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession}
+	for _, s := range fetched.Samples {
+		s.Artifacts = nil
+		decl.Samples = append(decl.Samples, s)
+	}
+	res.Report = acquire.Judge(nil, decl).Report
+	res.Complete = res.Complete && len(res.Failures()) == 0
+	return res, run.SaveSwaps(ctx, res.Experiment, declared.judged, declared.swaps)
+}
+
+func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
+	res := Result{Source: req.Source.ID(), LeftOut: req.LeftOut}
+	held, err := run.RunsHeld(ctx, req.Accession)
+	if err != nil {
+		return res, source.Fetched{}, err
+	}
+	recorded, left := len(held) > 0, runsOf(req.LeftOut)
+	held = slices.DeleteFunc(held, func(s store.Sample) bool { return slices.Contains(left, s.Accession) })
+	answer, err := upstream.Fetch(ctx, req.Source, req.Accession, accessions(held))
+	if errors.Is(err, context.Canceled) {
+		return res, source.Fetched{}, err
+	}
+	if err := run.SaveSource(ctx, store.Source{ID: res.Source, Classification: req.Classification}); err != nil {
+		return res, source.Fetched{}, err
+	}
+	for _, raw := range answer.Raw {
+		if err := run.SaveRawResponse(ctx, req.Accession, raw); err != nil {
+			return res, source.Fetched{}, err
+		}
+	}
+	if err != nil && (answer.Absent == nil || !recorded) {
+		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: req.Accession, Err: err}
+	}
+	fetched, err := without(req.LeftOut, left, answer.Fetched)
+	if err != nil {
+		return res, fetched, err
+	}
+	res.Experiment, res.Unlisted = fetched.Experiment.ID, unlisted(answer, held)
+	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
+	return res, fetched, err
+}
+
+func runsOf(left []store.LeftOut) []string {
+	var out []string
+	for _, l := range left {
+		if l.Run != "" {
+			out = append(out, l.Run)
+		}
+	}
+	return out
+}
+
+func without(left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
+	fetched.Samples = slices.DeleteFunc(fetched.Samples, func(s model.Sample) bool { return slices.Contains(runs, s.Accession) })
+	fetched.Issues = slices.DeleteFunc(fetched.Issues, func(i model.ValidationIssue) bool { return slices.Contains(runs, i.Subject) })
+	files := map[fsaccess.Key]bool{}
+	for _, l := range left {
+		files[fsaccess.KeyOf(l.File.Raw)] = true
+	}
+	for _, s := range fetched.Samples {
+		for _, a := range s.Artifacts {
+			if files[fsaccess.KeyOf(a.Name.Raw)] {
+				return fetched, &LeftOutError{Name: a.Name, Run: s.Accession}
+			}
+		}
+	}
+	return fetched, nil
+}
+
+func accessions(runs []store.Sample) []string {
+	out := make([]string, len(runs))
+	for i, r := range runs {
+		out[i] = r.Accession
+	}
+	return out
+}
+
+func unlisted(answer upstream.Answer, held []store.Sample) []store.UnlistedRun {
+	missing := map[string]bool{}
+	for _, run := range answer.Missing {
+		missing[run] = true
+	}
+	var out []store.UnlistedRun
+	for _, r := range held {
+		if !missing[r.Accession] {
+			continue
+		}
+		word := answer.Withdrawn[r.Accession]
+		unconfirmed := word == "" && answer.Unconfirmed != nil
+		if unconfirmed && !strings.EqualFold(r.SourceStatus, "public") {
+			word = r.SourceStatus
+		}
+		out = append(out, store.UnlistedRun{Accession: r.Accession, Status: word, Reason: "the source no longer lists it: " + upstream.Why(word, answer.Unconfirmed), Unconfirmed: unconfirmed})
+	}
+	return out
 }
 
 func (d *declaration) markChanged(ctx context.Context, run *store.Run, files []acquire.File) error {
@@ -382,9 +513,7 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 		}
 		file := d.files[fsaccess.KeyOf(f.Name.Raw)]
 		if re, ok := d.done[fsaccess.KeyOf(f.Name.Raw)]; ok {
-			if err := recordSwap(ctx, run, d.experiment, file, f, re); err != nil {
-				return swapped, err
-			}
+			d.compare(f, re)
 			if f.Err != nil {
 				res.Complete = false
 				swapped = append(swapped, i)
@@ -514,47 +643,58 @@ type declaration struct {
 	files      map[fsaccess.Key]store.File
 	places     map[placeKey]secret.Name
 	done       map[fsaccess.Key]store.Redeclaration
+	recorded   []recordedFile
+	judged     []store.FileID
+	swaps      []store.Discrepancy
 	samples    []model.Sample
 	current    []model.Sample
-	rejected   []model.ValidationIssue
-	set        store.SetChange
 }
 
-func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, dir secret.Name) (*declaration, error) {
-	exp := fetched.Experiment
+type recordedFile struct {
+	run      string
+	declared model.Artifact
+	err      error
+	store.Redeclaration
+}
+
+func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, res *Result) (*declaration, error) {
+	exp, dir := fetched.Experiment, res.Dir
 	out := &declaration{experiment: exp.ID, accession: req.Accession, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)
 		for _, a := range s.Artifacts {
-			members = append(members, store.SetMember{Identity: store.IdentityFor(sample, a.URL), Label: secret.NewName(s.Accession).Join(a.Name)})
+			members = append(members, store.SetMember{Identity: store.IdentityFor(sample, a.URL), Sample: sample, Label: secret.NewName(s.Accession).Join(a.Name)})
 		}
 	}
 	if err := run.SaveExperiment(ctx, store.Experiment{ID: exp.ID, Source: req.Source.ID(), Type: experimentType(req), ExpectedFileCount: len(members)}); err != nil {
 		return out, err
 	}
-	set, err := run.SaveSourceSet(ctx, exp.ID, members)
+	set, err := run.SaveSourceSet(ctx, exp.ID, members, req.LeftOut)
 	if err != nil {
 		return out, err
 	}
-	out.set = set
-	var empty, listed []string
+	if set.Changed {
+		res.SetChanged = &SourceSetError{Experiment: exp.ID, Added: set.Added, Removed: set.Removed}
+	}
+	settled := runsOf(req.LeftOut)
+	res.Complete = len(fetched.Samples)+len(settled) > 0
 	for _, s := range fetched.Samples {
 		if len(s.Artifacts) == 0 {
-			empty = append(empty, s.Accession)
+			res.Empty = append(res.Empty, s.Accession)
 		} else {
-			listed = append(listed, s.Accession)
+			settled = append(settled, s.Accession)
 		}
 	}
-	if err := run.SaveRunsWithoutFiles(ctx, exp.ID, empty, listed); err != nil {
+	if err := run.SaveRunsWithoutFiles(ctx, exp.ID, res.Empty, settled); err != nil {
 		return out, err
 	}
 	for _, issue := range fetched.Issues {
 		if issue.Severity == model.Blocking {
-			out.rejected = append(out.rejected, issue)
+			res.Rejected = append(res.Rejected, issue)
 		}
 	}
-	if err := run.SaveRejectedRecords(ctx, exp.ID, out.rejected); err != nil {
+	if err := run.SaveRejectedRecords(ctx, exp.ID, res.Rejected); err != nil {
 		return out, err
 	}
 	for _, s := range fetched.Samples {
@@ -565,7 +705,9 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		out.current = append(out.current, s)
 		s.Artifacts = slices.Clone(s.Artifacts)
 		for i, a := range s.Artifacts {
-			if fsaccess.CheckFileName(a.Name.Raw) != nil {
+			if err := fsaccess.CheckFileName(a.Name.Raw); err != nil {
+				refused := store.Redeclaration{Status: model.StatusPending, Recorded: store.File{Name: a.Name}}
+				out.recorded = append(out.recorded, recordedFile{s.Accession, a, &acquire.NameError{Run: s.Accession, Name: a.Name, Reason: err.Error()}, refused})
 				continue
 			}
 			name := dir.Join(a.Name)
@@ -575,39 +717,65 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 				return out, err
 			}
 			name = re.Recorded.Name
-			if parent := name.Dir(); fsaccess.KeyOf(parent.Raw) != fsaccess.KeyOf(dir.Raw) {
-				if err := fsaccess.MkdirAll(parent); err != nil {
-					return out, &downloader.DiskError{Name: parent, Op: "mkdir", Err: err}
-				}
-			}
+			out.recorded = append(out.recorded, recordedFile{s.Accession, a, nil, re})
 			out.files[fsaccess.KeyOf(name.Raw)] = re.Recorded
 			out.places[placeOf(s.Accession, a.Name)] = name
-			if re.Done && len(re.Changes) > 0 {
+			if re.Status == model.StatusDone && len(re.Changes) > 0 {
 				out.done[fsaccess.KeyOf(name.Raw)] = re
 				s.Artifacts[i].Size, s.Artifacts[i].MD5, s.Artifacts[i].SHA256 = re.Recorded.Size, re.Recorded.MD5, re.Recorded.SHA256
 			}
 		}
 		out.samples = append(out.samples, s)
 	}
-	return out, nil
+	gone := map[store.SampleID]bool{}
+	for _, u := range res.Unlisted {
+		gone[store.SampleIDFor(exp.ID, u.Accession)] = true
+	}
+	for _, f := range set.Undeclared {
+		if !gone[f.Sample] && res.Source != "gencode" {
+			res.Undeclared = append(res.Undeclared, f.Path)
+		}
+	}
+	res.Complete = res.Complete && !set.Changed && len(res.Empty)+len(res.Rejected)+len(res.Unlisted)+len(res.Undeclared) == 0
+	return out, run.SaveUnlistedRuns(ctx, exp.ID, res.Unlisted)
 }
 
-func recordSwap(ctx context.Context, run *store.Run, experiment string, file store.File, f *acquire.File, re store.Redeclaration) error {
-	held := map[string]string{"size": strconv.FormatInt(f.Facts.Size, 10), "md5": f.Facts.MD5Hex(), "sha256": f.Facts.SHA256Hex()}
+func (d *declaration) makeDirs() error {
+	for _, f := range d.files {
+		if dir := f.Name.Dir(); fsaccess.KeyOf(dir.Raw) != fsaccess.KeyOf(d.dir.Raw) {
+			if err := fsaccess.MkdirAll(dir); err != nil {
+				return &downloader.DiskError{Name: dir, Op: "mkdir", Err: err}
+			}
+		}
+	}
+	return nil
+}
+
+func (d *declaration) compare(f *acquire.File, re store.Redeclaration) {
+	id := re.Recorded.ID()
+	d.judged = append(d.judged, id)
 	var swapped []store.Change
 	for _, c := range re.Changes {
-		if held[c.Field] == c.Declared {
+		held := heldBy(*f.Facts, c.Field)
+		if held == c.Declared {
 			continue
 		}
 		swapped = append(swapped, c)
-		if err := run.SaveDiscrepancy(ctx, store.Discrepancy{Experiment: experiment, File: file.ID(), Field: "swapped_" + c.Field, Declared: c.Declared, Observed: held[c.Field], Severity: model.Blocking}); err != nil {
-			return err
-		}
+		d.swaps = append(d.swaps, store.Discrepancy{Experiment: d.experiment, File: id, Field: "swapped_" + c.Field, Declared: c.Declared, Observed: held, Severity: model.Blocking})
 	}
 	if len(swapped) > 0 {
 		f.Err = &SwappedError{Name: f.Name, Changes: swapped}
 	}
-	return nil
+}
+
+func heldBy(content facts.Result, field string) string {
+	switch field {
+	case "size":
+		return strconv.FormatInt(content.Size, 10)
+	case "md5":
+		return content.MD5Hex()
+	}
+	return content.SHA256Hex()
 }
 
 func roleOf(s model.Sample) string {
@@ -658,6 +826,9 @@ func confirmed(md5, asset string, release gencode.Release) bool {
 // every file is done and nothing blocking is pending, 2 for a fatal file,
 // 3 when something blocking is pending, as get decides.
 func (r Result) ExitCode(permissive bool) int {
+	if r.Complete && len(r.Files) == 0 {
+		return verifier.ExitOK
+	}
 	code := acquire.Result{Files: r.Files, Report: r.Report}.ExitCode(permissive)
 	if code == verifier.ExitOK && !permissive && !r.Complete {
 		return verifier.ExitIncomplete

@@ -386,6 +386,7 @@ func TestAManifestIsReadAsItWasWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.held.References = []Reference{{ID: f.ID, Kind: "gtf", Assembly: "GRCh38", Release: "GENCODE 44", ReleaseConfidence: "confirmed"}}
+	c.held.LeftOut = []LeftOut{{Experiment: "PRJEB1", Run: "SRR2", Reason: "suppressed"}, {Experiment: "PRJEB1", File: secret.NewName("SRR1_2.fastq.gz"), Reason: "no longer declared"}}
 	c.write()
 	got, err := Read(secret.NewName(c.manifest))
 	if err != nil {
@@ -395,7 +396,8 @@ func TestAManifestIsReadAsItWasWritten(t *testing.T) {
 	if want != back {
 		t.Fatalf("written\n%s\nread\n%s", want, back)
 	}
-	for _, field := range []string{`"schema_version":1`, `"study_id":"demo"`, `"classification":"public"`, `"redacted":false`, `"created_at":"2026-12-24T09:00:00Z"`, `"git_sha":`, `"derived":[]`, `"url":"https://ftp.sra.ebi.ac.uk/vol1/SRR1.fastq.gz"`, `"custody_state":"verified"`} {
+	for _, field := range []string{`"schema_version":1`, `"study_id":"demo"`, `"classification":"public"`, `"redacted":false`, `"created_at":"2026-12-24T09:00:00Z"`, `"git_sha":`, `"derived":[]`, `"url":"https://ftp.sra.ebi.ac.uk/vol1/SRR1.fastq.gz"`, `"custody_state":"verified"`,
+		`"left_out":[{"experiment":"PRJEB1","run":"SRR2","reason":"suppressed"},{"experiment":"PRJEB1","file":"SRR1_2.fastq.gz","reason":"no longer declared"}]`} {
 		if !strings.Contains(want, field) {
 			t.Errorf("the manifest has no %s: %s", field, want)
 		}

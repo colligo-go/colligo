@@ -414,6 +414,27 @@ func TestAnAdoptedMateIsComparedWithTheDownloadedOne(t *testing.T) {
 	}
 }
 
+func TestWhatFetchDownloadedOfARunLeftOutTakesNoPartInAnAdoption(t *testing.T) {
+	s := newStudy(t)
+	one := File{Name: s.write("x_1.fastq.gz", reads(t, "SRR0000001", 'A')), Sample: "S1"}
+	s.adopt(one)
+	s.edit(`UPDATE files SET origin = 'fetched', url = 'https://ftp.sra.ebi.ac.uk/x_1.fastq.gz', status = 'done'`)
+	s.during("fetch", func(_ *store.Store, run *store.Run) {
+		if _, err := run.SaveSourceSet(context.Background(), "EGAD1", nil, []store.LeftOut{{Run: "S1", Reason: "why"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	other := bytes.ReplaceAll(enafake.FASTQ("SRR0000002", 20, 50, 'C'), []byte("/1\n"), []byte("/2\n"))
+	res := s.adopt(File{Name: s.write("x_2.fastq.gz", enafake.Gzip(t, other)), Sample: "S1"}, File{Name: s.write("copy.fastq.gz", reads(t, "SRR0000001", 'A')), Sample: "S3"})
+	if res.ExitCode(false) != verifier.ExitOK || res.Files[0].Outcome != Adopted || len(res.Duplicates) != 0 {
+		t.Fatalf("%+v, duplicates %+v", res.Files, res.Duplicates)
+	}
+	_, err := s.try(context.Background(), one)
+	if got := reasons(t, err); len(got) != 1 || !strings.HasSuffix(got[0], ": colligo fetch downloaded it, and the configuration leaves it out of the study: adopt a copy of it at another path") {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestFilesOfDifferentSamplesAreNoPair(t *testing.T) {
 	s := newStudy(t)
 	other := bytes.ReplaceAll(enafake.FASTQ("SRR0000002", 20, 50, 'C'), []byte("/1\n"), []byte("/2\n"))

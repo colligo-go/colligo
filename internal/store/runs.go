@@ -101,7 +101,7 @@ func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 func (s *Store) clockBehind(ctx context.Context) (*ClockError, error) {
 	var recorded string
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(ended_at, (SELECT occurred_at FROM file_events WHERE run_id = r.id ORDER BY id DESC LIMIT 1), started_at)
-		FROM tool_runs r WHERE tool = 'colligo' AND step IN ('fetch', 'verify', 'adopt') ORDER BY id DESC LIMIT 1`).Scan(&recorded)
+		FROM tool_runs r WHERE tool = 'colligo' AND step IN ('fetch', 'recheck', 'verify', 'adopt') ORDER BY id DESC LIMIT 1`).Scan(&recorded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

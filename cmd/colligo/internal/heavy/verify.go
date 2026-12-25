@@ -40,7 +40,9 @@ and reads nothing, so it never verifies.
 changed and then the ones left unread the longest, until the next one does
 not fit in [verify] scrub_io_cap (20GB by default). The next scrub goes on
 from there, so in time every file is read, those that failed a check after
-the others. One file is always read, even one larger than the ceiling.
+the others. One file is always read, even one larger than the ceiling. When
+Scribo recorded the results of the study in its database, the files that more
+of them were made from come first, among the ones that waited long enough.
 
 A file whose groups no longer match goes to stale, and every result that
 used it is stale with it (CONTRACT.md §6). What a verify found is an error
@@ -55,7 +57,7 @@ exit codes:
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
   2  fatal: a file changed, is gone, or no longer matches its groups or
-     root, now or in an earlier run
+     root, now or in an earlier run; or the database failed
   3  blocking: a check failed, a file changed during the read, a stat changed
      and the file was not read (--trust-mtime, or --scrub without room), no
      file is under custody, or the clock is behind the last event of the study
@@ -275,8 +277,10 @@ func verifyVerdict(res custody.Result, code int, permissive bool) string {
 	switch {
 	case code == verifier.ExitInterrupted:
 		return "! INTERRUPTED  files not reached keep the custody of their last read; run colligo verify again  " + exit
-	case code == verifier.ExitFatal:
+	case res.Worst() == model.Fatal:
 		return "✗ FAILED  a file changed, is gone or no longer matches what was verified  " + exit
+	case code == verifier.ExitFatal:
+		return notRecorded + exit
 	case res.Worst() == model.Blocking:
 		return "✗ FAILED  a check failed or a file was not read as it is  " + exit
 	case res.Mode == custody.TrustMtime:

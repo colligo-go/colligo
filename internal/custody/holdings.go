@@ -26,15 +26,16 @@ type Holding struct {
 }
 
 // Holdings returns what the study holds at the time of opts, from the store and
-// the stat of each file under custody. It reads no content and writes nothing.
-func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holding, error) {
+// the stat of each file under custody, and the report of its state. It reads no
+// content and writes nothing.
+func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holding, Report, error) {
 	report, err := Status(ctx, st, opts)
 	if err != nil {
-		return nil, err
+		return nil, report, err
 	}
 	assets, err := st.ReferenceAssets(ctx)
 	if err != nil {
-		return nil, err
+		return nil, report, err
 	}
 	fatal := map[store.FileID]bool{}
 	for _, d := range report.Open {
@@ -51,13 +52,13 @@ func Holdings(ctx context.Context, st *store.Store, opts StatusOptions) ([]Holdi
 		}
 		stored, err := st.Facts(ctx, f.Root)
 		if err != nil {
-			return nil, err
+			return nil, report, err
 		}
 		if out[i].Content, err = facts.Kept(f.Root, stored); err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Path, err)
+			return nil, report, fmt.Errorf("%s: %w", f.Path, err)
 		}
 	}
-	return out, nil
+	return out, report, nil
 }
 
 // LockEntry is the line of the file in a lock, under the name it has there.
@@ -127,14 +128,16 @@ func (p Pinned) ExitCode(permissive bool) int {
 	return verifier.ExitOK
 }
 
-// Export writes the manifest of the files held at out, with their names
-// relative to root, and the outboards beside it. A file that is no longer
-// trusted keeps the content its last read found, and its custody says so.
-func Export(ctx context.Context, st *store.Store, held []Holding, study string, out, root secret.Name) (manifest.Manifest, error) {
+// Export writes the manifest of the files held at out, with their names relative
+// to root, what the report says is left out or not complete, and the outboards.
+// A file that is no longer trusted keeps what its last read found.
+func Export(ctx context.Context, st *store.Store, held []Holding, report Report, study string, out, root secret.Name) (manifest.Manifest, error) {
 	if err := manifest.Replaceable(out); err != nil {
 		return manifest.Manifest{}, err
 	}
 	m := manifest.New(study, time.Now())
+	m.LeftOut = append(m.LeftOut, report.LeftOut()...)
+	m.Incomplete = append(m.Incomplete, report.Shortfalls()...)
 	files := make([]secret.Name, len(held))
 	for i, h := range held {
 		files[i] = h.Name
@@ -160,6 +163,9 @@ func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out se
 	file := manifest.File{ID: string(h.ID), Name: name, Source: h.Source, Experiment: h.Experiment, Sample: h.Sample, URL: h.URL, Format: h.Format, GroupSize: facts.GroupSize, CustodyState: string(h.Custody), LastVerifiedAt: h.LastVerifiedAt}
 	if h.Root == "" {
 		return file, nil
+	}
+	for _, s := range h.Signals {
+		file.Signals = append(file.Signals, manifest.Signal{Signal: s.Kind, Source: s.Source})
 	}
 	line := h.LockEntry(name)
 	if line.Format != "" {

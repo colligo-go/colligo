@@ -269,6 +269,24 @@ func goldenCases() []goldenCase {
 			}
 		})},
 		{"attest-nothing", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) { m.Files = []manifest.File{} })},
+		{"attest-without-a-run", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			m.LeftOut = []manifest.LeftOut{
+				{Experiment: "PRJEB0001", Run: "SRR0000002", Reason: "suppressed by the archive"},
+				{Experiment: "PRJEB0001", File: secret.NewName("sample_R3.fastq"), Reason: "the source no longer declares it"},
+			}
+		})},
+		{"attest-part-of-a-study", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			m.Incomplete = []manifest.Shortfall{
+				{Experiment: "PRJEB0001", Reason: "not every declared file is downloaded"},
+				{Experiment: "EGAD1", Reason: "no source has declared how many files the experiment has"},
+			}
+		})},
+		{"attest-with-signals", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			m.Files[0].Signals = []manifest.Signal{{Signal: "suspect", Source: "outlier:mapped_rate"}, {Signal: "identity_confirmed", Source: "somalier"}}
+			m.Files[1].Signals = []manifest.Signal{{Signal: "identity_confirmed", Source: "somalier"}}
+			m.Files[2].Signals = []manifest.Signal{{Signal: "identity_confirmed", Source: "somalier"}}
+			put(t, dir, "aligned.bam", []byte("another file"))
+		})},
 		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "known.fa", []byte(cliFasta))
 			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))
