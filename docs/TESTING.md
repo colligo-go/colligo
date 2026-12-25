@@ -33,7 +33,7 @@ The table is the whole contract; the rows the paragraph above does not name arri
 | Determinism                    | same fixture 2× → byte-identical output after serialisation               |
 | No global HTTP client          | injected `RoundTripper`; real dial → `t.Fatal`                            |
 | Rate limit honoured            | fake clock; N calls with a 1/s limit take ≥ N−1s                          |
-| Valid roles                    | every `Sample.Role` ∈ `Profile.ValidRoles()`                              |
+| Valid roles                    | every `Sample.Role` ∈ `Profile.ValidRoles()` (with `Profile`, `BACKLOG.md`) |
 | Safe name                      | hostile fixtures (see §2) → rejected or sanitised under the root          |
 | Correct typed errors           | 404/401/429/503/412 → `errors.As` matches; 429 honours `Retry-After`      |
 | Raw persisted before the parse | a parse that fails still leaves an audit trail                            |

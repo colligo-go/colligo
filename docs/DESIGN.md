@@ -358,7 +358,7 @@ Platform: the usage target is Linux (HPC, servers, WSL). Development also happen
 
 ## 4. Data types
 
-Pluggable profiles over an agnostic core, plus `generic` as a fallback without a schema.
+Types over an agnostic core, plus `generic` as a fallback without a schema. They are a closed list; the interface that would make them pluggable waits for a second kind of rule (`BACKLOG.md`).
 
 | Tag          | Type                                                | Main sources                  | Control         |
 | ------------ | --------------------------------------------------- | ----------------------------- | --------------- |
@@ -378,7 +378,7 @@ The chemistry of a 10x experiment is asked for in the same way (session 5.12), a
 
 `singlecell` is **acquisition only**: it validates library metadata (10x Chromium, Drop-seq, Smart-seq2, chemistry, layout). Validating the structure of single-cell output is out of scope — that belongs to the downstream pipeline. Robustness comes from doing less, well.
 
-`tabular` is the lightest type and the one of most critical provenance. Files of KB to MB do not need an outboard or a worker pool — a cannon for a fly. But you need to know which version of the signature matrix you used and what date the portal export is from. Small-file path: a single hash, no outboard, full facts and audit. It is a mode, not a subsystem.
+`tabular` is the lightest type and the one of most critical provenance. Files of KB to MB do not need an outboard or a worker pool — a cannon for a fly. But you need to know which version of the signature matrix you used and what date the portal export is from. A file of up to 8 MiB has no outboard; a path of its own for small files, with a single hash, waits for a study in which they take long (`BACKLOG.md`).
 
 `role` (signal | control | reference) is more fundamental than sample_type — every experimental structure has "what I measure" against "my control".
 
@@ -390,7 +390,7 @@ Organising the metadata is the second value of the project, after reliability. T
 
 **Layer 1 — Universal core:** accession, source, role, layout, replicate, status, confidence, timestamps, classification.
 
-**Layer 2 — Profiles:** valid roles, linking logic, required fields, validations. A custom profile can be registered.
+**Layer 2 — Profiles:** valid roles, linking logic, required fields, validations. Of these, only the libraries that a type takes are checked (session 5.12); the rest, and a custom profile, are in `BACKLOG.md`.
 
 **Layer 3 — Declaration:** the TOML. The profile expands the minimal declaration into a complete contract.
 

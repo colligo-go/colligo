@@ -125,6 +125,22 @@ Unlocks when: a real study begins from the matrix of a series, and not from its 
 
 ---
 
+## A path for small files
+
+One hash and no tree for the files of KB to MB of `tabular` (`DESIGN.md` §4). Most of it is there already: a file of up to 8 MiB has no outboard, and the read takes no 8 MiB buffer for it (SPEC §7). On 2026-12-25, with the files in memory, 10,000 FASTA of 2 kB took 2 s in `check --md5sum`, 12 s in `adopt` and 6 s in `verify --deep`.
+
+Unlocks when: a real study has so many small files that a command over them takes minutes.
+
+---
+
+## The `Profile` interface, and rules for `tabular`
+
+`Profile` (SPEC §9) would say of a type its roles, how a control links to its signal and what a sample must have, and let another module bring a type of its own. The first rule of a type, that the runs are of its libraries (session 5.12), needed a table and a function (`internal/library`). `tabular` has no source that declares anything to compare, so its files come through `adopt`, held by their hashes.
+
+Unlocks when: a second kind of rule is needed, such as the control of a ChIP-seq, or a source of tables enters. An interface with one implementation is a guess.
+
+---
+
 ## Granular repair
 
 A command that takes an already complete file, revalidates it block by block and downloads again only the corrupted ones via `Range`.

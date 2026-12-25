@@ -50,7 +50,7 @@ colligo/
 │   ├── adopt/        `colligo adopt`: takes files already on disk under custody (§6)
 │   ├── custody/      `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time; the lock and the manifest of what a study holds (§13)
 │   ├── upstream/     what a source declares now, and what its archive says of the runs it no longer lists; both doors ask through it
-│   ├── profile/      pluggable profiles
+│   ├── profile/      (postponed, `BACKLOG.md`) pluggable profiles; `library/` holds the types of an experiment
 │   ├── validator/    two-phase metadata validation
 │   ├── exporter/     TSV/JSON/CSV with custody
 │   ├── retry/        policies: exponential, linear, custom
@@ -739,6 +739,8 @@ An accession with no row may be mistyped or withdrawn: the ENA answers the same 
 `upstream.Fetch` is how a command asks a source: `Fetch` of the adapter, and then `Withdrawn` for the runs the command holds, by the names of its files or by the study database, that the answer does not list. An adapter without `Withdrawn` answers as it does, and one whose answer lists every run held is asked nothing more. The answer carries the runs missing from it, the word for each one withdrawn, and the reason when the archive could not be asked. An accession the source lists nothing for is a `*NotListedError`, which says that the archive withdrew it, or that the number may be mistyped and what could not be ruled out: for a number of GEO, also that it may be that of a SuperSeries, which only joins other series, or of a microarray, which has no reads.
 
 `SaveRawResponse` decides on its own whether to store the body or only the hash, consulting the classification. The caller has no choice.
+
+`Profile` is not built (`BACKLOG.md`): the one rule of a type today, over the libraries that its runs may have, is in `internal/library`.
 
 The sketch above is the shape, not the code: the writes of a run are methods of `store.Run` (`MarkVerified`, `MarkStale`, `SaveFinding`, written by the store's single writer at the urgency of §3), and the reads, `Files` and `Facts`, are methods of `store.Store`. `Files` returns every file with its declaration, root, the chaining values of its groups, its baseline and `last_verified_at`, which is what `verify` and `status` read (session 3.6b).
 
