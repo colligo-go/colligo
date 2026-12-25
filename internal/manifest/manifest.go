@@ -63,7 +63,15 @@ type File struct {
 	Reads          *int64          `json:"reads,omitempty"`
 	Bases          *int64          `json:"bases,omitempty"`
 	CustodyState   string          `json:"custody_state"`
+	Signals        []Signal        `json:"signals,omitempty"`
 	LastVerifiedAt string          `json:"last_verified_at,omitempty"`
+}
+
+// Signal is what Source observed of the content of a file after the pipeline of
+// the study (CONTRACT.md §4), and no read of the file can tell.
+type Signal struct {
+	Signal string `json:"signal"`
+	Source string `json:"source"`
 }
 
 // Reference is what the study knows of a file of a reference release, by the ID

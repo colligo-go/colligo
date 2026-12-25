@@ -90,6 +90,9 @@ func (v attestView) checked() []string {
 	if doubted := v.doubted(); doubted != "" {
 		not = append(not, doubted)
 	}
+	if signalled := v.signalled(); signalled != "" {
+		not = append(not, signalled)
+	}
 	for _, n := range not {
 		lines = append(lines, bullet(t, v.opts.Width, t.Apply(theme.Dim, t.NotChecked), n)...)
 	}
@@ -141,6 +144,30 @@ func (v attestView) doubted() string {
 		parts[i] = fmt.Sprintf("%d %s", counts[state], state)
 	}
 	return fmt.Sprintf("what the study itself did not hold as verified when it wrote the manifest: %s", strings.Join(parts, ", "))
+}
+
+func (v attestView) signalled() string {
+	counts := map[manifest.Signal]int{}
+	var signals []manifest.Signal
+	for _, f := range v.Files {
+		if f.State != manifest.Conforming {
+			continue
+		}
+		for _, s := range f.File.Signals {
+			if counts[s] == 0 {
+				signals = append(signals, s)
+			}
+			counts[s]++
+		}
+	}
+	if len(signals) == 0 {
+		return ""
+	}
+	parts := make([]string, len(signals))
+	for i, s := range signals {
+		parts[i] = fmt.Sprintf("%d %s (%s)", counts[s], strings.ReplaceAll(s.Signal, "_", " "), s.Source)
+	}
+	return "what the study learned of its files after the pipeline, which no read of them can tell: " + strings.Join(parts, ", ")
 }
 
 func (v attestView) footer() []string {

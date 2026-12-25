@@ -164,6 +164,9 @@ func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out se
 	if h.Root == "" {
 		return file, nil
 	}
+	for _, s := range h.Signals {
+		file.Signals = append(file.Signals, manifest.Signal{Signal: s.Kind, Source: s.Source})
+	}
 	line := h.LockEntry(name)
 	if line.Format != "" {
 		file.Format = line.Format

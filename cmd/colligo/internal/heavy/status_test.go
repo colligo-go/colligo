@@ -144,6 +144,48 @@ func TestAScriptStopsAtAStudyThatIsNotComplete(t *testing.T) {
 	asked(verifier.ExitFatal, "✗ FATAL  a file is gone or no longer matches what was verified")
 }
 
+func TestStatusSaysWhatScriboObservedOfAFileAfterThePipeline(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	if _, stdout, _ := c.status("--config", c.conf, "--json"); fieldOf(t, stdout, "files", "signals") != "[]" {
+		t.Errorf("a file without a signal\n%s", stdout)
+	}
+	c.edit(store.InputSignalsDDL)
+	signal := func(mate, kind, source, detail string) {
+		c.edit(`INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at)
+			SELECT 1, blake3_root, ?, ?, ?, '2026-12-25T10:00:00.000Z' FROM files WHERE path LIKE ?`, kind, source, detail, "%"+mate+".fastq.gz")
+	}
+	signal("_1", store.SignalIdentityConfirmed, "somalier", "{}")
+	signal("_2", store.SignalIdentityConfirmed, "somalier", "{}")
+	signal("_2", store.SignalIdentityConfirmed, "ngscheckmate", "{}")
+	signal("_1", store.SignalSuspect, "outlier:mapped", `{"z":7}`)
+	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete")
+	want := "  ? " + mate + "  verified, and suspect after the pipeline (outlier:mapped): {\"z\":7}\n" +
+		"  ✓ the identity of 2 files was confirmed after the pipeline (ngscheckmate, somalier)\n" +
+		"open discrepancies: 0 fatal, 0 blocking, 0 advisory\n" +
+		"✓ COMPLETE AND VERIFIED  every file was read and passed within the window; 1 file is suspect  exit 0\n"
+	if code != verifier.ExitOK || !strings.HasSuffix(stdout, want) {
+		t.Errorf("exit %d\n%s", code, stdout)
+	}
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if got := fieldOf(t, stdout, "files", "signals"); got != `[{"signal":"identity_confirmed","source":"somalier","detail":"{}","at":"2026-12-25T10:00:00.000Z"},{"signal":"suspect","source":"outlier:mapped","detail":"{\"z\":7}","at":"2026-12-25T10:00:00.000Z"}]` {
+		t.Errorf("signals %s", got)
+	}
+
+	signal("_1", store.SignalIdentityMismatch, "somalier", `{"relatedness":0.02}`)
+	code, stdout, _ = c.status("--config", c.conf, "--require-complete")
+	if code != verifier.ExitIncomplete || !strings.HasSuffix(stdout, "✗ INCOMPLETE  a file failed a check  exit 3\n") {
+		t.Errorf("exit %d\n%s", code, stdout)
+	}
+	contains(t, stdout, "  ✗ "+mate+"  invalid: its content is the one verified, but its results are not of the individual that the study declares (identity_mismatch by somalier): {\"relatedness\":0.02}\n",
+		"  ? "+mate+"  invalid, and suspect after the pipeline (outlier:mapped): ",
+		"  ✓ the identity of 1 file was confirmed after the pipeline (ngscheckmate, somalier)\n")
+	if code, stdout, _ := c.lock("--config", c.conf, "--out", filepath.Join(c.dir, "colligo.lock")); code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ "+mate+"  invalid: its content is the one verified, but its results are not of the individual") {
+		t.Errorf("lock: exit %d\n%s", code, stdout)
+	}
+}
+
 func TestASetThatTheSourceChangedIsCompleteOnceItWasAskedAgain(t *testing.T) {
 	c := newCLI(t, publicENA)
 	c.fetched()

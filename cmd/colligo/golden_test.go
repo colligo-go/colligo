@@ -281,6 +281,12 @@ func goldenCases() []goldenCase {
 				{Experiment: "EGAD1", Reason: "no source has declared how many files the experiment has"},
 			}
 		})},
+		{"attest-with-signals", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
+			m.Files[0].Signals = []manifest.Signal{{Signal: "suspect", Source: "outlier:mapped_rate"}, {Signal: "identity_confirmed", Source: "somalier"}}
+			m.Files[1].Signals = []manifest.Signal{{Signal: "identity_confirmed", Source: "somalier"}}
+			m.Files[2].Signals = []manifest.Signal{{Signal: "identity_confirmed", Source: "somalier"}}
+			put(t, dir, "aligned.bam", []byte("another file"))
+		})},
 		{"identify-list-missing-line", func(t *testing.T, dir string) goldenRun {
 			put(t, dir, "known.fa", []byte(cliFasta))
 			list := put(t, dir, "refs.txt", []byte("# references\nknown.fa\ngone.fa\nknown.fa\n"))

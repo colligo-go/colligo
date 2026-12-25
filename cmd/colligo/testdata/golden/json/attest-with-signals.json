@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "manifest": "<dir>/study.json",
+  "root": "<dir>",
+  "study_id": "demo",
+  "created_at": "2026-12-24T09:00:00Z",
+  "files": [
+    {
+      "id": "reads/sample_R1.fastq",
+      "name": "reads/sample_R1.fastq",
+      "state": "conforming",
+      "custody_state": "verified",
+      "signals": [
+        {
+          "signal": "suspect",
+          "source": "outlier:mapped_rate"
+        },
+        {
+          "signal": "identity_confirmed",
+          "source": "somalier"
+        }
+      ]
+    },
+    {
+      "id": "reads/sample_R2.fastq",
+      "name": "reads/sample_R2.fastq",
+      "state": "conforming",
+      "custody_state": "stale",
+      "signals": [
+        {
+          "signal": "identity_confirmed",
+          "source": "somalier"
+        }
+      ]
+    },
+    {
+      "id": "aligned.bam",
+      "name": "aligned.bam",
+      "state": "size_divergent",
+      "reason": "it has 12 bytes, and the manifest gives it 25165828; it was not read",
+      "custody_state": "adopted",
+      "signals": [
+        {
+          "signal": "identity_confirmed",
+          "source": "somalier"
+        }
+      ]
+    }
+  ],
+  "left_out": [],
+  "incomplete": [],
+  "exit_code": 3
+}

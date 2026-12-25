@@ -32,15 +32,16 @@ const (
 
 var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
 
-// FileCustody is the custody of one file of the study. Gone says a file
-// under custody is no longer at its path, and Current that nothing tells it
-// from the content of its last read, however old that is.
+// FileCustody is the custody of one file. Gone says that it left its path, and
+// Current that nothing tells it from its last read, however old, and no check
+// failed. Signals is what Scribo observed of its content (CONTRACT.md §4).
 type FileCustody struct {
 	store.FileRecord
 	Custody Custody
 	Reason  string
 	Gone    bool
 	Current bool
+	Signals []store.Signal
 }
 
 // SupersededFile is a file the source swapped under the same URL
@@ -241,6 +242,10 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	if err != nil {
 		return report, err
 	}
+	signals, err := st.Signals(ctx)
+	if err != nil {
+		return report, err
+	}
 	found := findings(report.Open)
 	by := map[store.FileID]secret.Name{}
 	holding := map[string]bool{}
@@ -258,8 +263,11 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
-		c := FileCustody{FileRecord: f}
+		c := FileCustody{FileRecord: f, Signals: signals[f.Root]}
 		c.Custody, c.Reason, c.Gone = notCurrent(f, found[f.ID])
+		if c.Custody == "" {
+			c.Custody, c.Reason = ofAnother(c.Signals)
+		}
 		if c.Custody == "" {
 			c.Current = true
 			c.Custody, c.Reason = byAge(f, report.At, opts.Window)
@@ -367,6 +375,15 @@ func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, str
 		return CustodyStale, "its stat changed since its last read; colligo verify reads it", false
 	}
 	return "", "", false
+}
+
+func ofAnother(signals []store.Signal) (Custody, string) {
+	for _, s := range signals {
+		if s.Kind == store.SignalIdentityMismatch {
+			return CustodyInvalid, fmt.Sprintf("its content is the one verified, but its results are not of the individual that the study declares (%s by %s): %s", s.Kind, s.Source, s.Detail)
+		}
+	}
+	return "", ""
 }
 
 func outOfWindow(what, moment string, at time.Time, window time.Duration) string {

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,7 +191,15 @@ type custodyDoc struct {
 	Status         model.Status    `json:"status"`
 	Custody        custody.Custody `json:"custody"`
 	Reason         string          `json:"reason,omitempty"`
+	Signals        []signalDoc     `json:"signals"`
 	LastVerifiedAt *string         `json:"last_verified_at"`
+}
+
+type signalDoc struct {
+	Signal string `json:"signal"`
+	Source string `json:"source"`
+	Detail string `json:"detail"`
+	At     string `json:"at"`
 }
 
 type supersededDoc struct {
@@ -247,7 +256,10 @@ func statusDocument(r custody.Report, code int) statusDoc {
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
-		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, Reason: f.Reason}
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, Reason: f.Reason, Signals: []signalDoc{}}
+		for _, s := range f.Signals {
+			d.Signals = append(d.Signals, signalDoc{Signal: s.Kind, Source: s.Source, Detail: s.Detail, At: s.At})
+		}
 		if f.LastVerifiedAt != "" {
 			at := f.LastVerifiedAt
 			d.LastVerifiedAt = &at
@@ -349,7 +361,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	lines = append(lines, doubtedLines(r.Files)...)
+	lines = append(append(lines, doubtedLines(r.Files)...), signalLines(r.Files)...)
 	if n := counts[custody.CustodyAdopted]; n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
@@ -414,9 +426,53 @@ func doubtedLines(files []custody.FileCustody) []string {
 	return lines
 }
 
+func signalLines(files []custody.FileCustody) []string {
+	var lines, sources []string
+	confirmed := 0
+	for _, f := range files {
+		if by := signalledBy(f, store.SignalIdentityConfirmed); len(by) > 0 && len(signalledBy(f, store.SignalIdentityMismatch)) == 0 {
+			confirmed++
+			sources = append(sources, by...)
+		}
+		for _, s := range f.Signals {
+			if s.Kind == store.SignalSuspect {
+				lines = append(lines, fmt.Sprintf("  ? %s  %s, and suspect after the pipeline (%s): %s", f.Path, f.Custody, s.Source, s.Detail))
+			}
+		}
+	}
+	if confirmed > 0 {
+		slices.Sort(sources)
+		lines = append(lines, fmt.Sprintf("  ✓ the identity of %d %s was confirmed after the pipeline (%s)", confirmed, plural(confirmed, "file", "files"), strings.Join(slices.Compact(sources), ", ")))
+	}
+	return lines
+}
+
+func signalledBy(f custody.FileCustody, kind string) []string {
+	var out []string
+	for _, s := range f.Signals {
+		if s.Kind == kind {
+			out = append(out, s.Source)
+		}
+	}
+	return out
+}
+
+func suspected(files []custody.FileCustody) string {
+	n := 0
+	for _, f := range files {
+		if len(signalledBy(f, store.SignalSuspect)) > 0 {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; %d %s suspect", n, plural(n, "file is", "files are"))
+}
+
 func statusVerdict(r custody.Report, code int) string {
 	exit := fmt.Sprintf("exit %d", code)
-	counts, out := r.Counts(), leavesOut(r.LeftOut())
+	counts, out := r.Counts(), suspected(r.Files)+leavesOut(r.LeftOut())
 	switch {
 	case code == verifier.ExitFatal:
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit

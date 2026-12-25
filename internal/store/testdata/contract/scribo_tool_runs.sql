@@ -15,5 +15,5 @@ CREATE TABLE tool_runs (
     ended_at         TEXT,
     exit_code        INTEGER
 ) STRICT;
-INSERT INTO tool_runs VALUES(1,1,'scribo','v0.0.0-20261108191557-7349b77b07e4','7349b77b07e404850f0d58dfb64dfa468aab1efa','go1.27.4-X:nodwarf5','contract-fixture',NULL,NULL,'{"command":"scribo upsert","flags":["db","key","table"],"args":1}','2026-12-06T19:25:28.451Z','2026-12-06T19:25:28.452Z',0);
+INSERT INTO tool_runs VALUES(1,3,'scribo','v0.0.0-20261224213347-2c3feaaad1ac','2c3feaaad1ac3481c024b71e59f7c3dc365aa499','go1.27.5-X:nodwarf5','contract-fixture',NULL,NULL,'{"command":"scribo upsert","flags":["db","key","table"],"args":1}','2026-12-25T06:42:29.282Z','2026-12-25T06:42:29.284Z',0);
 COMMIT;
