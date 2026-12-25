@@ -111,6 +111,20 @@ Unlocks when: an active project needs one of them. A type built speculatively is
 
 ---
 
+## Count matrices of a GEO series
+
+The columns of a supplementary matrix of GEO against the samples of its series, and its gene IDs against the declared genome (`RELIABILITY.md` M18). It was in Slice 5, and the rule that was planned does not hold on real data, nor does it find what it was made for:
+
+- It said that the columns are the samples of the study and cover them all. Of 48 human series drawn at random on 2026-12-24, 20 have a text matrix with a column for each sample. In 3 of them the columns are the titles of all the samples, or in 5 when the columns of annotation are left aside: the rule would block at least 15 good matrices of 20. In GSE284059 the column is `HIR-1` and the title `HuH7 cells,HIR-1`; GSE268256 has the exact titles, and 16 columns for 17 samples.
+- Two columns whose names were swapped still have two valid names. Only the reads, or the file as its author made it, tell that they were.
+- GEO publishes no checksum of these files.
+
+`adopt` keeps such a file by its hashes, and `--md5sum` compares it when a list comes with it.
+
+Unlocks when: a real study begins from the matrix of a series, and not from its reads. Which column is which sample has then to be declared by a person, because the names do not say it.
+
+---
+
 ## Granular repair
 
 A command that takes an already complete file, revalidates it block by block and downloads again only the corrupted ones via `Range`.

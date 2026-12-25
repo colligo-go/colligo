@@ -360,7 +360,7 @@ The `mutants/` package generates, from valid synthetic files, versions corrupted
 | `superseded`      | source publishes a different checksum at the same URL             | M2      |
 | `suppressed`      | source marks the run as suppressed                                | M16     |
 | `chemistry-swap`  | R1 of 10x v2 with metadata declaring v3                           | M17     |
-| `matrix-colswap`  | two matrix columns with swapped names; one column removed         | M18     |
+| `matrix-colswap`  | two matrix columns with swapped names; one column removed (no defence yet, `BACKLOG.md`) | M18     |
 | `duplicate-run`   | same content under two accessions                                 | M19     |
 
 Two uses:

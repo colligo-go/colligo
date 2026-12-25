@@ -267,7 +267,7 @@ The tool the community adopts works with one command and shows up where the user
 The same principle holds for study metadata:
 
 - **Single-cell chemistry:** the length of read 1, and where the T after the UMI begin, reveal how long the UMI is; a divergence from the declared kit stops before alignment. The barcode whitelists would tell more kits apart and are not used: they come with Cell Ranger, hold millions of barcodes and change with each kit, while the UMI is what a pipeline cuts wrong.
-- **GEO supplementary matrix:** columns against the list of GSMs, gene ID namespace against the declared genome.
+- **GEO supplementary matrix:** postponed. In at least 15 of 20 real matrices the columns do not have the names of the samples, and a rule over names does not see two that were swapped (`BACKLOG.md`).
 - **Duplicate across accessions:** identical content shows up for free because facts are indexed by root.
 
 ### Lovable, visibly fast, demonstrably reliable

@@ -348,7 +348,7 @@ A study is called by one name and holds several kinds of library. Of 175 series 
 
 A supplementary count file with swapped columns, missing samples, column names that do not correspond to the GSMs, or gene IDs from a namespace incompatible with the declared genome. The matrix is a valid TSV; nothing breaks.
 
-**Defence.** `matrix` fact: column names, row count and ID namespace (Ensembl with version, Ensembl without version, symbol). Assertions: columns ⊆ the study's samples and covering all of them; namespace compatible with the declared reference. Column divergence → `blocking`; unexpected namespace → `advisory` with the observed namespace.
+**Defence.** None: this mode is not covered, and the work is in `BACKLOG.md`, "Count matrices of a GEO series". The rule planned here, that the columns are the samples of the study and cover them all, was measured on real series before it was written. It would block at least 15 good matrices of 20, and it would let two swapped names through, since both are valid. `adopt` keeps the file by its hashes, so it does not change without a word.
 
 ### M19 — The same data deposited twice
 
@@ -492,6 +492,6 @@ When defences disagree, this is the order. It exists so that there is no doubt i
 8. Structural format validation
 9. Pair invariants
 10. Count declared by the source
-11. Declared chemistry and matrix coherence
+11. Declared chemistry
 12. Completeness of the set
 13. Record status at the source

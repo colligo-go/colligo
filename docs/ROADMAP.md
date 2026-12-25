@@ -157,10 +157,10 @@ Scope:
 - The MD5 list that comes with a download, in `check` and in `adopt` (done in 5.12): what the GSA, which has no adapter, and a sequencing center say of the files they send.
 - `source/encode/`: the ENCODE portal publishes an MD5 per file and marks files `revoked` or `archived`, the condemnation that `recheck --upstream` (M16) exists for.
 - Integration with Scribo (SPEC §14.1): `input_signals` signals in custody, completeness funnel with `[results]`, scrub prioritised by dependents (done in 5.11).
-- Single-cell chemistry declared × observed (M17, done in 5.12) and coherence of the supplementary matrix against the GSMs (M18).
+- Single-cell chemistry declared × observed (M17, done in 5.12). The coherence of the supplementary matrix against the GSMs (M18) went to `BACKLOG.md`: measured on real series, the rule would block at least 15 good matrices of 20 and miss two swapped names.
 - Local Phase 1 and remote Phase 2 validation; `discrepancies` with severity; `expected_set_hash` (done early, in 3.6b: `fetch` records it, a changed set is `blocking` with the diff in `discrepancies`, and `status` shows a study that holds more or fewer files than the source declares as incomplete); `status --require-complete`, and an export that refuses an incomplete study (done in 5.11).
 
-Criterion: a fixture in which the run goes from public to suppressed, and one in which an ENCODE file becomes `revoked`, each generate a `blocking` `discrepancy`; 10x v2 data declared as v3 is `blocking`; a matrix with two columns with swapped names is `blocking`; declaring the wrong type for the pipeline in strict mode; removing a file from the fixture and the study ceasing to be complete.
+Criterion: a fixture in which the run goes from public to suppressed, and one in which an ENCODE file becomes `revoked`, each generate a `blocking` `discrepancy`; 10x v2 data declared as v3 is `blocking`; declaring the wrong type for the pipeline in strict mode; removing a file from the fixture and the study ceasing to be complete.
 
 ---
 

@@ -344,7 +344,7 @@ Fact kinds of v1:
 | `gtf_header`  | pragmas of the GTF/GFF3 header                               |
 | `read_header` | instrument, run, flowcell and lanes observed in the read IDs |
 | `barcode`     | where the T after a 10x barcode and its UMI begins: `after_umi_10`, the reads of 28 bases or more and how many have T at 27 and 28; `after_umi_12`, the ones of 31 or more and how many have T at 29 to 31 but not at both 27 and 28 |
-| `matrix`      | column names, row count, gene ID namespace                   |
+| `matrix`      | (postponed, `BACKLOG.md`) column names, row count, gene ID namespace |
 
 Assertions have no table. They are comparisons computed on demand between facts, `*_expected` columns and declarations of the TOML. An assertion that fails becomes a row in `discrepancies`. A file's custody state is a function of the set of assertions; there is no custody column updated by hand.
 
