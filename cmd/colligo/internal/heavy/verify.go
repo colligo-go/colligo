@@ -40,7 +40,9 @@ and reads nothing, so it never verifies.
 changed and then the ones left unread the longest, until the next one does
 not fit in [verify] scrub_io_cap (20GB by default). The next scrub goes on
 from there, so in time every file is read, those that failed a check after
-the others. One file is always read, even one larger than the ceiling.
+the others. One file is always read, even one larger than the ceiling. When
+Scribo recorded the results of the study in its database, the files that more
+of them were made from come first, among the ones that waited long enough.
 
 A file whose groups no longer match goes to stale, and every result that
 used it is stale with it (CONTRACT.md §6). What a verify found is an error

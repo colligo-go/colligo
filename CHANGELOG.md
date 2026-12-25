@@ -13,6 +13,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `status` says when the source of an experiment last answered longer ago than `[upstream] recheck_window`, 30 days by default: until someone asks again, a study whose run was withdrawn looks complete. It changes no exit code. JSON: `last_asked_at` and `recheck_due`.
 - `colligo status --require-complete`: exits 3 when the study is not complete, for the first line of an analysis script. The verdict says why, and the JSON gives the `reason` of each experiment.
 - `status` shows what Scribo observed of a file after the pipeline, in a database that both tools share. A file whose results do not fit it is listed as suspect, with the numbers. One whose results are of another individual than the study declares is `invalid`: the study is not complete, and no lock pins the file. The manifest of the study and `attest` say it too. JSON: `signals` of each file, in `status`, in the manifest and in `attest`.
+- `colligo verify --scrub` begins with the files that more results were made from, as Scribo recorded them in the database that both tools share, and still reads every file in time.
 - An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
 
 ### Changed

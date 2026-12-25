@@ -181,7 +181,13 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 			res.NotDone++
 		}
 	}
-	modes := modesOf(held, found, opts)
+	var dependents map[string]int
+	if opts.Mode == Scrub {
+		if dependents, err = st.Dependents(ctx); err != nil {
+			return res, err
+		}
+	}
+	modes := modesOf(held, found, dependents, opts)
 	res.Files = make([]FileResult, len(held))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Workers)
@@ -218,7 +224,7 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	return res, nil
 }
 
-func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrepancy, opts Options) []Mode {
+func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrepancy, dependents map[string]int, opts Options) []Mode {
 	modes := make([]Mode, len(held))
 	if opts.Mode != Scrub {
 		for i := range modes {
@@ -232,11 +238,14 @@ func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrep
 		knownToFail
 	)
 	type candidate struct {
-		index int
-		size  int64
-		turn  int
+		index   int
+		size    int64
+		turn    int
+		results int
+		last    time.Time
 	}
 	now := time.Now()
+	oldest := now
 	var queue []candidate
 	for i, f := range held {
 		modes[i] = TrustMtime
@@ -251,12 +260,19 @@ func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrep
 				turn = urgent
 			case len(failedBefore(found[f.ID])) > 0:
 				turn = knownToFail
+			case last.Before(oldest):
+				oldest = last
 			}
-			queue = append(queue, candidate{index: i, size: current.Size, turn: turn})
+			queue = append(queue, candidate{index: i, size: current.Size, turn: turn, results: dependents[f.Root], last: last})
+		}
+	}
+	for i, c := range queue {
+		if c.turn == inTurn && now.Sub(c.last) < now.Sub(oldest)/2 {
+			queue[i].results = 0
 		}
 	}
 	slices.SortStableFunc(queue, func(a, b candidate) int {
-		return cmp.Or(a.turn-b.turn, strings.Compare(held[a.index].LastVerifiedAt, held[b.index].LastVerifiedAt))
+		return cmp.Or(a.turn-b.turn, b.results-a.results, a.last.Compare(b.last))
 	})
 	room, first := opts.Ceiling, true
 	for _, c := range queue {
