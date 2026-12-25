@@ -861,6 +861,8 @@ func stuck(gone, empty, unconfirmed, failed, moves bool) string {
 	return ""
 }
 
+const notRecorded = "✗ FAILED  the run could not finish or be recorded in the study: see the error above  "
+
 func verdict(code int, stuck string) string {
 	if code == verifier.ExitIncomplete && stuck != "" {
 		return "the study is incomplete: " + stuck

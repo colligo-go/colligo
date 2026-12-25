@@ -118,7 +118,7 @@ func TestVerifyDeepFindsAByteTheGateCannotSee(t *testing.T) {
 		t.Fatalf("the gate saw a change that kept the stat: exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ := c.verify("--config", c.conf, "--deep", "--permissive")
-	if code != verifier.ExitFatal || !strings.Contains(stdout, rel+"  stale: group 0 of 1 no longer match") || !strings.Contains(stdout, "✗ FAILED") {
+	if code != verifier.ExitFatal || !strings.Contains(stdout, rel+"  stale: group 0 of 1 no longer match") || !strings.Contains(stdout, "✗ FAILED  a file changed, is gone or no longer matches what was verified  exit 2") {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ = c.verify("--config", c.conf, "--json")

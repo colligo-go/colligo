@@ -303,6 +303,26 @@ func TestAClockThatIsBehindStopsEveryCommandThatWrites(t *testing.T) {
 	}
 }
 
+func TestNoVerdictBlamesAFileWhenTheStudyCannotRecordTheRun(t *testing.T) {
+	c := newCLI(t, publicEGA)
+	c.fetched()
+	file := c.put("a.fastq.gz", enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A')))
+	c.edit(`CREATE TRIGGER no_room BEFORE UPDATE ON tool_runs BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+	for command, attempt := range map[string]func() (int, string, string){
+		"adopt": func() (int, string, string) {
+			return c.adopt("--source", "ega", "--experiment", "EGAD1", "--sample", "S1", file)
+		},
+		"recheck": func() (int, string, string) { return c.recheck() },
+		"status":  func() (int, string, string) { return c.status("--config", c.conf) },
+		"verify":  func() (int, string, string) { return c.verify("--config", c.conf) },
+	} {
+		code, stdout, stderr := attempt()
+		if code != verifier.ExitFatal || !strings.Contains(stderr, "no room") || !strings.HasSuffix(stdout, "\n✗ FAILED  the run could not finish or be recorded in the study: see the error above  exit 2\n") {
+			t.Errorf("%s: exit %d\n%s%s", command, code, stdout, stderr)
+		}
+	}
+}
+
 func TestAnAdoptStoppedBeforeItsFirstReadSaysSo(t *testing.T) {
 	var out strings.Builder
 	req := adopt.Request{Source: "ega", Experiment: "EGAD1"}

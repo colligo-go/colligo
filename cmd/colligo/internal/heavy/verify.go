@@ -57,7 +57,7 @@ exit codes:
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
   2  fatal: a file changed, is gone, or no longer matches its groups or
-     root, now or in an earlier run
+     root, now or in an earlier run; or the database failed
   3  blocking: a check failed, a file changed during the read, a stat changed
      and the file was not read (--trust-mtime, or --scrub without room), no
      file is under custody, or the clock is behind the last event of the study
@@ -277,8 +277,10 @@ func verifyVerdict(res custody.Result, code int, permissive bool) string {
 	switch {
 	case code == verifier.ExitInterrupted:
 		return "! INTERRUPTED  files not reached keep the custody of their last read; run colligo verify again  " + exit
-	case code == verifier.ExitFatal:
+	case res.Worst() == model.Fatal:
 		return "✗ FAILED  a file changed, is gone or no longer matches what was verified  " + exit
+	case code == verifier.ExitFatal:
+		return notRecorded + exit
 	case res.Worst() == model.Blocking:
 		return "✗ FAILED  a check failed or a file was not read as it is  " + exit
 	case res.Mode == custody.TrustMtime:

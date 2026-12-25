@@ -272,6 +272,8 @@ func recheckVerdict(doc recheckDoc, permissive bool) string {
 		return "✗ CHANGED  a source declares other files, or another content, than it did; colligo fetch downloads what is new  " + exit
 	case incomplete:
 		return "✗ INCOMPLETE  a source declares what the study does not hold: see above  " + exit
+	case doc.ExitCode == verifier.ExitFatal:
+		return notRecorded + exit
 	}
 	return "✓ NOTHING CHANGED  every source asked still declares what the study holds" + leavesOut(left) + "  " + exit
 }

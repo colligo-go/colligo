@@ -39,7 +39,7 @@ exit codes:
   1  usage or configuration error, no study database, or another colligo
      process is working on the study
   2  fatal: a file is gone or no longer matches what was verified, even when
-     --permissive pins the others
+     --permissive pins the others; or the database failed
   3  blocking: a file cannot be pinned, the study holds none, or the clock is
      behind the last event of the study
   4  interrupted

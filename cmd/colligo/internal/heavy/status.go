@@ -64,7 +64,8 @@ analysis that would run on part of the data:
 exit codes:
   0  nothing is fatal; with --require-complete, the study is complete too
   1  usage or configuration error, or no study database
-  2  fatal: an open fatal discrepancy, or a file under custody gone from its path
+  2  fatal: an open fatal discrepancy, or a file under custody gone from its
+     path; or the database failed
   3  blocking: --require-complete, and the study is not complete
   4  interrupted
 
@@ -502,8 +503,10 @@ func statusVerdict(r custody.Report, code int) string {
 	exit := fmt.Sprintf("exit %d", code)
 	counts, out := r.Counts(), suspected(r.Files)+leavesOut(r.LeftOut())
 	switch {
-	case code == verifier.ExitFatal:
+	case r.Fatal():
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
+	case code == verifier.ExitFatal:
+		return notRecorded + exit
 	case code == verifier.ExitIncomplete:
 		return "✗ INCOMPLETE  " + r.Incomplete() + "  " + exit
 	case !r.Complete():
