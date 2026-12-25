@@ -454,7 +454,7 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Only adapters' packages are public | test in `internal/archtest`                        | runs                         |
 | No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
-| No `go run` in a workflow          | test in `internal/archtest`                        | runs                         |
+| No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
 | Secret in the history              | `gitleaks` in CI and before each commit            | runs                         |

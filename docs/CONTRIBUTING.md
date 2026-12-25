@@ -54,16 +54,15 @@ The complete rules are in `docs/CONVENTIONS.md`, Git section.
 ## Before opening a PR
 
 ```
-gofmt -l .
-go vet ./...
-go build -o /tmp/noleak ./internal/noleak/cmd/noleak && go vet -vettool=/tmp/noleak ./...
-COLLIGO_PYTHON=<python with blake3> COLLIGO_REQUIRE_PYTHON=1 go test -race -count=2 -timeout 20m ./...
+COLLIGO_PYTHON=<python with blake3> COLLIGO_REQUIRE_PYTHON=1 make check
 go test -run '^$' -fuzz=Fuzz -fuzztime=60s ./source/<your-source>
 ```
 
+`make check` runs the checks of the code that CI runs, from the same `Makefile`: `gofmt`, `go vet` for your system, macOS and Windows, `staticcheck` in the version CI uses, `noleak`, and the whole suite twice with `-race`. `make help` lists the other commands.
+
 Fuzzing finds cases by chance. When it finds one, in your run, in the PR `fuzz` job or in the weekly job, the input goes into `<package>/testdata/fuzz/<Target>/`, inside the package that owns the target (for example `internal/format/testdata/fuzz/FuzzValidateFastq/`; never in a `testdata/fuzz/` at the repository root, where `go test` does not look), committed together with the fix. `go test`, and so the required `test` check, replays it on every run.
 
-`gofmt -l .` must print nothing. The independent verifier needs a Python with the `blake3` package; without `COLLIGO_REQUIRE_PYTHON=1` its test is skipped, and CI does not accept that.
+The independent verifier needs a Python with the `blake3` package; without `COLLIGO_REQUIRE_PYTHON=1` its test is skipped, and CI does not accept that.
 
 A decision changes code and document in the same commit.
 

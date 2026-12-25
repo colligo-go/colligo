@@ -277,7 +277,7 @@ func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 	if err != nil || len(workflows) == 0 {
 		t.Fatalf("no workflow found (%v)", err)
 	}
-	for _, path := range workflows {
+	for _, path := range append(workflows, filepath.Join("..", "..", "Makefile")) {
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
