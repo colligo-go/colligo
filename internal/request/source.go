@@ -94,7 +94,24 @@ func deduce(files []File) (SourceRef, error) {
 	if len(files) == 0 {
 		return SourceRef{}, usage("--source ena: there are no files to deduce the accession from; give the files or write --source ena:<accession>")
 	}
-	var runs, unnamed []string
+	runs, unnamed := runsIn(files)
+	switch {
+	case len(unnamed) > 0:
+		return SourceRef{}, usage("--source ena: the accession cannot be deduced because %s no run accession (ERR, SRR or DRR followed by digits); write --source ena:<accession>", describeNames(unnamed))
+	case len(runs) > 1:
+		return SourceRef{}, usage("--source ena: the files belong to %d runs (%s), so Colligo cannot tell which to compare them with. Write --source ena:<accession> with one run, or with the study that holds them all", len(runs), strings.Join(runs, ", "))
+	}
+	return SourceRef{ID: sourceENA, Accession: runs[0], Provenance: Deduced}, nil
+}
+
+// Runs returns the run accessions that the file names carry, each once. A
+// restricted name shows none, so its run is never asked about.
+func (r Request) Runs() []string {
+	runs, _ := runsIn(r.Files)
+	return runs
+}
+
+func runsIn(files []File) (runs, unnamed []string) {
 	for _, f := range files {
 		base := f.Name.Base().String()
 		match := runInFileName.FindStringSubmatch(base)
@@ -105,13 +122,7 @@ func deduce(files []File) (SourceRef, error) {
 			runs = append(runs, match[1])
 		}
 	}
-	switch {
-	case len(unnamed) > 0:
-		return SourceRef{}, usage("--source ena: the accession cannot be deduced because %s no run accession (ERR, SRR or DRR followed by digits); write --source ena:<accession>", describeNames(unnamed))
-	case len(runs) > 1:
-		return SourceRef{}, usage("--source ena: the files belong to %d runs (%s), so Colligo cannot tell which to compare them with. Write --source ena:<accession> with one run, or with the study that holds them all", len(runs), strings.Join(runs, ", "))
-	}
-	return SourceRef{ID: sourceENA, Accession: runs[0], Provenance: Deduced}, nil
+	return runs, unnamed
 }
 
 func describeNames(names []string) string {

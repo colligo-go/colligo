@@ -453,8 +453,11 @@ func issueAssertions(issues []model.ValidationIssue) []model.Assertion {
 	out := []model.Assertion{}
 	for _, issue := range issues {
 		id := diagnoses.SourceFieldEmpty
-		if issue.Severity == model.Blocking {
+		switch {
+		case issue.Severity == model.Blocking:
 			id = diagnoses.SourceRowRejected
+		case issue.Code == diagnoses.SourceAccessionUnlisted:
+			id = issue.Code
 		}
 		out = append(out, newAssertion(id, false, diagnoses.Values{
 			Declared: issue.Code, Observed: issue.Message, Detail: issue.Subject}))

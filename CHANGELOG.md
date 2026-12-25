@@ -7,6 +7,8 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - `[sources.<id>]` takes `credential_file`, a file that only you can use, or `credential_env`, a variable: where the API key of the source is, never the key. No source takes one yet; NCBI will be the first. Library: an adapter that takes a key is a `source.Keyed`.
+- `check --source` finds that a run was withdrawn after you downloaded it. The ENA stops listing such a run, so it passed in silence, and its own number was only "not found". Now a run that your files name and the ENA does not list is looked for in the list of runs of the NCBI, and if it is there, suppressed or withdrawn, the check exits 3 and none of its files is `verified`. The run numbers in the file names go to the ENA for that, and only when it does not list them. `get` of a withdrawn run says its status. Library: `ena.Source.Withdrawn`.
+- An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
 
 ### Changed
 

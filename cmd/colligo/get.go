@@ -88,7 +88,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
 	}
-	decl, err := fetcher(net, log)(ctx, ref)
+	decl, err := fetcher(net, log, nil)(ctx, ref)
 	if err != nil {
 		return getSourceFailed(ref, err, stderr)
 	}

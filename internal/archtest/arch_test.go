@@ -113,7 +113,7 @@ func TestCoreDoesNotImportSources(t *testing.T) {
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }

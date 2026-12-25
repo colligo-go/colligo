@@ -364,10 +364,11 @@ func TestSourceIssuesAppearInTheReport(t *testing.T) {
 		Issues: []model.ValidationIssue{
 			{Severity: model.Advisory, Code: "empty_field", Subject: "R", Message: "read_count is empty"},
 			{Severity: model.Blocking, Code: "bad_md5", Subject: "R2", Message: "fastq_md5 has an entry that is not 32 hex digits"},
+			{Severity: model.Advisory, Code: diagnoses.SourceAccessionUnlisted, Subject: "R3", Message: "the archive did not answer"},
 		},
 	})
 	got := sourceFailures(rep)
-	if !has(got, diagnoses.SourceFieldEmpty) || !has(got, diagnoses.SourceRowRejected) || rep.ExitCode(false) != ExitIncomplete {
+	if !has(got, diagnoses.SourceFieldEmpty) || !has(got, diagnoses.SourceRowRejected) || !has(got, diagnoses.SourceAccessionUnlisted) || rep.ExitCode(false) != ExitIncomplete {
 		t.Fatalf("failures %v exit %d", got, rep.ExitCode(false))
 	}
 }

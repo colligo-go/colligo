@@ -288,7 +288,7 @@ func checkRequest(ctx context.Context, req request.Request, expected verifier.Ex
 	counter, finish := s.presentation.startProgress(stderr)
 	defer finish()
 	opts.Progress = counter
-	report, err := verifier.Check(ctx, req, fetcher(net, s.presentation.logger(stderr)), opts)
+	report, err := verifier.Check(ctx, req, fetcher(net, s.presentation.logger(stderr), req.Runs()), opts)
 	finish()
 	if err != nil {
 		var fetchFailed *verifier.FetchError

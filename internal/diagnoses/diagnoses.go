@@ -44,15 +44,16 @@ const (
 	LockMismatch         = "lock_mismatch"
 	LockFieldMismatch    = "lock_field_mismatch"
 
-	SourceStatus         = "source_status"
-	SourceFileMissing    = "source_file_missing"
-	SourceFileUnlisted   = "source_file_unlisted"
-	SourceFileAmbiguous  = "source_file_ambiguous"
-	ReadCountUnexplained = "read_count_unexplained"
-	LayoutMismatch       = "layout_mismatch"
-	SourceRowRejected    = "source_row_rejected"
-	SourceFieldEmpty     = "source_field_empty"
-	SourceRunFailed      = "source_run_failed"
+	SourceStatus            = "source_status"
+	SourceAccessionUnlisted = "source_accession_unlisted"
+	SourceFileMissing       = "source_file_missing"
+	SourceFileUnlisted      = "source_file_unlisted"
+	SourceFileAmbiguous     = "source_file_ambiguous"
+	ReadCountUnexplained    = "read_count_unexplained"
+	LayoutMismatch          = "layout_mismatch"
+	SourceRowRejected       = "source_row_rejected"
+	SourceFieldEmpty        = "source_field_empty"
+	SourceRunFailed         = "source_run_failed"
 )
 
 type Entry struct {
@@ -272,8 +273,14 @@ var catalogue = []Entry{
 	{
 		ID: SourceStatus, Mode: "M16", Severity: model.Blocking,
 		Observation: "The source marks run {detail} as {observed}, not {declared}.",
-		Cause:       "The archive suppressed, withdrew or restricted the run, usually because the data was found to be wrong; nothing on the disk changes when that happens.",
+		Cause:       "The archive suppressed, withdrew or restricted the run, usually because the data was found to be wrong. Nothing on the disk changes when that happens, and the source may show the run no more.",
 		Action:      "Read the archive record of the run to learn why, and do not use the data until you know.",
+	},
+	{
+		ID: SourceAccessionUnlisted, Mode: "M16", Severity: model.Advisory,
+		Observation: "The source does not list {detail}: {observed}.",
+		Cause:       "The archive withdrew it after the download, or the number is not the one of the data: it was mistyped, or a file belongs to another study.",
+		Action:      "Check the number. If it is right, check again later, and until then do not take the data as still public.",
 	},
 	{
 		ID: SourceFileMissing, Mode: "M6", Severity: model.Blocking,

@@ -310,7 +310,7 @@ A run can be withdrawn after the download. Permanent suppression is for data con
 
 **Defence.** `colligo recheck --upstream` re-runs the metadata part of the adapters and compares with `raw_responses`: record status, set of files, published checksums. Suppressed run → `blocking`. Published checksum different from the stored one → `blocking`, with the same `supersedes` logic as M2. A study with a `recheck` older than `recheck_window` → `advisory` on opening.
 
-At the light door, `colligo check --source` applies the status part at the moment of the check: a run whose status is not `public` is `source_status`, `blocking`, including a run that lists no files. `fetch` applies it at each fetch, and keeps the finding on the files of the run (§3).
+At the light door, `colligo check --source` applies the status part at the moment of the check: a run whose status is not `public` is `source_status`, `blocking`, and no file of it is `verified`. The status of a run that the ENA no longer lists comes from the archive that withdrew it; when it cannot be asked, `source_accession_unlisted` says so, because a run that is not listed is not known to be public. `fetch` applies it at each fetch, and keeps the finding on the files of the run (§3).
 
 
 ### M17 — Single-cell chemistry declared wrong
