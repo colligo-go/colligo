@@ -121,6 +121,68 @@ func TestGetAndCheckTakeTheNumberOfASeriesOrOfASampleOfGEO(t *testing.T) {
 	}
 }
 
+func TestTheSamplesheetOfASeriesNamesItsSamplesAndOfARunTheRun(t *testing.T) {
+	for accession, want := range map[string]struct {
+		samples string
+		counted string
+	}{
+		"GSE100":     {"GSM1,SRR0000012 GSM2,SRR0000011 GSM2,SRR0000013", "samplesheet.csv (3 runs of 2 samples)"},
+		"GSM2":       {"GSM2,SRR0000011 GSM2,SRR0000013", "samplesheet.csv (2 runs of 1 sample)"},
+		"GSM1":       {"GSM1,SRR0000012", "samplesheet.csv (1 run)"},
+		"SRR0000011": {"SRR0000011,SRR0000011", "samplesheet.csv (1 run)"},
+	} {
+		_, net := seriesOfGEO(t)
+		dir := t.TempDir()
+		code, out, errs := get(t, net, "--dir", dir, "--color", "never", accession)
+		if code != verifier.ExitOK || !strings.Contains(out, want.counted) {
+			t.Errorf("get %s: exit %d\n%s\n%s", accession, code, out, errs)
+			continue
+		}
+		sheet := filepath.Join(dir, "samplesheet.csv")
+		data, err := os.ReadFile(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var samples []string
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n")[1:] {
+			field := strings.Split(line, ",")
+			samples = append(samples, field[0]+","+strings.TrimSuffix(filepath.Base(field[1]), ".fastq.gz"))
+		}
+		if got := strings.Join(samples, " "); got != want.samples {
+			t.Errorf("%s: samples and runs %q, want %q", accession, got, want.samples)
+		}
+		var checked, errb bytes.Buffer
+		if code := runCheck([]string{"--samplesheet", sheet, "--source", "ena:" + accession, "--color", "never"}, &checked, &errb, false, net); code != verifier.ExitOK {
+			t.Errorf("check of the samplesheet of %s: exit %d\n%s\n%s", accession, code, checked.String(), errb.String())
+		}
+	}
+}
+
+func TestASampleOfGEOWithoutOneOfItsRunsIsSaidToBeIncomplete(t *testing.T) {
+	server, net := seriesOfGEO(t)
+	server.AddRun("GSE100", "SRR0000014", "SINGLE")
+	server.Declare("SRR0000014", "experiment_alias", "GSM1")
+	server.Fail("SRR0000013", "SRR0000013.fastq.gz", http.StatusNotFound)
+	dir := t.TempDir()
+	code, out, errs := get(t, net, "--dir", dir, "--color", "never", "--permissive", "GSE100")
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+	}
+	for _, want := range []string{
+		"samplesheet.csv (2 runs)",
+		"SRR0000013 not in the samplesheet: SRR0000013.fastq.gz is not done; without it the sample GSM2 is incomplete\n",
+		"SRR0000014 not in the samplesheet: the source lists no FASTQ file to download; without it the sample GSM1 is incomplete\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+
+	if code, out, _ := get(t, net, "--dir", t.TempDir(), "--color", "never", "--permissive", "SRR0000013"); code != verifier.ExitOK || strings.Contains(out, "without it the sample") {
+		t.Errorf("a run asked for by its own number: exit %d\n%s", code, out)
+	}
+}
+
 func TestASeriesOfGEOWithoutRunsSaysWhatItMayBe(t *testing.T) {
 	_, net := seriesOfGEO(t)
 	dir := t.TempDir()

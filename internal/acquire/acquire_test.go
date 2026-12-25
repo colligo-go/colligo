@@ -3,6 +3,7 @@ package acquire
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/fsfake"
+	"github.com/colligo-go/colligo/internal/samplesheet"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -308,7 +310,7 @@ func TestRunWithAnUnpairedFileKeepsItsPairInTheSamplesheet(t *testing.T) {
 	if len(res.Entries) != 1 || res.Entries[0].Fastq2 == nil || !strings.HasSuffix(res.Entries[0].Fastq1.String(), "_1.fastq.gz") {
 		t.Fatalf("entries %+v", res.Entries)
 	}
-	if len(res.Excluded) != 1 || !strings.Contains(res.Excluded[0].Reason, "SRR0000004.fastq.gz is not") {
+	if len(res.Excluded) != 1 || !strings.Contains(res.Excluded[0].Reason, "SRR0000004.fastq.gz is not") || strings.Contains(res.Excluded[0].Reason, "incomplete") {
 		t.Fatalf("excluded %+v", res.Excluded)
 	}
 	lock, _ := s.file("colligo.lock")
@@ -487,6 +489,43 @@ func TestRunWithAFileThatFailsItsChecksHasNoLine(t *testing.T) {
 	got, excluded := entries(decl, r)
 	if len(got) != 0 || len(excluded) != 1 || !strings.Contains(excluded[0].Reason, "fails a check") {
 		t.Fatalf("entries %+v, excluded %+v", got, excluded)
+	}
+}
+
+func TestTheLinesOfTheSamplesheetAreInTheOrderOfTheNumberOfTheSample(t *testing.T) {
+	runs := []model.Sample{
+		{Accession: "SRR9999997"},
+		{Accession: "SRR9999998", GEOSample: "GSM10000000"},
+		{Accession: "SRR9999999", GEOSample: "GSM9999999"},
+		{Accession: "SRR10000000", GEOSample: "GSM10000000"},
+	}
+	file := func(run string) secret.Name { return secret.NewName("/study/" + run + ".fastq.gz") }
+	var r Result
+	for _, run := range runs {
+		r.Files = append(r.Files, File{Run: run.Accession, Declared: model.Artifact{Name: secret.NewName(run.Accession + ".fastq.gz")}, Name: file(run.Accession), Status: model.StatusDone})
+		r.Report.Files = append(r.Report.Files, &verifier.FileReport{Name: file(run.Accession), Status: verifier.StatusVerified})
+	}
+	for _, c := range []struct {
+		asked string
+		want  []samplesheet.Entry
+	}{
+		{"PRJNA1", []samplesheet.Entry{
+			{Sample: "SRR9999997", Fastq1: file("SRR9999997")},
+			{Sample: "SRR9999998", Fastq1: file("SRR9999998")},
+			{Sample: "SRR9999999", Fastq1: file("SRR9999999")},
+			{Sample: "SRR10000000", Fastq1: file("SRR10000000")},
+		}},
+		{"GSE1", []samplesheet.Entry{
+			{Sample: "GSM9999999", Fastq1: file("SRR9999999")},
+			{Sample: "SRR9999997", Fastq1: file("SRR9999997")},
+			{Sample: "GSM10000000", Fastq1: file("SRR9999998")},
+			{Sample: "GSM10000000", Fastq1: file("SRR10000000")},
+		}},
+	} {
+		got, excluded := entries(verifier.Declaration{Accession: c.asked, Samples: runs}, r)
+		if len(excluded) != 0 || !slices.Equal(got, c.want) {
+			t.Errorf("%s: lines %+v and excluded %+v, want %+v", c.asked, got, excluded, c.want)
+		}
 	}
 }
 

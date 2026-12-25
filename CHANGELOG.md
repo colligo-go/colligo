@@ -17,6 +17,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `colligo verify --scrub` begins with the files that more results were made from, as Scribo recorded them in the database that both tools share, and still reads every file in time.
 - An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
 - `get`, `check --source`, `fetch` and `recheck` take the number of a GEO series or sample, as in `colligo get GSE12345`. The ENA has the reads under the names that GEO gave them, so one request finds them. A number without runs says what it may be: a SuperSeries, which only joins other series, or a microarray, which has no reads.
+- The `samplesheet.csv` of a GEO series or sample names each line by its `GSM`, so nf-core/rnaseq joins the runs of one sample. With `--permissive`, a run left out says when its sample is incomplete without it.
 - Library: `model.Sample` has `GEOSample`, the `GSM` of a run, and `LibraryStrategy` and `LibrarySource`, what the source says was sequenced.
 - The weekly drift job asks the archives about five known runs, since the list that says which runs were withdrawn is documented nowhere. An archive that is out of reach no longer hides the drift of another.
 

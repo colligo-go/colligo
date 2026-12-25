@@ -160,6 +160,8 @@ GEO keeps the description of a study, and its reads are in the SRA, which the EN
 
 Measured on 2026-12-24 and 25: of 100 series of RNA-seq drawn at random, 88 open by their number and 3 only by the BioProject that their page names; 7 of the other 9 are a SuperSeries, which only joins other series. In 10,543 runs of 170 series, the name of the experiment always begins with the `GSM`, and the names Colligo asks for find every run of every sample. What this route does not give is the supplementary files of GEO and the description of the samples.
 
+Who asks for a number of GEO gets the samples of GEO: `colligo get` names each line of the samplesheet by its `GSM`, as the paper and its table of samples do, and the pipeline joins the runs of one `GSM`, which are one library sequenced more than once. 786 of the 11,188 samples of those series have several runs. Asked for by any other number the lines keep the run accession, the identity of a sample in the study database and in `CONTRACT.md` §3. A result named by a `GSM` is therefore not found there by that name.
+
 ### Structural validation before the rename
 
 The `.part` only becomes the final name after checksum **and** structural validation. This means that the existence of the file under the final name is itself an assertion: "this file passed everything". No downstream pipeline can pick up a half-validated file by accident, because it does not exist under that name.
