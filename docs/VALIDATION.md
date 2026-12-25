@@ -108,6 +108,7 @@ Fixed afterwards: a dot before `R1`/`R2` is now a mate suffix. Beside ERR1389001
 | `--debug check --json --source ena:DRR021374` against the real ENA | one request logged (endpoint without query, status 200, 820 ms, `text/plain`, 342 bytes, BLAKE3 of the body, 1 run parsed); stdout is the JSON document alone |
 | `--md5sum` with the list that the GSA publishes of `CRA002849` (81 files) and the two files of its run `CRR147692`, on 2026-12-25 | both MD5 are the ones of the list, the mates are compared, the 79 other files are mentioned, exit 0; 84,199 reads per mate, 20,291,959 and 21,133,949 bases, the numbers of `zcat` and `awk` |
 | the same list alone | 2 files verified and 79 not found, exit 2 |
+| `--md5sum` with the list of `CRA002013` and its `CRR075604.fasta.gz`, a plain-text FASTA that the GSA publishes under this name, on 2026-12-25 | at first `magic_mismatch`, exit 2, with the advice to download it again; now its MD5 is the one of the list, its content is checked, and the name is the advisory `extension_mismatch`, exit 0 |
 
 ## `colligo get`
 

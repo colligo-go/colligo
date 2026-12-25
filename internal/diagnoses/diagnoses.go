@@ -109,7 +109,7 @@ var catalogue = []Entry{
 		ID: MagicMismatch, Mode: "M3", Severity: model.Fatal,
 		Observation: "The name says {declared}, but the first bytes say {observed}.",
 		Cause:       "The file is not what its name or declaration claims, usually an error page or the wrong file saved under that name.",
-		Action:      "Do not use the file. Download it again from the source and compare with the published checksum.",
+		Action:      "Do not use the file as it is. Compare it with the checksum its source publishes (--source, --md5sum or --expected md5=…): a match shows that the source gave it this name. Otherwise download it again.",
 	},
 	{
 		ID: ChecksumMismatch, Mode: "M4", Severity: model.Fatal,

@@ -135,12 +135,20 @@ func TestAnMD5HoldsAFileThatColligoDoesNotRead(t *testing.T) {
 		"noeof.fastq.bgz":   {withoutEOFBlock(bgzfOf(t, fastqText("SRR1", 5, "ACGT"))), ""},
 		"open.fa":           {[]byte(">chr1\nACGT"), ""},
 		"a_1.fastq.gz.html": {page, ""},
+		"contigs.fasta.gz":  {[]byte(">MR11\r\nCATGCTTA\r\n\r\n"), ""},
+		"matrix.mtx.gz":     {[]byte("%%MatrixMarket matrix\n"), ""},
+		"cut.fastq.gz":      {fastqText("SRR1", 5, "ACGT")[:35], diagnoses.StructureInvalid},
+		"zeros.fastq.gz":    {make([]byte, 64), diagnoses.FormatUnknown},
 	} {
 		here := map[string][]byte{name: c.data}
 		rep := listCheck(t, t.TempDir(), here, here)
 		if got := failed(rep.Files[0]); c.failed == "" && rep.ExitCode(false) != ExitOK || c.failed != "" && !slices.Contains(got, c.failed) {
 			t.Errorf("%s: exit %d, failed %v, want %q", name, rep.ExitCode(false), got, c.failed)
 		}
+	}
+	plain := map[string][]byte{"matrix.mtx.gz": []byte("%%MatrixMarket matrix\n")}
+	if notes := failures(listCheck(t, t.TempDir(), plain, plain), diagnoses.ExtensionMismatch); len(notes) != 1 || notes[0].Observed != "not compressed" {
+		t.Errorf("a plain file named .gz: %+v", notes)
 	}
 	if f := run(t, Options{}, write(t, t.TempDir(), "report.html", page)).Files[0]; !slices.Equal(failed(f), []string{diagnoses.HTMLBody}) {
 		t.Errorf("without a list or a lock, a web page is not data: %v", failed(f))

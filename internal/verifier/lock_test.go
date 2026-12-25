@@ -195,7 +195,8 @@ func TestALockPinsAFileColligoCannotRead(t *testing.T) {
 func TestAFileThatOnlyItsHashShowsToBeWholeStaysThePinnedOne(t *testing.T) {
 	fasta := []byte(">chr1\nACGTACGT\n>chr2\nTTTT")
 	blocks := withoutEOFBlock(bgzfOf(t, fastqText("SRR1", 5, "ACGT")))
-	rep := lockCheck(t, t.TempDir(), map[string]string{"open.fa": pinOf(t, fasta), "noeof.fastq.bgz": pinOf(t, blocks)}, map[string][]byte{"open.fa": fasta, "noeof.fastq.bgz": blocks})
+	rep := lockCheck(t, t.TempDir(), map[string]string{"open.fa": pinOf(t, fasta), "noeof.fastq.bgz": pinOf(t, blocks), "plain.fa.gz": pinOf(t, fasta)},
+		map[string][]byte{"open.fa": fasta, "noeof.fastq.bgz": blocks, "plain.fa.gz": fasta})
 	if rep.ExitCode(false) != ExitOK {
 		t.Fatalf("exit %d: %+v", rep.ExitCode(false), rep.Files)
 	}

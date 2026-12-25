@@ -6,6 +6,7 @@ package verifier
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
@@ -100,9 +101,12 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 	if exp.Lock != nil {
 		out = append(out, lockedBytes(*exp.Lock, res))
 	}
+	integrity := integrityStage(res, exp, withHashes)
 	stages := []stage{
-		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer, declared) }},
-		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
+		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion {
+			return magicStage(res, wantContainer, declared, wholeFileConfirmedBy(slices.Concat(out, integrity)))
+		}},
+		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrity }},
 		{ids: []string{diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
 			return structureStage(name, res, declared, wholeFileConfirmedBy(out))
 		}},
@@ -120,7 +124,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 	return out
 }
 
-func magicStage(res facts.Result, wantContainer, declared string) []model.Assertion {
+func magicStage(res facts.Result, wantContainer, declared, confirmedBy string) []model.Assertion {
 	if res.Content == format.ContentHTML && declared != format.ContentHTML {
 		return []model.Assertion{newAssertion(diagnoses.HTMLBody, false, diagnoses.Values{Declared: wantContainer, Observed: "html"})}
 	}
@@ -128,14 +132,14 @@ func magicStage(res facts.Result, wantContainer, declared string) []model.Assert
 	if wantContainer == format.ContainerNone {
 		return out
 	}
-	switch {
-	case res.Container == format.ContainerNone:
-		out = append(out, newAssertion(diagnoses.MagicMismatch, false, diagnoses.Values{
-			Declared: wantContainer, Observed: "no gzip magic bytes (1f 8b) at the start"}))
-	default:
-		out = append(out, newAssertion(diagnoses.MagicMismatch, true, diagnoses.Values{Declared: wantContainer, Observed: res.Container}))
+	observed, passed := res.Container, true
+	if res.Container == format.ContainerNone {
+		observed, passed = "no gzip magic bytes (1f 8b) at the start", false
+		if confirmedBy != diagnoses.SizeMismatch {
+			observed, passed = settled(observed, confirmedBy)
+		}
 	}
-	return out
+	return append(out, newAssertion(diagnoses.MagicMismatch, passed, diagnoses.Values{Declared: wantContainer, Observed: observed}))
 }
 
 func integrityStage(res facts.Result, exp Expected, withHashes bool) []model.Assertion {
@@ -210,18 +214,22 @@ func wholeFileConfirmedBy(as []model.Assertion) string {
 	return ""
 }
 
+func settled(observed, confirmedBy string) (string, bool) {
+	switch confirmedBy {
+	case diagnoses.ChecksumMismatch:
+		return observed + "; the whole file matches its checksum", true
+	case diagnoses.LockMismatch:
+		return observed + "; the file is the one the lock pins", true
+	case diagnoses.SizeMismatch:
+		return observed + "; the file has the declared size", true
+	}
+	return observed, false
+}
+
 func eofBlockAssertion(present bool, confirmedBy string) model.Assertion {
-	observed, passed := "present", present
-	switch {
-	case present:
-	case confirmedBy == diagnoses.ChecksumMismatch:
-		observed, passed = "absent; the whole file matches its checksum", true
-	case confirmedBy == diagnoses.LockMismatch:
-		observed, passed = "absent; the file is the one the lock pins", true
-	case confirmedBy == diagnoses.SizeMismatch:
-		observed, passed = "absent; the file has the declared size", true
-	default:
-		observed = "absent"
+	observed, passed := "present", true
+	if !present {
+		observed, passed = settled("absent", confirmedBy)
 	}
 	return newAssertion(diagnoses.BGZFEOFMissing, passed, diagnoses.Values{Declared: "end-of-file block", Observed: observed})
 }
@@ -370,6 +378,8 @@ func countStage(res facts.Result, exp Expected) []model.Assertion {
 
 func describe(container, content string) string {
 	switch {
+	case container == format.ContainerNone && content == "":
+		return "not compressed"
 	case content == "" || content == format.ContentUnknown:
 		return container
 	case container == format.ContainerNone:

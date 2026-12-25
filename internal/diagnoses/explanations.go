@@ -41,8 +41,8 @@ var explanations = map[string]Explanation{
 	},
 	MagicMismatch: {
 		Means:   "The first bytes of the file do not match what its name or its declared format says, such as a .gz file that is not gzip.",
-		Why:     "The file was renamed, the wrong file was saved under this name, or an error page replaced the data.",
-		Do:      "Do not use the file. Download it again from the source and compare it with the published checksum.",
+		Why:     "The file was renamed, the wrong file was saved under this name, or an error page replaced the data. Now and then an archive itself publishes a plain file under a .gz name.",
+		Do:      "Do not use the file as it is. Compare it with what its source publishes: 'colligo check --md5sum <list> <file>' with the MD5 list that came with it, '--expected md5=<checksum>', or '--source <accession>'. If the checksum matches, the source gave the file this name, and Colligo goes on to check its content. If it does not, download the file again.",
 		Confirm: "'file name' prints what the file really is. 'head -c 16 file | od -c' shows the first bytes: a gzip file starts with the two bytes 1f 8b.",
 	},
 	ChecksumMismatch: {

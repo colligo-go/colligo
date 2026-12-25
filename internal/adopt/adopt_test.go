@@ -255,6 +255,7 @@ func TestALinkInsideTheStudyIsAFileOfItsOwn(t *testing.T) {
 func TestWhatAnAdoptionEndsIn(t *testing.T) {
 	whole := reads(t, "SRR0000001", 'A')
 	cut := whole[:len(whole)/2]
+	plain := []byte(">MR11\r\nCATGCTTA\r\n\r\n")
 	for name, c := range map[string]struct {
 		file     string
 		data     []byte
@@ -277,6 +278,8 @@ func TestWhatAnAdoptionEndsIn(t *testing.T) {
 		"a format written with its gz":      {"calls", whole, "", "FQ.gz", Adopted, model.StatusAdopted, verifier.ExitOK, "fastq", true},
 		"declared as what it is not":        {"x.dat", whole, "", "sra", Invalid, model.StatusInvalid, verifier.ExitIncomplete, "sra", false},
 		"declared as what colligo can read": {"x.dat", []byte("not a sequence\n"), "", "fasta", Invalid, model.StatusInvalid, verifier.ExitIncomplete, "fasta", true},
+		"plain under a gz name":             {"x.fasta.gz", plain, "", "", Invalid, model.StatusInvalid, verifier.ExitFatal, "fasta", true},
+		"plain, and its source named it gz": {"x.fasta.gz", plain, md5Of(plain), "", Done, model.StatusDone, verifier.ExitOK, "fasta", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStudy(t)
