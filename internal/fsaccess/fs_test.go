@@ -167,7 +167,8 @@ func TestOSErrorsNeverCarryThePath(t *testing.T) {
 	_, err1 := fsaccess.OS{}.OpenWrite(inside)
 	err2 := fsaccess.OS{}.SyncDir(inside.Raw)
 	err3 := fsaccess.OS{}.Rename(inside.Raw, secret.NewName(filepath.Join(dir, "other")).Raw)
-	for _, err := range []error{err1, err2, err3} {
+	_, err4 := fsaccess.OS{}.Create(inside)
+	for _, err := range []error{err1, err2, err3, err4} {
 		if err == nil || strings.Contains(err.Error(), "SENTINEL-PATH") {
 			t.Errorf("error %v", err)
 		}
@@ -188,6 +189,36 @@ func TestOSErrorsNeverCarryThePath(t *testing.T) {
 	}
 	if err := f.Truncate(0); err == nil || strings.Contains(err.Error(), "SENTINEL-PATH") {
 		t.Errorf("truncate error %v", err)
+	}
+}
+
+func TestCreateMakesANewFileInThePlaceOfTheOldOne(t *testing.T) {
+	for name, tc := range filesystems(t) {
+		t.Run(name, func(t *testing.T) {
+			p := secret.NewName(filepath.Join(tc.dir, "colligo.lock.tmp"))
+			write(t, tc.fsys, p, "left by a killed run")
+			old, err := tc.fsys.Open(p.Raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer old.Close()
+			f, err := tc.fsys.Create(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteAt([]byte("new"), 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := readWhole(t, tc.fsys, p); got != "new" {
+				t.Errorf("content %q", got)
+			}
+			if size, err := old.Size(); err != nil || size != int64(len("left by a killed run")) {
+				t.Errorf("the old file was written: size %d %v", size, err)
+			}
+		})
 	}
 }
 

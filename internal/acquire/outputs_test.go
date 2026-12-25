@@ -22,8 +22,7 @@ func TestAFailedWriteOfAnOutputLeavesTheOldOneOrTheNewOneWhole(t *testing.T) {
 		base string
 		err  error
 	}{
-		{fsfake.OpOpenWrite, "samplesheet.csv.tmp", syscall.EACCES},
-		{fsfake.OpTruncate, "samplesheet.csv.tmp", syscall.EIO},
+		{fsfake.OpCreate, "samplesheet.csv.tmp", syscall.EACCES},
 		{fsfake.OpWrite, "samplesheet.csv.tmp", syscall.ENOSPC},
 		{fsfake.OpWrite, "samplesheet.csv.tmp", fsfake.ErrShortWrite},
 		{fsfake.OpSync, "samplesheet.csv.tmp", syscall.EIO},

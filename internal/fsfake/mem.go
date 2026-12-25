@@ -92,6 +92,14 @@ func (m *Mem) OpenWrite(n fsaccess.Name) (fsaccess.File, error) {
 	return &memFile{m: m, node: node}, nil
 }
 
+func (m *Mem) Create(n fsaccess.Name) (fsaccess.File, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	node := m.newNode()
+	m.names[filepath.Clean(fsaccess.Reveal(n.Raw))] = node
+	return &memFile{m: m, node: node}, nil
+}
+
 func (m *Mem) Exists(p fsaccess.Path) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

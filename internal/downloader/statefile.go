@@ -106,14 +106,11 @@ func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
 }
 
 func (s *StateFile) writeTemp(temp secret.Name, raw []byte) (err error) {
-	f, err := s.fs.OpenWrite(temp)
+	f, err := s.fs.Create(temp)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
 	n, err := f.WriteAt(raw, 0)
 	if err != nil {
 		return err

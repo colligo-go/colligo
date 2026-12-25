@@ -3,12 +3,15 @@ package downloader
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/fsfake"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -152,7 +155,7 @@ func TestStateFileLargerThanTheBoundIsRefused(t *testing.T) {
 }
 
 func TestStateFileCommitFailuresAreJournalErrors(t *testing.T) {
-	for _, kind := range []fsfake.OpKind{fsfake.OpOpenWrite, fsfake.OpTruncate, fsfake.OpWrite, fsfake.OpSync, fsfake.OpReplace, fsfake.OpSyncDir} {
+	for _, kind := range []fsfake.OpKind{fsfake.OpCreate, fsfake.OpWrite, fsfake.OpSync, fsfake.OpReplace, fsfake.OpSyncDir} {
 		t.Run(string(kind), func(t *testing.T) {
 			faulty := fsfake.NewFaulty(fsfake.NewMem(), func(op fsfake.Op) error {
 				if op.Kind == kind {
@@ -250,6 +253,27 @@ func TestOnlyEveryGroupVerifiedMovesOnToVerifying(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := next.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStateFileCommitNeverWritesIntoTheTemporaryFileThatWasThere(t *testing.T) {
+	dir := t.TempDir()
+	other := filepath.Join(dir, "precious.txt")
+	if err := os.WriteFile(other, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name := secret.NewName(filepath.Join(dir, "x.colligo.json"))
+	if err := os.Link(other, filepath.Join(dir, "x.colligo.json.tmp")); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	if err := NewStateFile(fsaccess.OS{}, name).Commit(context.Background(), NewState(), Durable); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := os.ReadFile(other); err != nil || string(held) != "mine" {
+		t.Fatalf("the file of the other name was written: %v %q", err, held)
+	}
+	if _, err := NewStateFile(fsaccess.OS{}, name).Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }

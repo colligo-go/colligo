@@ -20,6 +20,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `colligo attest` reads a manifest of at most 256 MiB, about 300 thousand files, and `colligo manifest export` writes none larger.
 - The bioconda recipe draft pins the `v0.4.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.4.0`.
 
+### Fixed
+
+- The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
+
 ## [0.4.0] - 2026-12-24
 
 Slice 4: the data that did not come through Colligo. `colligo adopt` takes files already on disk under the custody of a study, and `verify --scrub` reads every night the ones left unread the longest. `colligo lock` and `check --lock` hold an analysis to the exact files it used, and `manifest export` with `attest` shows whether a copy is the one that was sent and which 8 MiB groups differ. `--connections` brings one file over several connections. A damage, or a check that a downloaded file failed, now stays an error of the study until it is solved. A study of `v0.3.0` opens as it is. Tried on archives of the SRA, on ENA runs and on two releases of GENCODE (`docs/VALIDATION.md`).

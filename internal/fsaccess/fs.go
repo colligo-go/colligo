@@ -60,6 +60,9 @@ type FS interface {
 	// OpenWrite opens for reading and writing, creating the file when it is
 	// missing, never truncating it and never following a symbolic link.
 	OpenWrite(n Name) (File, error)
+	// Create makes a new file at n in the place of what has that name, a
+	// link included, and never opens a file that was there.
+	Create(n Name) (File, error)
 	Exists(p Path) (bool, error)
 	// Rename never replaces: when the target exists it fails with an error
 	// that matches fs.ErrExist, and both names keep their files.
@@ -151,6 +154,18 @@ func (OS) OpenWrite(n Name) (File, error) {
 	return osFile{f}, nil
 }
 
+func (OS) Create(n Name) (File, error) {
+	if err := os.Remove(Reveal(n.Raw)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, sanitize(err)
+	}
+	perm, _ := permissions(n)
+	f, err := os.OpenFile(Reveal(n.Raw), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return nil, sanitize(err)
+	}
+	return osFile{f}, nil
+}
+
 func (OS) Exists(p Path) (bool, error) {
 	_, err := os.Lstat(Reveal(p))
 	switch {
@@ -208,7 +223,7 @@ func (t temporary) Raw(a FSAccess) string { return t.Name.Raw(a) + ".tmp" }
 // bytes and the name are on the disk.
 func WriteAtomically(fsys FS, n Name, data []byte) (err error) {
 	temp := temporary{n}
-	f, err := fsys.OpenWrite(temp)
+	f, err := fsys.Create(temp)
 	if err != nil {
 		return err
 	}
@@ -217,9 +232,6 @@ func WriteAtomically(fsys FS, n Name, data []byte) (err error) {
 			err = closeErr
 		}
 	}()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
 	if written, err := f.WriteAt(data, 0); err != nil || written != len(data) {
 		return errors.Join(err, shortWrite(written, len(data)))
 	}

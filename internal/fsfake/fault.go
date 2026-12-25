@@ -13,6 +13,7 @@ type OpKind string
 
 const (
 	OpOpenWrite OpKind = "open-write"
+	OpCreate    OpKind = "create"
 	OpWrite     OpKind = "write"
 	OpSync      OpKind = "sync"
 	OpTruncate  OpKind = "truncate"
@@ -96,6 +97,17 @@ func (f *Faulty) OpenWrite(n fsaccess.Name) (fsaccess.File, error) {
 		return nil, err
 	}
 	file, err := f.inner.OpenWrite(n)
+	if err != nil {
+		return nil, err
+	}
+	return &faultyFile{fs: f, inner: file, base: baseOf(n.Raw)}, nil
+}
+
+func (f *Faulty) Create(n fsaccess.Name) (fsaccess.File, error) {
+	if err := f.check(OpCreate, baseOf(n.Raw), 0, 0); err != nil {
+		return nil, err
+	}
+	file, err := f.inner.Create(n)
 	if err != nil {
 		return nil, err
 	}

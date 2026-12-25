@@ -70,3 +70,19 @@ func TestWhatARestrictedNameCreatesIsForItsOwnerAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestATemporaryFileLeftBehindGivesItsPermissionsToNoFile(t *testing.T) {
+	lock := created{filepath.Join(t.TempDir(), "colligo.lock"), true}
+	if err := os.WriteFile(lock.path+".tmp", []byte("left by a killed run, and longer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAtomically(OS{}, lock, []byte("content")); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeOf(t, lock.path); got != 0o600 {
+		t.Errorf("mode %04o, want 0600", got)
+	}
+	if raw, err := os.ReadFile(lock.path); err != nil || string(raw) != "content" {
+		t.Errorf("%q %v", raw, err)
+	}
+}
