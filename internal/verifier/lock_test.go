@@ -163,7 +163,7 @@ func TestALockPinsAFileColligoCannotRead(t *testing.T) {
 	bam, sra := bamBytes(t), []byte("NCBI.sra and the rest")
 	matrix := gzipped(t, []byte("%%MatrixMarket matrix coordinate\n"))
 	dir := t.TempDir()
-	files := map[string][]byte{"x.bam": bam, "x.sra": sra, "matrix.mtx.gz": matrix, "x.h5ad": []byte("\x89HDF\r\n and the rest")}
+	files := map[string][]byte{"x.bam": bam, "x.sra": sra, "matrix.mtx.gz": matrix, "x.h5ad": []byte("\x89HDF\r\n and the rest"), "a_fastqc.html": []byte("<!DOCTYPE html><html></html>")}
 	lines := map[string]string{}
 	for name, data := range files {
 		lines[name] = pinOf(t, data)
@@ -178,7 +178,7 @@ func TestALockPinsAFileColligoCannotRead(t *testing.T) {
 			t.Errorf("%s: %+v does not say that the content was not checked", f.Name, said)
 		}
 	}
-	entries := map[string]string{"x.bam": "bgzf", "x.sra": "", "matrix.mtx.gz": "gzip", "x.h5ad": ""}
+	entries := map[string]string{"x.bam": "bgzf", "x.sra": "", "matrix.mtx.gz": "gzip", "x.h5ad": "", "a_fastqc.html": ""}
 	for name, want := range entries {
 		f := run(t, Options{Unread: true}, secret.NewName(filepath.Join(dir, name))).Files[0]
 		if got := LockEntry(f.Name, f.Result, nil); got.Format != want || f.Status != StatusVerified {

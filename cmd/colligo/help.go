@@ -39,6 +39,8 @@ var helpTexts = map[string]helpText{
 			"find . -name '*.fastq.gz' | colligo check --files-from -",
 			"colligo check --samplesheet samples.csv  check an nf-core samplesheet against the files it lists",
 			"colligo check --lock colligo.lock        check that the files are the ones an analysis pinned",
+			"colligo check --md5sum md5sum.txt        check every file that the MD5 list of a download names",
+			"colligo check --md5sum md5sum.txt *.gz   compare with it only the files you have",
 		},
 	},
 	"validate": {

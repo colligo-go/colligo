@@ -1,0 +1,280 @@
+{
+  "schema_version": 2,
+  "files": [
+    {
+      "path": "<dir>/CRR900001/CRR900001_r1.fastq",
+      "status": "verified",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01",
+      "md5": "cfdc92bfde6b1939697630f8fcb6c7e4",
+      "sha256": "928a05cba80f9b59a8f9235fd13cda3b2134627219f7fa854180ffd2edda0ebd",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "checksum_mismatch",
+          "mode": "M4",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "cfdc92bfde6b1939697630f8fcb6c7e4",
+          "observed": "cfdc92bfde6b1939697630f8fcb6c7e4"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "pair_count",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "20",
+          "observed": "20"
+        },
+        {
+          "id": "pair_ids",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "first=S.1 last=S.20",
+          "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "ee5867a6e8c6",
+          "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
+        }
+      ]
+    },
+    {
+      "path": "<dir>/CRR900001/CRR900001_r2.fastq",
+      "status": "verified",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "667bd37c162b11f8d7337f3a42a491455799563b1011b08c1280d6689d7c0a5a",
+      "md5": "74559fac1c7b01ce83db6bb8b276b8dc",
+      "sha256": "d0f9799a78d6e8638441e4564d52df8cb6c1c1fa2ccec1e4b21cbc6644a70beb",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "checksum_mismatch",
+          "mode": "M4",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "74559fac1c7b01ce83db6bb8b276b8dc",
+          "observed": "74559fac1c7b01ce83db6bb8b276b8dc"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        },
+        {
+          "id": "pair_count",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "20",
+          "observed": "20"
+        },
+        {
+          "id": "pair_ids",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "first=S.1 last=S.20",
+          "observed": "first=S.1 last=S.20"
+        },
+        {
+          "id": "pair_order",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "ee5867a6e8c6",
+          "observed": "ee5867a6e8c6"
+        },
+        {
+          "id": "pair_same_reads",
+          "mode": "M5",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "different",
+          "observed": "different"
+        }
+      ]
+    },
+    {
+      "path": "<dir>/CRR900001/extra.fa",
+      "status": "verified",
+      "container": "none",
+      "content": "fasta",
+      "size": 67,
+      "blake3_root": "37b2ba06f1dc1bffc3e89a10bc55d9f99666a600a4a82775d2a36636ecc8090b",
+      "md5": "136b6b42efb1ae7985f114433a8d637a",
+      "sha256": "5e889b8746992917fc5dafc99d33e5fff362a8baec863b4f4aaf36e8dc2dd203",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "sequence_name_repeated",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "each name once",
+          "observed": ""
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fasta"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fasta",
+          "observed": "fasta"
+        },
+        {
+          "id": "checksum_mismatch",
+          "mode": "M4",
+          "severity": "fatal",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "not_listed",
+          "declared": "",
+          "observed": ""
+        }
+      ]
+    }
+  ],
+  "exit_code": 0
+}

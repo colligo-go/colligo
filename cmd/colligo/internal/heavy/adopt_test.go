@@ -177,6 +177,36 @@ func TestAdoptOfFilesGivenOneByOne(t *testing.T) {
 	contains(t, stdout, "✗ b.fastq.gz  invalid: the last adopt found structure_invalid (blocking)", "INCOMPLETE  not every adopted file is under custody")
 }
 
+func TestAdoptTakesTheMD5OfTheListThatCameWithTheFiles(t *testing.T) {
+	c := newCLI(t, publicEGA)
+	one, two := enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A')), enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'C'))
+	files := []string{c.put("raw/CRR1/CRR1_f1.fq.gz", one), c.put("raw/CRR1/CRR1_r2.fq.gz", two)}
+	var lines string
+	for _, f := range []struct {
+		name string
+		data []byte
+	}{{"CRR1_f1.fq.gz", one}, {"CRR1_r2.fq.gz", two}, {"CRR1.sra", nil}} {
+		sum := md5.Sum(f.data)
+		lines += hex.EncodeToString(sum[:]) + "\t/CRA1/CRR1/" + f.name + "\n"
+	}
+	sums := c.put("raw/md5sum.txt", []byte(lines))
+	list := c.put("raw/list.csv", []byte("path,sample\nCRR1/CRR1_f1.fq.gz,S1\nCRR1/CRR1_r2.fq.gz,S1\n"))
+	base := []string{"--source", "ega", "--experiment", "EGAD1", "--md5sum", sums}
+	for name, args := range map[string][]string{"files": append([]string{"--sample", "S1"}, files...), "a list of files": {"--manifest", list}} {
+		code, stdout, stderr := c.adopt(append(base, args...)...)
+		if code != verifier.ExitOK || !strings.Contains(stdout, ": 2 done\n") || strings.Contains(stdout, "no MD5 to compare with") {
+			t.Errorf("%s: exit %d\n%s%s", name, code, stdout, stderr)
+		}
+		c.edit(`DELETE FROM files`)
+	}
+	c.put("raw/CRR1/CRR1_r2.fq.gz", one)
+	code, stdout, _ := c.adopt(append(base, "--manifest", list)...)
+	if code != verifier.ExitFatal {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	contains(t, stdout, "1 done, 1 failed", "✗ raw/CRR1/CRR1_r2.fq.gz  failed: checksum_mismatch: ")
+}
+
 func TestWhatAnAdoptNoticesIsSaidFileByFile(t *testing.T) {
 	c := newCLI(t, publicEGA)
 	one, two := enafake.FASTQ("S1", 20, 50, 'A'), enafake.FASTQ("S1", 20, 50, 'C')
@@ -210,6 +240,8 @@ func TestAnAdoptThatCannotStartAdoptsNothing(t *testing.T) {
 	data := enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A'))
 	one, two := c.put("a.fastq.gz", data), c.put("b.fastq.gz", data)
 	list := c.put("list.csv", []byte("path,sample\nabsent.fastq.gz,S1\na.fastq.gz,S1\n"))
+	sum := md5.Sum(data)
+	sums := c.put("md5sum.txt", []byte(hex.EncodeToString(sum[:])+"  a.fastq.gz\n"))
 	base := []string{"--source", "ega", "--experiment", "EGAD1"}
 	for name, tc := range map[string]struct {
 		args []string
@@ -220,6 +252,9 @@ func TestAnAdoptThatCannotStartAdoptsNothing(t *testing.T) {
 		"no sample":                    {append(base, one), "--sample names the sample"},
 		"no file":                      {append(base, "--sample", "S1"), "give the files to adopt"},
 		"one MD5 for two files":        {append(base, "--sample", "S1", "--md5", strings.Repeat("0", 32), one, two), "--md5 is of one file"},
+		"an MD5 and a list of them":    {append(base, "--sample", "S1", "--md5", strings.Repeat("0", 32), "--md5sum", sums, one), "--md5 is the MD5 of the file, and --md5sum the list"},
+		"no line for a file":           {append(base, "--sample", "S1", "--md5sum", sums, one, two), "b.fastq.gz: the list of MD5 does not name it"},
+		"no list of MD5 there":         {append(base, "--sample", "S1", "--md5sum", sums+"x", one), "list " + sums + "x: "},
 		"a list and a file":            {append(base, "--manifest", list, one), "--manifest lists every file"},
 		"a list and a sample":          {append(base, "--manifest", list, "--sample", "S1"), "--manifest lists every file"},
 		"a list and a format":          {append(base, "--manifest", list, "--format", "vcf"), "--manifest lists every file"},

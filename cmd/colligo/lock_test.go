@@ -199,7 +199,7 @@ func TestALockCheckFailsClosed(t *testing.T) {
 		"--format does not apply to --lock":       {"--lock", lock, "--format", "fastq"},
 		"--lock and --source cannot be combined":  {"--lock", lock, "--source", "ena"},
 		"the lock lists the files; no other path": {"--lock", lock, "a.fastq"},
-		"it was given without --lock":             {"--root", dir, "a.fastq"},
+		"--lock or --md5sum are, and neither was": {"--root", dir, "a.fastq"},
 		"colligo.lock line 2: a merge conflict":   {"--lock", broken},
 		"gone.lock does not exist":                {"--lock", filepath.Join(dir, "gone.lock")},
 	} {

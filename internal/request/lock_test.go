@@ -47,7 +47,7 @@ func TestALockThatCannotBeUsedIsAUsageError(t *testing.T) {
 		"--lock and --source cannot be":           {Lock: &lock, Source: "ena:SRR1"},
 		"--recursive does not apply":              {Lock: &lock, Recursive: true},
 		"--root says where the files of --lock":   {Root: &root, Paths: paths},
-		"--root says where the files of --lock a": {Root: &root},
+		"--root says where the files of --lock o": {Root: &root},
 	} {
 		_, err := request.Resolve(context.Background(), in)
 		if msg := usageMessage(t, err); !strings.Contains(msg, want) {

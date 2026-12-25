@@ -1,0 +1,35 @@
+✗ FAILED  list: 2 of 3 files failed a check  exit 2
+
+✗ checksum_mismatch · fatal · M4
+  Problem  The MD5 is 001941981a808de97ae12aacead6dd39, but 74559fac1c7b01ce83db6bb8b276b8dc was expected.
+           in CRR900001_r2.fastq
+  Likely   (hypothesis) The bytes on disk differ from the bytes the source published: truncated or corrupted transfer, or a different file.
+  Do       Download the file again and compare the checksum before using it.
+✗ read_failed · fatal · M10
+  Problem  The file could not be read: open: no such file or directory (listed in list line 3).
+           in CRR900001.sra
+  Likely   (hypothesis) The disk, the network filesystem or the permissions failed while reading.
+  Do       Check the path, the permissions and the health of the storage, then run the check again.
+
+File                Reads  Bases  Bases/read  Result
+CRR900001_r1.fastq     20    200        10.0  ✓ verified
+CRR900001_r2.fastq     21    210        10.0  ✗ invalid
+CRR900001.sra           -      -           -  ✗ unreadable
+
+Checked
+  ✓ format and structure of 1 file
+  ✗ the MD5 against the one that the list gives: 1 of 2 files pass
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+  – files the list does not name: colligo does not look for them
+
+What to do
+  1. Download the file again and compare the checksum before using it.
+  2. Check the path, the permissions and the health of the storage, then run the check again.
+
+3 files: 1 verified, 1 invalid, 1 unreadable · 1.3 kB · <time>
+
+Explain
+  colligo explain checksum_mismatch
+  colligo explain read_failed

@@ -12,6 +12,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
+	"github.com/colligo-go/colligo/internal/md5sum"
 	"github.com/colligo-go/colligo/internal/samplesheet"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -82,14 +83,15 @@ type SourceRef struct {
 	Provenance Provenance
 }
 
-// Request is everything a check needs and nothing about which form of input
-// produced it. Sheet carries the pairs a samplesheet declares, which the names
-// alone do not say, and Lock what a lock pins of each of Files, in order.
+// Request is everything a check needs, and not which form of input produced it.
+// Sheet has the pairs a samplesheet declares, Lock what a lock pins of each of
+// Files, in order, and MD5List the lines of a list, which may name other files.
 type Request struct {
 	Files        []File
 	Source       *SourceRef
 	Sheet        *samplesheet.Sheet
 	Lock         []lockfile.Entry
+	MD5List      []md5sum.Entry
 	Skipped      []string
 	SkippedLinks []string
 }
@@ -138,6 +140,7 @@ type Inputs struct {
 	Samplesheet *secret.Name
 	Source      string
 	Lock        *secret.Name
+	MD5List     *secret.Name
 	Root        *secret.Name
 }
 
@@ -150,6 +153,10 @@ func Resolve(ctx context.Context, in Inputs) (Request, error) {
 	}
 	if !in.givesAnything() {
 		return Request{}, usage("no path given; to check the files of the current folder, run: colligo check .")
+	}
+	list, err := in.readMD5List()
+	if err != nil {
+		return Request{}, err
 	}
 	var resolvers []Resolver
 	switch {
@@ -167,11 +174,18 @@ func Resolve(ctx context.Context, in Inputs) (Request, error) {
 		if in.ListStdin != nil {
 			resolvers = append(resolvers, ListFromStdin(in.ListStdin))
 		}
+		if len(resolvers) == 0 {
+			resolvers = append(resolvers, md5Listed(list))
+		}
 	}
 	req, err := Merge(ctx, resolvers...)
 	if err != nil {
 		return Request{}, err
 	}
+	if list != nil && !namesAny(list, req.Files) {
+		return Request{}, usage("--md5sum: the list names none of these files. It names them from its own folder; --root gives another one")
+	}
+	req.MD5List = list
 	if in.Source != "" {
 		ref, err := ParseSource(in.Source, req.Files)
 		if err != nil {
@@ -183,13 +197,21 @@ func Resolve(ctx context.Context, in Inputs) (Request, error) {
 }
 
 func (in Inputs) givesAnything() bool {
-	return len(in.Paths) > 0 || in.ListFile != nil || in.ListStdin != nil || in.Samplesheet != nil || in.Lock != nil
+	return len(in.Paths) > 0 || in.ListFile != nil || in.ListStdin != nil || in.Samplesheet != nil || in.Lock != nil || in.MD5List != nil
 }
 
 func (in Inputs) validate() error {
 	switch {
-	case in.Root != nil && in.Lock == nil:
-		return usage("--root says where the files of --lock are, and it was given without --lock")
+	case in.Root != nil && in.Lock == nil && in.MD5List == nil:
+		return usage("--root says where the files of --lock or --md5sum are, and neither was given")
+	case in.MD5List != nil && in.Lock != nil:
+		return usage("--md5sum and --lock cannot be combined: check the files against each one in a command of its own")
+	case in.MD5List != nil && in.Samplesheet != nil:
+		return usage("--md5sum and --samplesheet cannot be combined: check the files against each one in a command of its own")
+	case in.MD5List != nil && in.Source != "":
+		return usage("--md5sum and --source cannot be combined: check the files against each one in a command of its own")
+	case in.MD5List != nil && in.Recursive && len(in.Paths) == 0:
+		return usage("--recursive does not apply: without a folder, the files are the ones of the list")
 	case in.Lock != nil && len(in.Paths) > 0:
 		return usage("the lock lists the files; no other path is accepted with --lock")
 	case in.Lock != nil && (in.ListFile != nil || in.ListStdin != nil):

@@ -106,14 +106,14 @@ func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
 
 func TestCoreDoesNotImportSources(t *testing.T) {
 	all := load(t)
-	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
+	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
 		mustNotReach(t, all, core, "source")
 	}
 }
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }

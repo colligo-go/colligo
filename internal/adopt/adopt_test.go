@@ -273,6 +273,7 @@ func TestWhatAnAdoptionEndsIn(t *testing.T) {
 		"cut before its MD5 was taken":      {"x.fastq.gz", cut, md5Of(cut), "", Invalid, model.StatusInvalid, verifier.ExitIncomplete, "fastq", true},
 		"a format told by its content":      {"reads", whole, "", "", Adopted, model.StatusAdopted, verifier.ExitOK, "fastq", true},
 		"a format no extractor reads":       {"calls.vcf", []byte("##fileformat=VCFv4.3\n"), "", ".VCF", Adopted, model.StatusAdopted, verifier.ExitOK, "vcf", false},
+		"a web page said to be one":         {"a_fastqc.html", []byte("<!DOCTYPE html><html></html>"), "", "html", Adopted, model.StatusAdopted, verifier.ExitOK, "html", false},
 		"a format written with its gz":      {"calls", whole, "", "FQ.gz", Adopted, model.StatusAdopted, verifier.ExitOK, "fastq", true},
 		"declared as what it is not":        {"x.dat", whole, "", "sra", Invalid, model.StatusInvalid, verifier.ExitIncomplete, "sra", false},
 		"declared as what colligo can read": {"x.dat", []byte("not a sequence\n"), "", "fasta", Invalid, model.StatusInvalid, verifier.ExitIncomplete, "fasta", true},

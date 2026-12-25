@@ -23,6 +23,7 @@ const (
 	NoPair        = "no_pair"
 	NoExtractor   = "no_extractor"
 	NotDerived    = "not_derived"
+	NotListed     = "not_listed"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"

@@ -25,6 +25,7 @@ colligo check --source ena:SRR10663037 downloads/
 colligo check --source ena downloads/                  # the accession is deduced from the file names
 colligo check --source https://www.ebi.ac.uk/ena/browser/view/DRR021374 .
 find . -name '*.fastq.gz' | colligo check --files-from -
+colligo check --md5sum md5sum.txt                      # every file of the list that came with a download
 colligo identify genome.fa.gz
 ```
 

@@ -115,9 +115,12 @@ func (v *view) checkedLines() []checkedLine {
 	}
 	if n, ok := v.tally(diagnoses.ChecksumMismatch, diagnoses.SizeMismatch); n > 0 {
 		whenAll, otherwise := "checksum and size of %s match the declared values", "checksum and size against the declared values"
-		if v.report.Source != nil {
+		switch {
+		case v.report.Source != nil:
 			whenAll = "MD5 and size of %s match what " + v.sourceLabel() + " published"
 			otherwise = "MD5 and size against what " + v.sourceLabel() + " published"
+		case v.report.FromMD5List:
+			whenAll, otherwise = "the MD5 of %s is the one that the list gives", "the MD5 against the one that the list gives"
 		}
 		lines = append(lines, line(ok, n, "file", "files", whenAll, otherwise))
 	}
@@ -157,6 +160,18 @@ func (v *view) notCheckedLines() []string {
 	}
 	if r.FromLock {
 		lines = append(lines, "files the lock does not list: colligo does not look for them")
+	}
+	if r.FromMD5List {
+		unnamed := v.skippedBy(diagnoses.ChecksumMismatch, verifier.NotListed)
+		if len(unnamed) > 0 {
+			lines = append(lines, "the MD5 of "+namesOf(unnamed)+": the list does not name "+pronoun(len(unnamed)))
+		}
+		switch {
+		case r.ListedElsewhere > 0:
+			lines = append(lines, format.Plural(r.ListedElsewhere, "other file", "other files")+" of the list: not among the files given to colligo")
+		case len(unnamed) == 0:
+			lines = append(lines, "files the list does not name: colligo does not look for them")
+		}
 	}
 	if n := len(v.skippedBy(diagnoses.FormatUnknown, verifier.NoExtractor)); n > 0 {
 		lines = append(lines, fmt.Sprintf("the content of %s: colligo does not read the format, so only the hashes are taken", format.Plural(n, "file", "files")))
@@ -258,6 +273,13 @@ func namesOf(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %s", strings.Join(names[:shown], ", "), format.Plural(len(names)-shown, "other file", "other files"))
+}
+
+func pronoun(files int) string {
+	if files == 1 {
+		return "it"
+	}
+	return "them"
 }
 
 func (v *view) sourceHint() string {

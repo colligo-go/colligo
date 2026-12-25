@@ -1,0 +1,18 @@
+! VERIFIED  list: 2 files have the MD5 it gives, with gaps: see Not checked  exit 0
+
+File                Reads  Bases  Bases/read  Result
+CRR900001_r1.fastq     20    200        10.0  ✓ verified
+CRR900001_r2.fastq     20    200        10.0  ✓ verified
+extra.fa                -      -           -  ✓ verified
+
+Checked
+  ✓ format and structure of 3 files
+  ✓ the MD5 of 2 files is the one that the list gives
+  ✓ the mates among 2 files agree in read count, read names and read order, and hold different reads
+
+Not checked
+  – comparison with a source: not made; Colligo queries the network only when asked
+  – the MD5 of extra.fa: the list does not name it
+  – 1 other file of the list: not among the files given to colligo
+
+3 files: 3 verified · 1.3 kB · <time>

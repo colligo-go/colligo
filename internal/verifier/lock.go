@@ -9,6 +9,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -17,20 +18,26 @@ import (
 // CheckLock checks the files a lock pins, each read once: whether its bytes
 // are the pinned ones, all that check looks at, and then whether what the lock
 // says of it is what its content says. pinned holds the line of each of names.
-func CheckLock(ctx context.Context, names []secret.Name, pinned []lockfile.Entry, opts Options) (report Report, err error) {
-	start := time.Now()
-	defer func() { report.Elapsed = time.Since(start) }()
+func CheckLock(ctx context.Context, names []secret.Name, pinned []lockfile.Entry, opts Options) (Report, error) {
 	expected := make([]Expected, len(names))
 	for i := range pinned {
 		expected[i].Lock = &pinned[i]
 	}
+	report, err := checkListed(ctx, names, expected, opts)
+	report.FromLock = true
+	return report, err
+}
+
+func checkListed(ctx context.Context, names []secret.Name, expected []Expected, opts Options) (report Report, err error) {
+	start := time.Now()
+	defer func() { report.Elapsed = time.Since(start) }()
 	opts.Unread = true
 	reports, err := checkFiles(ctx, names, opts, expected)
 	if err != nil {
 		return Report{}, err
 	}
 	EvaluatePairs(reports)
-	return Report{Files: reports, FromLock: true}, nil
+	return Report{Files: reports}, nil
 }
 
 // LockEntries returns the lines of a lock for the files that passed, whose
@@ -123,7 +130,8 @@ func lockedFields(pinned, content lockfile.Entry, failed string) []model.Asserti
 func unreadContent(name secret.Name, res facts.Result) string {
 	_, promised := format.FromName(name)
 	_, _, recognised := commonMistake(res.Content)
-	if promised == "" && (recognised || res.Content == format.ContentUnknown) {
+	page := res.Content == format.ContentHTML && fsaccess.HasSuffix(name.Raw, ".html")
+	if promised == "" && (recognised || page || res.Content == format.ContentUnknown) {
 		return res.Content
 	}
 	return ""

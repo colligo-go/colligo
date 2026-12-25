@@ -35,6 +35,9 @@ must be inside the folder of the study database.
 
 The list is a CSV with the columns path and sample and, when they are known,
 format and md5. A relative path is relative to the folder of the list.
+--md5sum takes the MD5 of the files from the list that came with them, such as
+the md5sum.txt of an archive or of a sequencing center, and refuses a file that
+it does not name.
 
 With its MD5 a file ends done, as a downloaded one. Without it, it ends
 adopted: colligo can say that it does not change from now on, and not that it
@@ -67,7 +70,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
 	s := &fetchSettings{command: "adopt"}
 	var req adopt.Request
-	var list string
+	var list, md5List string
 	var one adopt.File
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
@@ -77,6 +80,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&one.Sample, "sample", "", "the sample every file given holds")
 	fs.StringVar(&one.Format, "format", "", "the format of every file given; without it, the name or the content tells")
 	fs.StringVar(&one.MD5, "md5", "", "the MD5 published for the one file given")
+	fs.StringVar(&md5List, "md5sum", "", "the list of MD5 that came with the files, such as md5sum.txt")
 	fs.StringVar(&list, "manifest", "", "a CSV that lists the files: path,sample,format,md5")
 	fs.IntVar(&s.jobs, "jobs", 0, "files read at the same time; overrides [verify] workers")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
@@ -99,7 +103,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo adopt: %v\nnothing was adopted\n", err)
 		return verifier.ExitUsage
 	}
-	if err := adoptUsage(req, one, list, paths); err != nil {
+	if err := adoptUsage(req, one, list, md5List, paths); err != nil {
 		return refuse(err)
 	}
 	cfg, err := settle(s, fs)
@@ -118,6 +122,11 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := adopt.Check(cfg.Study.DB, req); err != nil {
 		return refuse(err)
+	}
+	if md5List != "" {
+		if err := takeMD5(req.Files, md5List); err != nil {
+			return refuse(err)
+		}
 	}
 	if err := checksum.Verify(); err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was adopted\n", err)
@@ -156,7 +165,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func adoptUsage(req adopt.Request, one adopt.File, list string, paths []string) error {
+func adoptUsage(req adopt.Request, one adopt.File, list, md5List string, paths []string) error {
 	alone := one.Sample != "" || one.Format != "" || one.MD5 != "" || len(paths) > 0
 	switch {
 	case req.Source == "":
@@ -171,10 +180,20 @@ func adoptUsage(req adopt.Request, one adopt.File, list string, paths []string) 
 		return errors.New("give the files to adopt, or a list of them with --manifest")
 	case one.Sample == "":
 		return errors.New("--sample names the sample the files hold; for files of several samples, --manifest takes a list")
+	case one.MD5 != "" && md5List != "":
+		return errors.New("--md5 is the MD5 of the file, and --md5sum the list that has it: give one of them")
 	case one.MD5 != "" && len(paths) > 1:
-		return errors.New("--md5 is of one file; for several, --manifest takes a list with a column md5")
+		return errors.New("--md5 is of one file; for several, --md5sum takes the list that came with them, and --manifest one with a column md5")
 	}
 	return nil
+}
+
+func takeMD5(files []adopt.File, list string) error {
+	name, err := secret.NewName(list).Absolute()
+	if err != nil {
+		return err
+	}
+	return adopt.TakeMD5(files, name)
 }
 
 func filesToAdopt(one adopt.File, list string, paths []string) ([]adopt.File, error) {

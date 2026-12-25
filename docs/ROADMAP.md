@@ -154,6 +154,7 @@ Scope:
 - Restricted names, before the first restricted source (brought forward from Slice 6, done in 5.10): a name made from a restricted one is restricted too, and no decision reads what a name prints (`CONFIDENTIALITY.md` §3.1); what is created with it is `0600`, a folder `0700` (§5.2); messages and certificates quote no name of its content (§5.7). No restricted study can be opened yet.
 - GEO series and samples, opened through the ENA in one request and not by an adapter of their own over the E-utilities (done in 5.12, `DESIGN.md` §3).
 - The type of an experiment held to the libraries that its source declares, before the download (done in 5.12). Small-file path; profiles `rnaseq`, `tabular` and `singlecell`.
+- The MD5 list that comes with a download, in `check` and in `adopt` (done in 5.12): what the GSA, which has no adapter, and a sequencing center say of the files they send.
 - `source/encode/`: the ENCODE portal publishes an MD5 per file and marks files `revoked` or `archived`, the condemnation that `recheck --upstream` (M16) exists for.
 - Integration with Scribo (SPEC §14.1): `input_signals` signals in custody, completeness funnel with `[results]`, scrub prioritised by dependents (done in 5.11).
 - Single-cell chemistry declared × observed (M17, done in 5.12) and coherence of the supplementary matrix against the GSMs (M18).

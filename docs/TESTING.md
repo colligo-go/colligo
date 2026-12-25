@@ -96,6 +96,7 @@ Real captures. It stays on the machine of whoever has access. Blocked by `.gitig
 
 - A fixture is **recorded, never written by hand**: `go test -record` hits the real API, writes the file and removes credentials.
 - Each fixture has a sibling `.meta.json`: URL, capture date, tool version, hash. Without that, in two years nobody knows whether the fixture reflects reality.
+- `internal/md5sum/testdata/gsa_CRA021161.md5sum.txt` is the list of a study of the GSA as its server gave it on 2026-12-25 (`https://download.cncb.ac.cn/gsa4/CRA021161/md5sum.txt`).
 - A fixture is never edited after being recorded. Mutation for testing happens **in the test code**, so that the diff is visible in review.
 
 ### Tests that depend on a real fixture

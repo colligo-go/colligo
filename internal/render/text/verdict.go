@@ -72,7 +72,7 @@ func (v *view) advisoryCount() int {
 }
 
 func (v *view) hasGaps() bool {
-	if len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder))+len(v.skippedBy(diagnoses.PairSameReads, verifier.MateRepeated))+len(v.skippedBy(diagnoses.LockFieldMismatch, verifier.NotDerived)) > 0 {
+	if len(v.skippedBy(diagnoses.PairSameReads, verifier.NoReadOrder))+len(v.skippedBy(diagnoses.PairSameReads, verifier.MateRepeated))+len(v.skippedBy(diagnoses.LockFieldMismatch, verifier.NotDerived))+len(v.skippedBy(diagnoses.ChecksumMismatch, verifier.NotListed)) > 0 {
 		return true
 	}
 	for _, rv := range v.runs {
@@ -100,6 +100,9 @@ func (v *view) successSentence() string {
 		return "lock: 1 file is the one it pins"
 	case r.FromLock:
 		return fmt.Sprintf("lock: %s are the ones it pins", format.Plural(len(r.Files), "file", "files"))
+	case r.FromMD5List:
+		named, _ := v.tally(diagnoses.ChecksumMismatch)
+		return fmt.Sprintf("list: %s the MD5 it gives", format.Plural(named, "file has", "files have"))
 	}
 	return passing(len(r.Files))
 }
@@ -139,11 +142,7 @@ func (v *view) failureSentence() string {
 				n++
 			}
 		}
-		pronoun := "them"
-		if n == 1 {
-			pronoun = "it"
-		}
-		return format.Plural(n, "file", "files") + " could not be read: nothing is verified for " + pronoun
+		return format.Plural(n, "file", "files") + " could not be read: nothing is verified for " + pronoun(n)
 	}
 	bySource := r.Source != nil && (!r.FromSamplesheet || v.sourceComparisonFailed())
 	switch {
@@ -172,6 +171,8 @@ func (v *view) failureSentence() string {
 		prefix = "samplesheet: "
 	case r.FromLock:
 		prefix = "lock: "
+	case r.FromMD5List:
+		prefix = "list: "
 	}
 	return fmt.Sprintf("%s%d of %s failed a check", prefix, bad, format.Plural(len(r.Files), "file", "files"))
 }

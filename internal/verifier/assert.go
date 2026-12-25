@@ -101,7 +101,7 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 		out = append(out, lockedBytes(*exp.Lock, res))
 	}
 	stages := []stage{
-		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer) }},
+		{ids: []string{diagnoses.HTMLBody, diagnoses.MagicMismatch}, run: func() []model.Assertion { return magicStage(res, wantContainer, declared) }},
 		{ids: []string{diagnoses.ChecksumMismatch, diagnoses.SizeMismatch}, run: func() []model.Assertion { return integrityStage(res, exp, withHashes) }},
 		{ids: []string{diagnoses.StructureInvalid, diagnoses.SequenceNameRepeated, diagnoses.BGZFEOFMissing, diagnoses.FinalNewlineMissing, diagnoses.TrailingBlankLines}, run: func() []model.Assertion {
 			return structureStage(name, res, declared, wholeFileConfirmedBy(out))
@@ -120,8 +120,8 @@ func Evaluate(name secret.Name, res facts.Result, exp Expected, declared string,
 	return out
 }
 
-func magicStage(res facts.Result, wantContainer string) []model.Assertion {
-	if res.Content == format.ContentHTML {
+func magicStage(res facts.Result, wantContainer, declared string) []model.Assertion {
+	if res.Content == format.ContentHTML && declared != format.ContentHTML {
 		return []model.Assertion{newAssertion(diagnoses.HTMLBody, false, diagnoses.Values{Declared: wantContainer, Observed: "html"})}
 	}
 	out := []model.Assertion{newAssertion(diagnoses.HTMLBody, true, diagnoses.Values{Declared: "data", Observed: "data"})}

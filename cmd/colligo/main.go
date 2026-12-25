@@ -32,7 +32,8 @@ commands:
              --files-from reads the paths from a list;
              --samplesheet checks an nf-core samplesheet against the content;
              --source ena compares them with what ENA declares;
-             --lock checks the files a colligo.lock pins
+             --lock checks the files a colligo.lock pins;
+             --md5sum compares them with the MD5 list of a download
   validate   structural validation of the format only
   get        download the FASTQ files of an ENA accession, verified, with
              an nf-core samplesheet.csv and a colligo.lock
@@ -132,6 +133,7 @@ type settings struct {
 	source      string
 	filesFrom   string
 	lock        string
+	md5List     string
 	root        string
 }
 
@@ -153,7 +155,8 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 		fs.Var(&s.expected, "expected", "key=value declaration: md5, sha256, blake3, size, reads, bases (one file only)")
 		fs.StringVar(&s.samplesheet, "samplesheet", "", "check an nf-core samplesheet (CSV) against the content of the files it lists")
 		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
-		fs.StringVar(&s.root, "root", "", "folder where the files of --lock are, when it is not the folder of the lock")
+		fs.StringVar(&s.md5List, "md5sum", "", "compare the files with this list of MD5, such as the md5sum.txt of a download; without a path, every file it names is checked")
+		fs.StringVar(&s.root, "root", "", "folder where the files of --lock or --md5sum are, when it is not the folder of the lock or of the list")
 		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study, or a GEO series or sample), an ENA address, or ena alone to deduce the accession of one run from the file names")
 	}
 	return fs, s
@@ -219,6 +222,10 @@ func (s *settings) inputs(paths []string, stdin io.Reader) (request.Inputs, erro
 		lock := secret.NewName(s.lock)
 		in.Lock = &lock
 	}
+	if s.md5List != "" {
+		list := secret.NewName(s.md5List)
+		in.MD5List = &list
+	}
 	if s.root != "" {
 		root := secret.NewName(s.root)
 		in.Root = &root
@@ -254,6 +261,10 @@ func (s *settings) incompatible(pathCount int) error {
 		return fmt.Errorf("--expected does not apply to --lock: the lock says what each file must be")
 	case s.lock != "" && s.format != "":
 		return fmt.Errorf("--format does not apply to --lock: the lock says what each file must be")
+	case s.md5List != "" && s.quick:
+		return fmt.Errorf("--quick does not apply to --md5sum: only a full read gives the MD5 of a file")
+	case s.md5List != "" && len(s.expected) > 0:
+		return fmt.Errorf("--expected does not apply to --md5sum: the list gives the MD5 of each file")
 	case s.samplesheet != "" && s.quick:
 		return fmt.Errorf("--quick does not apply to --samplesheet: every listed file is read in full")
 	case s.samplesheet != "" && len(s.expected) > 0:

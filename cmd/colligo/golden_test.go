@@ -91,6 +91,32 @@ func lockCase(change func(t *testing.T, dir string), edited string) func(t *test
 	}
 }
 
+func md5Line(data []byte, name string) string {
+	sum := md5.Sum(data)
+	return hex.EncodeToString(sum[:]) + "\t" + name + "\n"
+}
+
+func gsaRun(t *testing.T, dir string) (run, list string) {
+	t.Helper()
+	run = filepath.Join(dir, "CRR900001")
+	if err := os.Mkdir(run, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	one, two := fastq("S", 20), mate2("S", 20)
+	put(t, run, "CRR900001_r1.fastq", one)
+	put(t, run, "CRR900001_r2.fastq", two)
+	return run, put(t, dir, "md5sum.txt", []byte(md5Line(one, "/CRA900001/CRR900001/CRR900001_r1.fastq")+
+		md5Line(two, "/CRA900001/CRR900001/CRR900001_r2.fastq")+
+		md5Line([]byte("NCBI.sra"), "/CRA900001/CRR900001/CRR900001.sra")))
+}
+
+func md5Case(change func(t *testing.T, run string) (args []string)) func(t *testing.T, dir string) goldenRun {
+	return func(t *testing.T, dir string) goldenRun {
+		run, list := gsaRun(t, dir)
+		return checkRun(append([]string{"--md5sum", list}, change(t, run)...), nil)
+	}
+}
+
 func heldAs(t *testing.T, dir, name, custody string, data []byte) manifest.File {
 	t.Helper()
 	f := manifest.File{ID: name, Name: secret.NewName(name), GroupSize: facts.GroupSize, CustodyState: custody}
@@ -235,6 +261,19 @@ func goldenCases() []goldenCase {
 			}
 		}, "")},
 		{"lock-edited", lockCase(nil, " reads=20 bases=200\nsample_R2")},
+		{"md5sum-files-given", md5Case(func(t *testing.T, run string) []string { return []string{run} })},
+		{"md5sum-whole-list", md5Case(func(t *testing.T, run string) []string {
+			put(t, run, "CRR900001.sra", []byte("NCBI.sra"))
+			return nil
+		})},
+		{"md5sum-another-file", md5Case(func(t *testing.T, run string) []string {
+			put(t, run, "CRR900001_r2.fastq", mate2("S", 21))
+			return nil
+		})},
+		{"md5sum-file-without-a-line", md5Case(func(t *testing.T, run string) []string {
+			put(t, run, "extra.fa", []byte(cliFasta))
+			return []string{run}
+		})},
 		{"identify-fasta", func(t *testing.T, dir string) goldenRun {
 			known := put(t, dir, "known.fa", []byte(cliFasta))
 			return identifyRun(cliReferences, []string{known})
