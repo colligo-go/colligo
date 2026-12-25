@@ -99,8 +99,10 @@ func TestTheConfigurationOfAReleaseHoldsForEverySpellingOfIt(t *testing.T) {
 			t.Errorf("%s:\n%s%s", spelling, stdout, stderr)
 		}
 		_, stdout, _ = c.status("--config", c.conf)
-		contains(t, stdout, "gencode:44  complete: 1 file (1 declared by the source, without GRCh38.primary_assembly.genome.fa.gz) → 1 downloaded → 1 verified\n")
+		contains(t, stdout, "gencode:44  incomplete: 1 file (1 declared by the source, without GRCh38.primary_assembly.genome.fa.gz) → 1 downloaded → 1 verified\n")
 	}
+	_, stdout, _ := c.status("--config", c.conf)
+	contains(t, stdout, "INCOMPLETE  nothing confirms the release of a reference  exit 0 (3 with --require-complete)\n")
 }
 
 func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {

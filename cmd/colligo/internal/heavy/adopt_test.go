@@ -371,5 +371,5 @@ func TestStatusOfAnExperimentWithDownloadedAndAdoptedFiles(t *testing.T) {
 		"COMPLETE  2 of 3 files verified within the window, 1 adopted without a checksum  exit 0\n")
 	c.edit(`UPDATE files SET last_verified_at = '2020-01-01T00:00:00.000Z' WHERE path LIKE '%_1.fastq.gz'`)
 	_, stdout, _ = c.status("--config", c.conf)
-	contains(t, stdout, "COMPLETE  1 of 3 files verified within the window, 1 adopted without a checksum; colligo verify reads the others  exit 0\n")
+	contains(t, stdout, "COMPLETE  1 of 3 files verified within the window, 1 adopted without a checksum; colligo verify --deep reads the others  exit 0\n")
 }

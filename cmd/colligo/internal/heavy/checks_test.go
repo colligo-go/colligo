@@ -198,13 +198,13 @@ func TestWhatFetchFoundInARunStaysInTheStudyUntilAFetchPasses(t *testing.T) {
 		"  ✗ ena/PRJEB0001/SRR0000001_1.fastq.gz  invalid: the last fetch found count_mismatch (blocking)\n",
 		"open discrepancies: 0 fatal, 2 blocking, 0 advisory\n",
 		"  blocking  count_mismatch  ena/PRJEB0001/SRR0000001_2.fastq.gz: 2000\n",
-		"COMPLETE  0 of 2 files verified within the window, 2 failed a check  exit 0\n")
+		"INCOMPLETE  a file failed a check  exit 0 (3 with --require-complete)\n")
 	for _, mode := range []string{"--scrub", "--deep"} {
 		if code, stdout, _ := c.verify("--config", c.conf, mode); code != verifier.ExitOK {
 			t.Errorf("verify %s: exit %d\n%s: the bytes are the ones downloaded, and verify judges no run", mode, code, stdout)
 		}
 	}
-	if _, stdout, _ := c.status("--config", c.conf); !strings.Contains(stdout, "2 failed a check") {
+	if _, stdout, _ := c.status("--config", c.conf); !strings.Contains(stdout, "INCOMPLETE  a file failed a check") {
 		t.Errorf("a read closed what only a fetch can judge again\n%s", stdout)
 	}
 	lock := filepath.Join(c.dir, "colligo.lock")

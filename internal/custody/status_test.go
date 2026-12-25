@@ -53,8 +53,8 @@ func TestAStudyJustFetchedIsCompleteAndVerified(t *testing.T) {
 	if !e.Complete || e.ExpectedFileCount != 3 || e.Declared != 3 || e.Downloaded != 3 || e.Verified != 3 || len(e.Samples) != 2 || e.Samples[0] != (SampleSummary{Accession: "SRR0000001", Declared: 2, Downloaded: 2, Verified: 2}) {
 		t.Fatalf("experiment %+v", e)
 	}
-	if !r.Complete() || r.Fatal() || r.ExitCode() != verifier.ExitOK || r.Interrupted != nil {
-		t.Fatalf("complete %v fatal %v exit %d interrupted %+v", r.Complete(), r.Fatal(), r.ExitCode(), r.Interrupted)
+	if !r.Complete() || r.Fatal() || r.ExitCode(false) != verifier.ExitOK || r.Interrupted != nil {
+		t.Fatalf("complete %v fatal %v exit %d interrupted %+v", r.Complete(), r.Fatal(), r.ExitCode(false), r.Interrupted)
 	}
 }
 
@@ -71,8 +71,8 @@ func TestAnExperimentIsDueARecheckWhenItsSourceWasAskedTooLongAgo(t *testing.T) 
 		"asked after now":   {month, -day, "the last answer of its source is dated "},
 	} {
 		r := s.status(StatusOptions{RecheckWindow: c.recheck, Now: func() time.Time { return time.Now().Add(c.after) }})
-		if e := r.Experiments[0]; e.AskedAt == "" || !strings.HasPrefix(e.RecheckDue, c.want) || (e.RecheckDue == "") != (c.want == "") || !e.Complete || r.ExitCode() != verifier.ExitOK {
-			t.Errorf("%s: asked at %q, due %q, complete %v, exit %d", name, e.AskedAt, e.RecheckDue, e.Complete, r.ExitCode())
+		if e := r.Experiments[0]; e.AskedAt == "" || !strings.HasPrefix(e.RecheckDue, c.want) || (e.RecheckDue == "") != (c.want == "") || !e.Complete || r.ExitCode(false) != verifier.ExitOK {
+			t.Errorf("%s: asked at %q, due %q, complete %v, exit %d", name, e.AskedAt, e.RecheckDue, e.Complete, r.ExitCode(false))
 		}
 	}
 	s.exec(`UPDATE experiments SET fetched_at = NULL`)
@@ -91,8 +91,8 @@ func TestTheWindowDecidesWhenAReadIsNoLongerEnough(t *testing.T) {
 	if f := custodyByPath(r)[big]; !strings.Contains(f.Reason, "beyond the window of 90d") {
 		t.Fatalf("reason %q", f.Reason)
 	}
-	if r.ExitCode() != verifier.ExitOK || !r.Complete() {
-		t.Fatalf("an expired window is not fatal and the study stays complete: exit %d complete %v", r.ExitCode(), r.Complete())
+	if r.ExitCode(false) != verifier.ExitOK || !r.Complete() {
+		t.Fatalf("an expired window is not fatal and the study stays complete: exit %d complete %v", r.ExitCode(false), r.Complete())
 	}
 	if r := s.status(StatusOptions{Now: later, Window: window + 48*time.Hour}); r.Counts()[CustodyVerified] != 3 {
 		t.Fatalf("counts %v under a window of 92 days", r.Counts())
@@ -111,8 +111,8 @@ func TestAFileVerifyFoundDivergingIsInvalidAndFatal(t *testing.T) {
 	if f.Custody != CustodyInvalid || f.Status != model.StatusStale || !strings.Contains(f.Reason, "removing it lets fetch download it again") {
 		t.Fatalf("custody %+v", f)
 	}
-	if !r.Fatal() || r.ExitCode() != verifier.ExitFatal || r.OpenBySeverity()[model.Fatal] != 1 || r.Open[0].Field != "groups_diverged" || r.Open[0].Step != "verify" {
-		t.Fatalf("fatal %v exit %d open %+v", r.Fatal(), r.ExitCode(), r.Open)
+	if !r.Fatal() || r.ExitCode(false) != verifier.ExitFatal || r.OpenBySeverity()[model.Fatal] != 1 || r.Open[0].Field != "groups_diverged" || r.Open[0].Step != "verify" {
+		t.Fatalf("fatal %v exit %d open %+v", r.Fatal(), r.ExitCode(false), r.Open)
 	}
 	if e := r.Experiments[0]; e.Complete || e.Downloaded != 2 || e.Verified != 2 {
 		t.Fatalf("experiment %+v: a stale file is not done", e)
@@ -131,8 +131,8 @@ func TestAChangedStatIsStaleAndAFileGoneIsFatal(t *testing.T) {
 	if touched.Custody != CustodyStale || touched.Gone || !strings.Contains(touched.Reason, "stat changed") {
 		t.Fatalf("touched %+v", touched)
 	}
-	if gone.Custody != CustodyStale || !gone.Gone || r.ExitCode() != verifier.ExitFatal {
-		t.Fatalf("gone %+v exit %d", gone, r.ExitCode())
+	if gone.Custody != CustodyStale || !gone.Gone || r.ExitCode(false) != verifier.ExitFatal {
+		t.Fatalf("gone %+v exit %d", gone, r.ExitCode(false))
 	}
 	if got["ena/PRJEB0001/SRR0000001_2.fastq.gz"].Custody != CustodyVerified {
 		t.Fatalf("untouched %+v", got["ena/PRJEB0001/SRR0000001_2.fastq.gz"])
@@ -151,8 +151,8 @@ func TestAFileNeverReadOrNotDoneIsUnverifiedAndTheStudyIncomplete(t *testing.T) 
 	if f := got["ena/PRJEB0001/SRR0000001_2.fastq.gz"]; f.Custody != CustodyUnverified || !strings.Contains(f.Reason, "not downloaded (failed)") {
 		t.Fatalf("failed %+v", f)
 	}
-	if e := r.Experiments[0]; e.Complete || e.Downloaded != 2 || r.Complete() || r.ExitCode() != verifier.ExitOK {
-		t.Fatalf("experiment %+v exit %d: an incomplete study is still exit 0", e, r.ExitCode())
+	if e := r.Experiments[0]; e.Complete || e.Downloaded != 2 || r.Complete() || r.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("experiment %+v exit %d: an incomplete study is still exit 0", e, r.ExitCode(false))
 	}
 }
 
@@ -196,9 +196,13 @@ func TestOnlyACheckThatFailedAgainstTheSourceMakesTheFileInvalid(t *testing.T) {
 func TestAnExperimentWithAFileTheSourceSwappedIsIncomplete(t *testing.T) {
 	s := fetched(t)
 	for _, field := range []string{"redeclared_md5", "swapped_size", "swapped_md5"} {
-		s.exec(`INSERT INTO discrepancies (run_id, file_id, experiment_id, field, severity, created_at)
-			SELECT (SELECT max(id) FROM tool_runs), id, 'PRJEB0001', ?, 'blocking', '2026-12-24T00:00:00.000Z' FROM files WHERE path = ?`, field, mateOne)
+		severity := model.Blocking
 		if field == "redeclared_md5" {
+			severity = model.Advisory
+		}
+		s.exec(`INSERT INTO discrepancies (run_id, file_id, experiment_id, field, severity, created_at)
+			SELECT (SELECT max(id) FROM tool_runs), id, 'PRJEB0001', ?, ?, '2026-12-24T00:00:00.000Z' FROM files WHERE path = ?`, field, string(severity), mateOne)
+		if severity == model.Advisory {
 			if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Swapped) != 0 {
 				t.Fatalf("experiment %+v: the file was not swapped", e)
 			}
@@ -238,6 +242,101 @@ func TestAnExperimentWithARunTheSourceListsNoMoreIsIncomplete(t *testing.T) {
 	s.exec(`UPDATE discrepancies SET resolved = 1`)
 	if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Unlisted) != 0 {
 		t.Fatalf("experiment %+v once the source lists the run", e)
+	}
+}
+
+func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testing.T) {
+	const (
+		notDownloaded = "not every declared file is downloaded"
+		unlisted      = "the source no longer lists a run of the study"
+		undeclared    = "the study holds a file that the source does not declare"
+		notAdopted    = "not every adopted file is under custody"
+		failed        = "a file failed a check"
+		changed       = "a file may have changed since its last read, and colligo verify reads it"
+	)
+	set := func(assignment, rel string) func(*study) {
+		return func(s *study) { s.exec(`UPDATE files SET `+assignment+` WHERE path = ?`, rel) }
+	}
+	declares := func(n int) func(*study) {
+		return func(s *study) { s.exec(`UPDATE experiments SET expected_file_count = ?`, n) }
+	}
+	finds := func(field, declared string, severity model.Severity, rel string) func(*study) {
+		return func(s *study) {
+			s.exec(`INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, severity, created_at)
+				SELECT max(id), 'PRJEB0001', (SELECT id FROM files WHERE path = ?), ?, ?, ?, '2026-12-25T00:00:00.000Z' FROM tool_runs WHERE step = 'fetch'`, rel, field, declared, string(severity))
+		}
+	}
+	adds := func(status model.Status) func(*study) {
+		return func(s *study) { s.adopt("ena", "PRJEB0001", "S1", "mine.fastq.gz", status) }
+	}
+	for name, c := range map[string]struct {
+		changes []func(*study)
+		reason  string
+		exit    int
+	}{
+		"as it was fetched":          {nil, "", verifier.ExitOK},
+		"an advisory finding":        {[]func(*study){finds("read_count_unexplained", "", model.Advisory, mateOne)}, "", verifier.ExitOK},
+		"a file of its own":          {[]func(*study){adds(model.StatusAdopted)}, "", verifier.ExitOK},
+		"a file not downloaded":      {[]func(*study){set(`status = 'failed'`, mateOne)}, notDownloaded, verifier.ExitIncomplete},
+		"a file never recorded":      {[]func(*study){declares(4)}, notDownloaded, verifier.ExitIncomplete},
+		"one of its own is no other": {[]func(*study){declares(4), adds(model.StatusAdopted)}, notDownloaded, verifier.ExitIncomplete},
+		"a run without a file": {[]func(*study){func(s *study) {
+			s.exec(`INSERT INTO samples (id, experiment_id, accession, role, confidence) VALUES ('e', 'PRJEB0001', 'ERR9', 'run', 'declared')`)
+		}}, "a sample has no file the source lists to download", verifier.ExitIncomplete},
+		"a run not listed any more": {[]func(*study){finds("source_accession_unlisted", "SRR0000009", model.Blocking, ""), declares(2)}, unlisted, verifier.ExitIncomplete},
+		"a run withdrawn":           {[]func(*study){finds("source_status", "public", model.Blocking, mateOne)}, "the source has withdrawn a run of the study", verifier.ExitIncomplete},
+		"a record not usable":       {[]func(*study){finds("source_row_rejected", "SRR0000009", model.Blocking, "")}, "the source returned a record that could not be used", verifier.ExitIncomplete},
+		"a file swapped":            {[]func(*study){finds("swapped_md5", "", model.Blocking, mateOne)}, "the source has swapped a file of the study, and colligo fetch downloads the new one beside it", verifier.ExitIncomplete},
+		"a file dropped":            {[]func(*study){declares(2)}, undeclared, verifier.ExitIncomplete},
+		"a file adopted, not read":  {[]func(*study){adds(model.StatusPending)}, notAdopted, verifier.ExitIncomplete},
+		"a file gone":               {[]func(*study){func(s *study) { os.Remove(s.path(big)) }}, "a file is gone from its path", verifier.ExitFatal},
+		"a check that failed":       {[]func(*study){finds("count_mismatch", "", model.Blocking, mateOne)}, failed, verifier.ExitIncomplete},
+		"a stat that changed":       {[]func(*study){func(s *study) { s.touch(mateOne) }}, changed, verifier.ExitIncomplete},
+		"a file never read":         {[]func(*study){set(`last_verified_at = NULL`, mateOne)}, changed, verifier.ExitIncomplete},
+		"a release not confirmed":   {[]func(*study){finds("release_unconfirmed", "", model.Blocking, mateOne)}, "nothing confirms the release of a reference", verifier.ExitIncomplete},
+		"a file added, and held":    {[]func(*study){finds("source_set_added", "SRR0000003/SRR0000003.fastq.gz", model.Blocking, "")}, "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them", verifier.ExitIncomplete},
+		"a finding of its own kind": {[]func(*study){finds("another", "", model.Blocking, "")}, "a blocking finding is open", verifier.ExitIncomplete},
+		"a file to come first":      {[]func(*study){set(`status = 'failed'`, mateOne), finds("source_accession_unlisted", "SRR0000009", model.Blocking, ""), finds("count_mismatch", "", model.Blocking, mateTwo)}, notDownloaded, verifier.ExitIncomplete},
+		"a run gone before a check": {[]func(*study){finds("count_mismatch", "", model.Blocking, mateTwo), finds("source_accession_unlisted", "SRR0000009", model.Blocking, "")}, unlisted, verifier.ExitIncomplete},
+		"a check before a stat":     {[]func(*study){func(s *study) { s.touch(mateOne) }, finds("count_mismatch", "", model.Blocking, mateTwo)}, failed, verifier.ExitIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := fetched(t)
+			for _, change := range c.changes {
+				change(s)
+			}
+			r := s.status(StatusOptions{})
+			e := r.Experiments[0]
+			if e.Reason != c.reason || e.Complete != (c.reason == "") || r.Incomplete() != c.reason || r.Complete() != e.Complete {
+				t.Errorf("complete %v (%q), and the study %v (%q), want %q", e.Complete, e.Reason, r.Complete(), r.Incomplete(), c.reason)
+			}
+			free := verifier.ExitOK
+			if c.exit == verifier.ExitFatal {
+				free = c.exit
+			}
+			if got := r.ExitCode(true); got != c.exit || r.ExitCode(false) != free {
+				t.Errorf("exit %d when it has to be complete and %d when not, want %d and %d", got, r.ExitCode(false), c.exit, free)
+			}
+		})
+	}
+}
+
+func TestAStudyIsAsCompleteAsEachOfItsExperiments(t *testing.T) {
+	whole := ExperimentSummary{Complete: true}
+	files := []FileCustody{{}}
+	for name, c := range map[string]struct {
+		report Report
+		want   string
+	}{
+		"nothing recorded":       {Report{}, "no experiment is recorded"},
+		"every run left out":     {Report{Experiments: []ExperimentSummary{whole}}, "the configuration leaves out every run of the study"},
+		"every one complete":     {Report{Experiments: []ExperimentSummary{whole, whole}, Files: files}, ""},
+		"the last one is not":    {Report{Experiments: []ExperimentSummary{whole, {Reason: "why"}}, Files: files}, "why"},
+		"the first one says why": {Report{Experiments: []ExperimentSummary{{Reason: "why"}, whole, {Reason: "another"}}, Files: files}, "why"},
+	} {
+		if got := c.report.Incomplete(); got != c.want || c.report.Complete() != (c.want == "") {
+			t.Errorf("%s: %q, complete %v", name, got, c.report.Complete())
+		}
 	}
 }
 

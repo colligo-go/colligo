@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
@@ -87,6 +89,78 @@ func TestStatusShowsTheFunnelAndRecordsItsRun(t *testing.T) {
 	var runs, exit int
 	if err := db.QueryRow(`SELECT count(*), max(exit_code) FROM tool_runs WHERE step = 'status' AND ended_at IS NOT NULL`).Scan(&runs, &exit); err != nil || runs != 2 || exit != 0 {
 		t.Fatalf("%d status runs, exit %d (%v)", runs, exit, err)
+	}
+}
+
+func TestAScriptStopsAtAStudyThatIsNotComplete(t *testing.T) {
+	c := newCLI(t, strings.Replace(publicENA, "[study]\n", "[study]\nmode = \"permissive\"\n", 1))
+	c.fetched()
+	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	asked := func(want int, verdict string) {
+		t.Helper()
+		code, stdout, stderr := c.status("--config", c.conf, "--require-complete")
+		if code != want || !strings.HasSuffix(stdout, fmt.Sprintf("\n%s  exit %d\n", verdict, want)) {
+			t.Errorf("exit %d, want %d and %q\n%s%s", code, want, verdict, stdout, stderr)
+		}
+		if step, shape, exit := c.lastRun(); step != "status" || shape != "status --config <value> --require-complete" || exit != want {
+			t.Errorf("recorded %s, %q, exit %d", step, shape, exit)
+		}
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(c.dir, mate), later, later); err != nil {
+		t.Fatal(err)
+	}
+	asked(verifier.ExitIncomplete, "✗ INCOMPLETE  a file may have changed since its last read, and colligo verify reads it")
+	if code, stdout, _ := c.verify("--config", c.conf); code != verifier.ExitOK {
+		t.Fatalf("verify: exit %d\n%s", code, stdout)
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+
+	c.single("PRJEB0001", "SRR0000002")
+	c.recheck()
+	asked(verifier.ExitIncomplete, "✗ INCOMPLETE  not every declared file is downloaded")
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete", "--json")
+	if exit, why := fieldOf(t, stdout, "exit_code"), fieldOf(t, stdout, "experiments", "reason"); code != verifier.ExitIncomplete || exit != "3" || why != `"noteverydeclaredfileisdownloaded"` || fieldOf(t, stdout, "complete") != "false" {
+		t.Errorf("exit %d, and exit_code %s, reason %s in\n%s", code, exit, why, stdout)
+	}
+	code, stdout, _ = c.status("--config", c.conf)
+	if code != verifier.ExitOK || !strings.HasSuffix(stdout, "\nINCOMPLETE  not every declared file is downloaded  exit 0 (3 with --require-complete)\n") {
+		t.Errorf("exit %d without the flag\n%s", code, stdout)
+	}
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitOK {
+		t.Fatalf("fetch: exit %d\n%s", code, stdout)
+	}
+	asked(verifier.ExitOK, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window")
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if why := fieldOf(t, stdout, "experiments", "reason"); why != "" {
+		t.Errorf("a complete experiment has the reason %s", why)
+	}
+
+	if err := os.Remove(filepath.Join(c.dir, mate)); err != nil {
+		t.Fatal(err)
+	}
+	asked(verifier.ExitFatal, "✗ FATAL  a file is gone or no longer matches what was verified")
+}
+
+func TestASetThatTheSourceChangedIsCompleteOnceItWasAskedAgain(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	c.single("PRJEB0001", "SRR0000002")
+	if code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001"); code != verifier.ExitIncomplete || !strings.Contains(stdout, "3 of 3 files done") {
+		t.Fatalf("fetch: exit %d\n%s", code, stdout)
+	}
+	code, stdout, _ := c.status("--config", c.conf, "--require-complete")
+	if code != verifier.ExitIncomplete {
+		t.Errorf("exit %d, and the fetch before it was blocking", code)
+	}
+	contains(t, stdout, "  blocking  source_set_added  ena:PRJEB0001: SRR0000002/SRR0000002.fastq.gz\n", "✗ INCOMPLETE  the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them  exit 3\n")
+	if code, stdout, _ := c.recheck(); code != verifier.ExitOK {
+		t.Fatalf("recheck: exit %d\n%s", code, stdout)
+	}
+	if code, stdout, _ := c.status("--config", c.conf, "--require-complete"); code != verifier.ExitOK || !strings.Contains(stdout, "✓ COMPLETE AND VERIFIED") {
+		t.Errorf("exit %d after the recheck\n%s", code, stdout)
 	}
 }
 

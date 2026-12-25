@@ -71,8 +71,8 @@ func TestWhatIsLeftOutIsNamedAndCountsNowhere(t *testing.T) {
 			if !e.Complete || !r.Complete() || e.ExpectedFileCount != 1 || e.Declared != 1 || e.Downloaded != 1 || e.Verified != 1 || len(e.Empty) != 0 || !reflect.DeepEqual(e.Samples, []SampleSummary{{Accession: "SRR0000001", Declared: 1, Downloaded: 1, Verified: 1}}) {
 				t.Errorf("experiment %+v", e)
 			}
-			if len(r.Files) != 1 || r.ExitCode() != verifier.ExitOK || !reflect.DeepEqual(r.OpenBySeverity(), map[model.Severity]int{model.Fatal: 0, model.Blocking: 0, model.Advisory: 3}) {
-				t.Errorf("%d files under custody, exit %d, open %+v", len(r.Files), r.ExitCode(), r.Open)
+			if len(r.Files) != 1 || r.ExitCode(false) != verifier.ExitOK || !reflect.DeepEqual(r.OpenBySeverity(), map[model.Severity]int{model.Fatal: 0, model.Blocking: 0, model.Advisory: 3}) {
+				t.Errorf("%d files under custody, exit %d, open %+v", len(r.Files), r.ExitCode(false), r.Open)
 			}
 			if got := s.verify(Options{Mode: Deep}); len(got.Files) != 1 || got.NotDone != 0 || got.ExitCode(false) != verifier.ExitOK {
 				t.Errorf("verify read %d files, %d not done, exit %d", len(got.Files), got.NotDone, got.ExitCode(false))
@@ -82,7 +82,7 @@ func TestWhatIsLeftOutIsNamedAndCountsNowhere(t *testing.T) {
 				t.Errorf("held %v", held)
 			}
 			s.goesWithout()
-			if r := s.status(StatusOptions{}); len(r.Files) != 3 || len(r.Experiments[0].LeftOut)+len(r.Experiments[0].Outside) != 0 || r.Complete() == (name != "intact" && name != "gone from its path") {
+			if r := s.status(StatusOptions{}); len(r.Files) != 3 || len(r.Experiments[0].LeftOut)+len(r.Experiments[0].Outside) != 0 || r.Complete() != (name == "intact") {
 				t.Errorf("back in the study: %d files, complete %v, %+v", len(r.Files), r.Complete(), r.Experiments[0])
 			}
 		})

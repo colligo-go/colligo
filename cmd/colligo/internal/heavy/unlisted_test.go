@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/verifier"
 )
@@ -151,23 +150,4 @@ func TestAFileThatARunNoLongerDeclaresIsSaidByEveryFetchAndByStatus(t *testing.T
 	c.ena.Publish("SRR0000001")
 	_, stdout, _ = c.fetch("--config", c.conf, "ena:PRJEB0001")
 	contains(t, stdout, "  ✗ SRR0000001  the source lists no FASTQ file to download; colligo status lists it\n", "  ✗ "+file+"  the source lists its run and no longer declares this file; colligo status lists it\n")
-}
-
-func TestTheReasonOfAnIncompleteStudyIsTheOneThatIsLeft(t *testing.T) {
-	gone := []string{"SRR0000002"}
-	for reason, experiments := range map[string][]custody.ExperimentSummary{
-		"the source no longer lists a run of the study":            {{ExpectedFileCount: 1, Declared: 2, Downloaded: 2, Unlisted: gone}},
-		"the study holds a file that the source does not declare":  {{ExpectedFileCount: 1, Declared: 2, Downloaded: 2}, {ExpectedFileCount: 0, Adopted: 1, Declared: 2, Downloaded: 2}},
-		"no source has declared how many files the experiment has": {{ExpectedFileCount: -1, Adopted: 2, Declared: 2, Downloaded: 2}},
-		"not every declared file is downloaded":                    {{ExpectedFileCount: 1, Declared: 2, Downloaded: 1, Unlisted: gone}, {ExpectedFileCount: 1, Declared: 2, Downloaded: 1}, {ExpectedFileCount: 2, Declared: 1, Downloaded: 1}, {ExpectedFileCount: 2, Adopted: 2, Declared: 3, Downloaded: 3}},
-		"not every adopted file is under custody":                  {{ExpectedFileCount: -1, Adopted: 2, Declared: 2, Downloaded: 1}},
-		"the source returned a record that could not be used":      {{ExpectedFileCount: 1, Declared: 1, Downloaded: 1, Rejected: gone}},
-		"a sample has no file the source lists to download":        {{ExpectedFileCount: 1, Declared: 1, Downloaded: 1, Empty: gone}},
-	} {
-		for _, e := range experiments {
-			if got := incompleteWhy(custody.Report{Experiments: []custody.ExperimentSummary{e}}); got != reason {
-				t.Errorf("%+v: %q, want %q", e, got, reason)
-			}
-		}
-	}
 }

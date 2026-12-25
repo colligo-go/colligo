@@ -169,7 +169,7 @@ func TestAnExperimentWithoutAnyRunLeftSaysSoAndNeverThatTheSourceListsNothing(t 
 	contains(t, stdout, "✓ COMPLETE AND VERIFIED  every file was read and passed within the window; the configuration leaves out 1 run  exit 0\n")
 	c.edit(`UPDATE files SET last_verified_at = '2020-01-02T00:00:00.000Z' WHERE path LIKE '%_1.fastq.gz'`)
 	_, stdout, _ = c.status("--config", c.conf)
-	contains(t, stdout, "COMPLETE  1 of 2 files verified within the window; colligo verify reads the others; the configuration leaves out 1 run  exit 0\n")
+	contains(t, stdout, "COMPLETE  1 of 2 files verified within the window; colligo verify --deep reads the others; the configuration leaves out 1 run  exit 0\n")
 	c.ena.AddRun("ERR0000009", "ERR0000009", "SINGLE")
 	code, stdout, _ = c.fetch("--config", c.conf, "ena:SRR0000003", "ena:ERR0000009")
 	if code != verifier.ExitIncomplete || !strings.HasSuffix(stdout, "\nthe study is incomplete: the source lists nothing to download for a run above, and running colligo fetch again will not change that; to go on without it, name it in left_out, as colligo fetch -h shows\n") {

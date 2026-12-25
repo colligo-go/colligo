@@ -38,6 +38,7 @@ colligo verify --config colligo.toml                   # reads what changed sinc
 colligo verify --config colligo.toml --scrub           # for every night: the files left unread the longest, up to a ceiling
 colligo recheck --config colligo.toml --upstream       # asks the sources again: a run withdrawn, a file swapped; downloads nothing
 colligo status --config colligo.toml                   # declared, downloaded and verified, per sample
+colligo status --config colligo.toml --require-complete || exit   # the first line of an analysis: stops it on part of the data
 ```
 
 `colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ.

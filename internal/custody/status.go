@@ -71,9 +71,9 @@ type SampleSummary struct {
 	Verified   int
 }
 
-// ExperimentSummary is the funnel of an experiment. ExpectedFileCount is -1 when
-// no fetch recorded it. Swapped are the files its source declares anew, Outside
-// the ones of what is LeftOut, and RecheckDue why it is time to ask it again.
+// ExperimentSummary is the funnel of an experiment, with the Reason it is not
+// Complete. ExpectedFileCount is -1 when no fetch recorded it. Swapped files are
+// declared anew, Outside ones LeftOut, and RecheckDue is why to ask again.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
@@ -86,6 +86,7 @@ type ExperimentSummary struct {
 	Downloaded        int
 	Verified          int
 	Complete          bool
+	Reason            string
 	Samples           []SampleSummary
 	Empty             []string
 	Rejected          []string
@@ -153,20 +154,33 @@ func (r Report) LeftOut() []manifest.LeftOut {
 
 // Complete reports whether the study holds files and every experiment is
 // complete (RELIABILITY.md M6).
-func (r Report) Complete() bool {
+func (r Report) Complete() bool { return r.Incomplete() == "" }
+
+// Incomplete is why the study is not complete, as the first of its experiments
+// that is not gives it, and empty when the study is.
+func (r Report) Incomplete() string {
 	for _, e := range r.Experiments {
 		if !e.Complete {
-			return false
+			return e.Reason
 		}
 	}
-	return len(r.Files) > 0
+	switch {
+	case len(r.Experiments) == 0:
+		return "no experiment is recorded"
+	case len(r.Files) == 0:
+		return "the configuration leaves out every run of the study"
+	}
+	return ""
 }
 
-// ExitCode is 2 when something is fatal and 0 otherwise: status only
-// reads, and an incomplete study is for --require-complete (Slice 5).
-func (r Report) ExitCode() int {
-	if r.Fatal() {
+// ExitCode is 2 when something is fatal, 3 when the study has to be complete
+// and is not, and 0 otherwise.
+func (r Report) ExitCode(requireComplete bool) int {
+	switch {
+	case r.Fatal():
 		return verifier.ExitFatal
+	case requireComplete && !r.Complete():
+		return verifier.ExitIncomplete
 	}
 	return verifier.ExitOK
 }
@@ -383,9 +397,12 @@ func sampleKey(experiment, sample string) string { return experiment + "\x00" + 
 
 func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, outside map[string][]secret.Name, open []store.OpenDiscrepancy) []ExperimentSummary {
 	rejected, unlisted := declaredOf(diagnoses.SourceRowRejected, open), declaredOf(diagnoses.SourceAccessionUnlisted, open)
-	swapped := map[store.FileID]bool{}
+	swapped, pending := map[store.FileID]bool{}, map[string][]store.OpenDiscrepancy{}
 	for _, d := range open {
 		swapped[d.File] = swapped[d.File] || strings.HasPrefix(d.Field, "swapped_")
+		if d.Severity != model.Advisory {
+			pending[d.Experiment] = append(pending[d.Experiment], d)
+		}
 	}
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
@@ -398,10 +415,12 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			}
 		}
 		samples := map[string]int{}
+		var held []FileCustody
 		for _, f := range files {
 			if f.Experiment != e.ID {
 				continue
 			}
+			held = append(held, f)
 			i, ok := samples[f.Sample]
 			if !ok {
 				i = len(s.Samples)
@@ -434,8 +453,52 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared+len(runsOut) > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0 && len(s.Unlisted) == 0 && len(s.Swapped) == 0
+		s.Reason = shortfall(s, held, pending[e.ID])
+		s.Complete = s.Reason == ""
 		out = append(out, s)
 	}
 	return out
+}
+
+func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDiscrepancy) string {
+	fetched := s.Declared - s.Adopted
+	some := func(is func(FileCustody) bool) bool { return slices.ContainsFunc(held, is) }
+	open := func(field string) bool {
+		return slices.ContainsFunc(pending, func(d store.OpenDiscrepancy) bool { return strings.HasPrefix(d.Field, field) })
+	}
+	switch {
+	case fetched < s.ExpectedFileCount || some(func(f FileCustody) bool { return f.Origin != store.OriginAdopted && f.Status != model.StatusDone }):
+		return "not every declared file is downloaded"
+	case len(s.Empty) > 0:
+		return "a sample has no file the source lists to download"
+	case len(s.Unlisted) > 0:
+		return "the source no longer lists a run of the study"
+	case open(diagnoses.SourceStatus):
+		return "the source has withdrawn a run of the study"
+	case len(s.Rejected) > 0:
+		return "the source returned a record that could not be used"
+	case len(s.Swapped) > 0:
+		return "the source has swapped a file of the study, and colligo fetch downloads the new one beside it"
+	case s.ExpectedFileCount >= 0 && fetched > s.ExpectedFileCount:
+		return "the study holds a file that the source does not declare"
+	case s.Downloaded < s.Declared:
+		return "not every adopted file is under custody"
+	case some(func(f FileCustody) bool { return f.Gone }):
+		return "a file is gone from its path"
+	case some(func(f FileCustody) bool { return f.Custody == CustodyInvalid }):
+		return "a file failed a check"
+	case some(func(f FileCustody) bool { return !f.Current }):
+		return "a file may have changed since its last read, and colligo verify reads it"
+	case open("source_set_"):
+		return "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them"
+	case open("release_unconfirmed"):
+		return "nothing confirms the release of a reference"
+	case len(pending) > 0:
+		return "a blocking finding is open"
+	case s.ExpectedFileCount < 0:
+		return "no source has declared how many files the experiment has"
+	case len(held) == 0 && !slices.ContainsFunc(s.LeftOut, func(l manifest.LeftOut) bool { return l.Run != "" }):
+		return "the experiment holds no file"
+	}
+	return ""
 }
