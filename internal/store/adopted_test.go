@@ -164,6 +164,48 @@ func TestAnAdoptionThatFailsKeepsWhatFailedAndNoBaseline(t *testing.T) {
 	}
 }
 
+func TestAnAdoptionKeepsWhatTheSourceSaidOfTheRun(t *testing.T) {
+	s, run := adoptRun(t)
+	ctx := context.Background()
+	id := declareAdopted(t, s, run, "x.fastq")[0]
+	adopt := func(a Adoption) {
+		t.Helper()
+		a.Read = readOf(t, "x")
+		if err := run.SaveAdoption(ctx, id, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adopt(Adoption{Status: model.StatusAdopted})
+	if err := run.SaveUnlistedRuns(ctx, "EXP1", []UnlistedRun{{Accession: "S1", Reason: "withdrawn", Status: "suppressed"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []Adoption{
+		{Status: model.StatusInvalid, Failed: []model.Assertion{{ID: "format_declared", Severity: model.Blocking}}},
+		{Status: model.StatusAdopted},
+	} {
+		adopt(a)
+		open, err := s.OpenDiscrepancies(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields []string
+		for _, d := range open {
+			if d.File == id {
+				fields = append(fields, d.Field)
+			}
+		}
+		want := []string{"source_status"}
+		for _, f := range a.Failed {
+			want = append(want, f.ID)
+		}
+		slices.Sort(fields)
+		slices.Sort(want)
+		if !slices.Equal(fields, want) {
+			t.Errorf("read again as %s: open %q on the file, want %q", a.Status, fields, want)
+		}
+	}
+}
+
 func TestComparingTheMatesClosesOnlyWhatComparingThemFound(t *testing.T) {
 	s, run := adoptRun(t)
 	ctx := context.Background()

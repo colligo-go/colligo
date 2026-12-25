@@ -106,7 +106,7 @@ var adoptionPaths = map[model.Status][]model.Status{
 
 // SaveAdoption records one read of an adopted file in one transaction: its
 // events, its groups and root, the baseline of a read that passed, and one
-// discrepancy for each check that failed in place of the ones before it.
+// discrepancy for each check that failed in place of those of the read before.
 func (r *Run) SaveAdoption(ctx context.Context, id FileID, a Adoption) error {
 	path, ok := adoptionPaths[a.Status]
 	if !ok {
@@ -154,7 +154,7 @@ func (r *Run) SaveAdoption(ctx context.Context, id FileID, a Adoption) error {
 			string(a.Status), nullable(strings.ToLower(a.MD5)), nullable(a.Format), confidence, root, verified, size, mtime, inode, at, string(id)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0`, string(id)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND field <> 'source_status'`, string(id)); err != nil {
 			return err
 		}
 		for _, f := range a.Failed {
