@@ -142,7 +142,7 @@ Seed with the synthetic fixtures. Invariants:
 - Allocation does not grow disproportionately to the input
 - Never returns a format outside the registry
 
-Every PR runs each target for 60 s in the `fuzz` job of `ci.yml`, parallel to `test` and informative: it is not in `.github/rulesets/main.json`, because fuzzing is random and could block a PR over an old bug. The weekly job (`weekly.yml`) runs each target for 30 min, one job per target, restoring and saving the fuzz corpus with `actions/cache` between weeks. A target that finds a failure uploads the input as an artifact.
+Every PR runs each target for 60 s in the `fuzz` job of `ci.yml`, parallel to `test` and informative: it is not in `.github/rulesets/main.json`, because fuzzing is random and could block a PR over an old bug. The weekly job (`weekly.yml`) runs each target for 30 min, one job per target, restoring and saving the fuzz corpus with `actions/cache` between weeks. A target that finds a failure uploads the input as an artifact, and one that fails with no input to keep says so in the run. `TestEveryFuzzTargetRunsAndKeepsTheInputThatMakesItFail` (`internal/archtest/`) holds both workflows to that: from the move of the packages to `internal/` until session 5.12 the path of the artifact found none of them, and a failing input was lost.
 
 Every case fuzzing finds becomes a file at `<package>/testdata/fuzz/<Target>/`, inside the package that owns the target (for example `internal/format/testdata/fuzz/FuzzValidateFastq/`; never in a `testdata/fuzz/` at the repository root), committed with the fix. That is the directory `go test` reads on its own, so the required `test` check replays the case on every run, deterministically.
 
