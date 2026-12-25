@@ -112,6 +112,35 @@ func TestNothingIsReportedWhenEveryFileIsDone(t *testing.T) {
 	}
 }
 
+func TestWhatIsLeftOutIsNotLeftToDo(t *testing.T) {
+	for _, step := range []string{"fetch", "verify"} {
+		t.Run(step, func(t *testing.T) {
+			name := freshName(t)
+			s := reopen(t, name)
+			seedFiles(t, s, map[string]string{"a1": "downloading", "a2": "stale", "a3": "done"})
+			if _, err := s.BeginRun(context.Background(), RunMeta{Step: step, ArgvShape: step}); err != nil {
+				t.Fatal(err)
+			}
+			s.Close()
+			s = reopen(t, name)
+			if in := s.Interrupted(); in == nil || in.NotDone != 1 || in.Stale != 1 || in.NotVerified != map[string]int{"verify": 1}[step] {
+				t.Fatalf("before: %+v", in)
+			}
+			run, err := s.BeginRun(context.Background(), RunMeta{Step: step, ArgvShape: step})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := run.SaveSourceSet(context.Background(), "PRJ1", nil, []LeftOut{{Run: "SRR1", Reason: "why"}}); err != nil {
+				t.Fatal(err)
+			}
+			s.Close()
+			if in := reopen(t, name).Interrupted(); in != nil {
+				t.Fatalf("after: %+v", in)
+			}
+		})
+	}
+}
+
 func TestAKilledVerifyIsReportedWithTheDoneFilesItDidNotRead(t *testing.T) {
 	name := freshName(t)
 	s := reopen(t, name)

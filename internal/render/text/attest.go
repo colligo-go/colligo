@@ -81,6 +81,9 @@ func (v attestView) checked() []string {
 	}
 	lines = append(lines, t.Apply(theme.Strong, "Not checked"))
 	not := []string{"files the manifest does not list: colligo does not look for them"}
+	if out := v.leftOut(); out != "" {
+		not = append(not, out)
+	}
 	if doubted := v.doubted(); doubted != "" {
 		not = append(not, doubted)
 	}
@@ -88,6 +91,17 @@ func (v attestView) checked() []string {
 		lines = append(lines, bullet(t, v.opts.Width, t.Apply(theme.Dim, t.NotChecked), n)...)
 	}
 	return lines
+}
+
+func (v attestView) leftOut() string {
+	if len(v.Manifest.LeftOut) == 0 {
+		return ""
+	}
+	said := make([]string, len(v.Manifest.LeftOut))
+	for i, l := range v.Manifest.LeftOut {
+		said[i] = fmt.Sprintf("%s (%s)", l.Subject(), l.Reason)
+	}
+	return "what the study goes without: " + strings.Join(said, ", ")
 }
 
 func (v attestView) doubted() string {

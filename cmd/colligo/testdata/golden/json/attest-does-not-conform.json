@@ -44,5 +44,6 @@
       "custody_state": "unverified"
     }
   ],
+  "left_out": [],
   "exit_code": 3
 }

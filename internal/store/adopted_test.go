@@ -253,7 +253,7 @@ func TestADownloadNeverTakesThePlaceOfAnAdoptedFile(t *testing.T) {
 	if _, err := run.SaveFile(ctx, f); err != nil {
 		t.Fatalf("the refusal ended the run: %v", err)
 	}
-	set, err := run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}})
+	set, err := run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}}, nil)
 	if err != nil || set.Changed {
 		t.Fatalf("set %+v (%v)", set, err)
 	}
@@ -261,7 +261,7 @@ func TestADownloadNeverTakesThePlaceOfAnAdoptedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err = run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}, {Identity: IdentityFor(sample.ID(), other)}})
+	set, err = run.SaveSourceSet(ctx, "EXP1", []SetMember{{Identity: IdentityFor(sample.ID(), url)}, {Identity: IdentityFor(sample.ID(), other)}}, nil)
 	if err != nil || len(set.Added) != 1 || len(set.Removed) != 0 {
 		t.Fatalf("set %+v (%v): an adopted file is no member of what the source declares", set, err)
 	}

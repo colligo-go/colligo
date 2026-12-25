@@ -13,7 +13,7 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 )
 
-const goneForGood = "the study is incomplete: the source no longer lists a run or a file above, and running colligo fetch again will not change that\n"
+const goneForGood = "the study is incomplete: the source no longer lists a run or a file above, and running colligo fetch again will not change that; to go on without it, name it in left_out, as colligo fetch -h shows\n"
 
 func (c *cli) single(study, run string) {
 	c.ena.AddRun(study, run, "SINGLE", enafake.File{Base: run + ".fastq.gz", Data: enafake.Gzip(c.t, enafake.FASTQ(run, 20, 60, 'G'))})

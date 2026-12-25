@@ -26,9 +26,12 @@ const (
 	OriginAdopted = "adopted"
 )
 
-// FileRecord is a file of the study as the store holds it: Name is absolute and
-// Path relative to the study root. An adopted file has no URL, and one that no
-// read has verified no Baseline and no LastVerifiedAt.
+const leftOut = `(f.origin = '` + OriginFetched + `' AND (f.id IN (SELECT file_id FROM discrepancies WHERE resolved = 0 AND field = '` + fileLeftOut + `' AND file_id IS NOT NULL)
+	OR (sm.experiment_id, sm.accession) IN (SELECT experiment_id, declared FROM discrepancies WHERE resolved = 0 AND field = '` + runLeftOut + `')))`
+
+// FileRecord is a file as the store holds it: Name is absolute and Path relative
+// to the study root. An adopted file has no URL, one that no read has verified no
+// Baseline and no LastVerifiedAt, and the study goes without one that is LeftOut.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -46,13 +49,15 @@ type FileRecord struct {
 	Baseline       *Baseline
 	LastVerifiedAt string
 	Supersedes     FileID
+	LeftOut        bool
 }
 
-// Files returns every file of the study, by experiment, sample and path.
+// Files returns every file of the study, and the ones left out of it, by
+// experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
-		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes
+		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+leftOut+`
 		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
 		ORDER BY e.id, sm.accession, f.path, f.created_at`)
 	if err != nil {
@@ -69,7 +74,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			status, url                      string
 		)
 		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
-			&root, &at, &vsize, &mt, &inode, &supersedes); err != nil {
+			&root, &at, &vsize, &mt, &inode, &supersedes, &f.LeftOut); err != nil {
 			return nil, err
 		}
 		if f.URL, err = secret.NewEndpoint(url); err != nil {
@@ -182,7 +187,7 @@ func (r *Run) SaveChecks(ctx context.Context, failed map[FileID][]model.Assertio
 }
 
 // ExperimentRecord is an experiment as the store holds it. ExpectedFileCount
-// is -1 and SourceSetHash empty when no fetch recorded them.
+// is -1 and ExpectedSetHash empty when no fetch recorded them.
 type ExperimentRecord struct {
 	ID                string
 	Source            string
@@ -191,11 +196,12 @@ type ExperimentRecord struct {
 	ExpectedFileCount int
 	ExpectedSetHash   string
 	Samples           []string
+	LeftOut           []LeftOut
 }
 
 // Experiments returns every experiment of the study, by id, each with the
-// accessions of every sample recorded for it, in the order they were
-// recorded, whether or not the source declared a file for it.
+// accessions of every sample recorded for it, whether or not the source
+// declared a file for it, and what is left out of it, both as recorded.
 func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, source, type, coalesce(fetched_at, ''), coalesce(expected_file_count, -1), coalesce(expected_set_hash, '') FROM experiments ORDER BY id`)
 	if err != nil {
@@ -231,7 +237,28 @@ func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 			out[i].Samples = append(out[i].Samples, accession)
 		}
 	}
-	return out, samples.Err()
+	if err := samples.Err(); err != nil {
+		return nil, err
+	}
+	left, err := s.db.QueryContext(ctx, `SELECT experiment_id, field, declared, observed FROM discrepancies WHERE resolved = 0 AND field IN (?, ?) ORDER BY id`, runLeftOut, fileLeftOut)
+	if err != nil {
+		return nil, err
+	}
+	defer left.Close()
+	for left.Next() {
+		var experiment, field, name, reason string
+		if err := left.Scan(&experiment, &field, &name, &reason); err != nil {
+			return nil, err
+		}
+		l := LeftOut{Run: name, Reason: reason}
+		if field == fileLeftOut {
+			l = LeftOut{File: s.root.Join(secret.NewName(name)).Base(), Reason: reason}
+		}
+		if i, ok := index[experiment]; ok {
+			out[i].LeftOut = append(out[i].LeftOut, l)
+		}
+	}
+	return out, left.Err()
 }
 
 // OpenDiscrepancy is a row of discrepancies not resolved, with the step of
@@ -247,12 +274,13 @@ type OpenDiscrepancy struct {
 	CreatedAt  string
 }
 
-// OpenDiscrepancies returns every row of discrepancies not resolved, the
-// most severe first, then in the order they were written.
+// OpenDiscrepancies returns every row of discrepancies not resolved, but for
+// what is open on a file left out of the study, the most severe first, then in
+// the order they were written.
 func (s *Store) OpenDiscrepancies(ctx context.Context) ([]OpenDiscrepancy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.step, coalesce(d.experiment_id, ''), coalesce(d.file_id, ''), d.field, coalesce(d.declared, ''), coalesce(d.observed, ''), d.severity, d.created_at
 		FROM discrepancies d JOIN tool_runs r ON r.id = d.run_id
-		WHERE d.resolved = 0
+		WHERE d.resolved = 0 AND (d.file_id IS NULL OR d.field = '`+fileLeftOut+`' OR d.file_id NOT IN (SELECT f.id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE `+leftOut+`))
 		ORDER BY CASE d.severity WHEN 'fatal' THEN 0 WHEN 'blocking' THEN 1 ELSE 2 END, d.id`)
 	if err != nil {
 		return nil, err

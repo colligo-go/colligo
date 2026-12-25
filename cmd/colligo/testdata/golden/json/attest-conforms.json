@@ -24,5 +24,6 @@
       "custody_state": "adopted"
     }
   ],
+  "left_out": [],
   "exit_code": 0
 }

@@ -14,10 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"lukechampine.com/blake3"
 
@@ -74,7 +76,16 @@ type Results struct {
 }
 
 type Experiment struct {
-	Type string
+	Type    string
+	LeftOut []LeftOut `json:",omitempty"`
+}
+
+// LeftOut is what the study goes without, and why: a Run, or a File that its
+// source no longer declares. Only one of the two is set.
+type LeftOut struct {
+	Run    string
+	File   secret.Name
+	Reason string
 }
 
 // Config is the effective configuration: the defaults, then the TOML, then
@@ -159,6 +170,7 @@ const notInUse = "no command of this version uses it: remove it, so that nobody 
 var (
 	durationValue = regexp.MustCompile(`^[1-9][0-9]*[smhd]$`)
 	sizeValue     = regexp.MustCompile(`^[1-9][0-9]*(B|KB|MB|GB|TB)$`)
+	runAccession  = regexp.MustCompile(`^[SED]RR[0-9]+$`)
 )
 
 type field struct {
@@ -259,7 +271,8 @@ var schema = map[string]map[string]field{
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type": {kindString, nonEmpty},
+		"type":     {kindString, nonEmpty},
+		"left_out": {kindStrings, nil},
 	},
 }
 
@@ -395,8 +408,35 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 	case "experiments":
 		var e Experiment
 		text("type", &e.Type)
+		left := k["left_out"]
+		for i, entry := range left.list {
+			if err := e.leaveOut(entry); err != nil {
+				return &KeyError{Line: left.line, Entry: "left_out", Reason: fmt.Sprintf("entry %d %v", i+1, err)}
+			}
+		}
 		cfg.Experiments[id] = e
 	}
+	return nil
+}
+
+func (e *Experiment) leaveOut(entry string) error {
+	name, reason, _ := strings.Cut(entry, ": ")
+	l, file := LeftOut{Reason: strings.TrimSpace(reason)}, secret.NewName(name)
+	malformed := errors.New("must be a run or the name of a file, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"")
+	switch {
+	case l.Reason == "" || strings.ContainsFunc(l.Reason, unicode.IsControl):
+		return malformed
+	case runAccession.MatchString(name):
+		l.Run = name
+	case strings.Contains(name, ".") && fsaccess.CheckFileName(file.Raw) == nil:
+		l.File = file
+	default:
+		return malformed
+	}
+	if slices.ContainsFunc(e.LeftOut, func(o LeftOut) bool { return o.Run == l.Run && o.File == l.File }) {
+		return errors.New("names what an earlier one does")
+	}
+	e.LeftOut = append(e.LeftOut, l)
 	return nil
 }
 

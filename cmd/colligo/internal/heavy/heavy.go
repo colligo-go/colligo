@@ -22,6 +22,7 @@ import (
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
@@ -82,10 +83,17 @@ classification in the configuration:
 A new run resumes each file from the groups already verified. Without every
 file done the exit code is not 0.
 
+A run or a file that the source no longer gives keeps the study incomplete until
+the configuration says that the study goes without it, and why:
+
+  [experiments.PRJEB12345]
+  left_out = ["ERR0000002: suppressed by the archive"]
+
 exit codes:
   0  every file is done and nothing blocking is pending
-  1  usage or configuration error, or another colligo process is working on
-     the study: nothing was attempted
+  1  usage or configuration error, left_out names a file that the source
+     declares, or another colligo process is working on the study: nothing
+     was downloaded
   2  fatal: a file, the disk or the database failed
   3  blocking: a file is not done, a check failed, the source no longer lists
      a run or a file of the study, a record of the source could not be used,
@@ -176,6 +184,9 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	var results []outcome
 	for _, t := range targets {
 		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
+		for _, l := range cfg.Experiments[t.accession].LeftOut {
+			req.LeftOut = append(req.LeftOut, store.LeftOut(l))
+		}
 		res, err := fetch.Fetch(ctx, run, net, req, opts)
 		o := outcome{target: t, result: res, err: err}
 		results = append(results, o)
@@ -363,6 +374,9 @@ func targetOf(arg string) (target, error) {
 		if release == "" {
 			return target{}, fmt.Errorf("%q names no release, such as gencode:44", arg)
 		}
+		if r, ok := gencode.ParseRelease(release); ok {
+			release = r.Number
+		}
 		return target{source: "gencode", accession: release}, nil
 	}
 	ref, err := doors.Accession(arg)
@@ -522,10 +536,11 @@ func (o outcome) code(permissive bool) int {
 	var bad *model.SourceError
 	var busy *acquire.BusyError
 	var held *store.AdoptedPathError
+	var declared *fetch.LeftOutError
 	switch {
 	case errors.Is(o.err, context.Canceled):
 		return verifier.ExitInterrupted
-	case errors.As(o.err, &busy) || errors.As(o.err, &held):
+	case errors.As(o.err, &busy) || errors.As(o.err, &held) || errors.As(o.err, &declared):
 		return verifier.ExitUsage
 	case errors.As(o.err, &failed) && errors.As(o.err, &bad) && bad.Kind == model.SourceInvalidAccession:
 		return verifier.ExitUsage
@@ -575,19 +590,20 @@ type assetDoc struct {
 }
 
 type experimentDoc struct {
-	Source     string         `json:"source"`
-	Accession  string         `json:"accession"`
-	Experiment string         `json:"experiment,omitempty"`
-	Complete   bool           `json:"complete"`
-	Error      string         `json:"error,omitempty"`
-	Files      []fileDoc      `json:"files"`
-	Failed     []failedRunDoc `json:"failed,omitempty"`
-	Empty      []string       `json:"runs_without_files,omitempty"`
-	Rejected   []rejectedDoc  `json:"records_rejected,omitempty"`
-	Unlisted   []unlistedDoc  `json:"runs_not_listed,omitempty"`
-	Undeclared []secret.Name  `json:"files_not_declared,omitempty"`
-	Assets     []assetDoc     `json:"assets,omitempty"`
-	SourceSet  *setDoc        `json:"source_set_changed,omitempty"`
+	Source     string             `json:"source"`
+	Accession  string             `json:"accession"`
+	Experiment string             `json:"experiment,omitempty"`
+	Complete   bool               `json:"complete"`
+	Error      string             `json:"error,omitempty"`
+	Files      []fileDoc          `json:"files"`
+	Failed     []failedRunDoc     `json:"failed,omitempty"`
+	Empty      []string           `json:"runs_without_files,omitempty"`
+	Rejected   []rejectedDoc      `json:"records_rejected,omitempty"`
+	Unlisted   []unlistedDoc      `json:"runs_not_listed,omitempty"`
+	Undeclared []secret.Name      `json:"files_not_declared,omitempty"`
+	LeftOut    []manifest.LeftOut `json:"left_out"`
+	Assets     []assetDoc         `json:"assets,omitempty"`
+	SourceSet  *setDoc            `json:"source_set_changed,omitempty"`
 }
 
 type failedRunDoc struct {
@@ -621,7 +637,7 @@ type fetchDoc struct {
 func document(results []outcome, code int) fetchDoc {
 	doc := fetchDoc{SchemaVersion: 1, ExitCode: code, Experiments: []experimentDoc{}}
 	for _, o := range results {
-		e := experimentDoc{Source: o.target.source, Accession: o.target.accession, Experiment: o.result.Experiment, Complete: o.err == nil && o.result.Complete, Files: []fileDoc{}}
+		e := experimentDoc{Source: o.target.source, Accession: o.target.accession, Experiment: o.result.Experiment, Complete: o.err == nil && o.result.Complete, Files: []fileDoc{}, LeftOut: []manifest.LeftOut{}}
 		if o.err != nil {
 			e.Error = o.err.Error()
 		}
@@ -653,6 +669,9 @@ func document(results []outcome, code int) fetchDoc {
 			e.Unlisted = append(e.Unlisted, unlistedDoc{Run: r.Accession, Status: r.Status, Reason: r.Reason})
 		}
 		e.Undeclared = o.result.Undeclared
+		for _, l := range o.result.LeftOut {
+			e.LeftOut = append(e.LeftOut, manifest.LeftOut{Experiment: o.result.Experiment, Run: l.Run, File: l.File, Reason: l.Reason})
+		}
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
 		}
@@ -672,6 +691,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
+	var left []manifest.LeftOut
 	gone, empty, unconfirmed, failed, moves := false, false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
@@ -710,7 +730,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
 		switch {
-		case len(e.Files)+len(e.Rejected)+len(e.Unlisted)+len(e.Undeclared) == 0:
+		case len(e.Files)+len(e.Rejected)+len(e.Unlisted)+len(e.Undeclared)+len(e.LeftOut) == 0:
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
@@ -727,7 +747,8 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		case !e.Complete:
 			moves = true
 		}
-		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done", e.Source, e.Accession, e.Experiment, done, held))
+		left = append(left, e.LeftOut...)
+		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut)))
 		for _, run := range e.Empty {
 			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
 		}
@@ -745,7 +766,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = append(lines, problems...)
+			lines = append(append(lines, problems...), leftOutLines(e.LeftOut)...)
 			for _, a := range e.Assets {
 				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
@@ -754,8 +775,50 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	if code == verifier.ExitOK && slices.ContainsFunc(doc.Experiments, func(e experimentDoc) bool { return !e.Complete }) {
 		code = verifier.ExitIncomplete
 	}
-	lines = append(lines, verdict(code, stuck(gone, empty, unconfirmed, failed, moves)))
-	return text.Write(w, theme.NoColor(), lines)
+	last := verdict(code, stuck(gone, empty, unconfirmed, failed, moves))
+	if code == verifier.ExitOK {
+		last += leavesOut(left)
+	}
+	return text.Write(w, theme.NoColor(), append(lines, last))
+}
+
+func without(left []manifest.LeftOut) string {
+	if len(left) == 0 {
+		return ""
+	}
+	subjects := make([]string, len(left))
+	for i, l := range left {
+		subjects[i] = l.Subject()
+	}
+	return ", without " + strings.Join(subjects, ", ")
+}
+
+func leftOutLines(left []manifest.LeftOut) []string {
+	lines := make([]string, len(left))
+	for i, l := range left {
+		lines[i] = fmt.Sprintf("  – %s  left out by the configuration: %s", l.Subject(), l.Reason)
+	}
+	return lines
+}
+
+func leavesOut(left []manifest.LeftOut) string {
+	runs := 0
+	for _, l := range left {
+		if l.Run != "" {
+			runs++
+		}
+	}
+	var parts []string
+	if runs > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", runs, plural(runs, "run", "runs")))
+	}
+	if files := len(left) - runs; files > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", files, plural(files, "file", "files")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "; the configuration leaves out " + strings.Join(parts, " and ")
 }
 
 func nothingListed(source string) string {
@@ -766,24 +829,25 @@ func nothingListed(source string) string {
 }
 
 func stuck(gone, empty, unconfirmed, failed, moves bool) string {
+	const again, wayOut = ", and running colligo fetch again will not change that", "; to go on without it, name it in left_out, as colligo fetch -h shows"
 	switch {
 	case moves:
 		return ""
 	case gone:
-		return "the source no longer lists a run or a file above"
+		return "the source no longer lists a run or a file above" + again + wayOut
 	case empty:
-		return "the source lists nothing to download for a run above"
+		return "the source lists nothing to download for a run above" + again + wayOut
 	case unconfirmed:
-		return "every file is downloaded and intact, but nothing in a file above confirms its release"
+		return "every file is downloaded and intact, but nothing in a file above confirms its release" + again
 	case failed:
-		return "every file is downloaded and intact, but a check above failed"
+		return "every file is downloaded and intact, but a check above failed" + again
 	}
 	return ""
 }
 
 func verdict(code int, stuck string) string {
 	if code == verifier.ExitIncomplete && stuck != "" {
-		return "the study is incomplete: " + stuck + ", and running colligo fetch again will not change that"
+		return "the study is incomplete: " + stuck
 	}
 	switch code {
 	case verifier.ExitOK:

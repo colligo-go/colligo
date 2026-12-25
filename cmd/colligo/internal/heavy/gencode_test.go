@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"strings"
 	"testing"
@@ -83,6 +84,23 @@ func gencodeCLI(t *testing.T) *cli {
 	}
 	c.net = net
 	return c
+}
+
+func TestTheConfigurationOfAReleaseHoldsForEverySpellingOfIt(t *testing.T) {
+	c := gencodeCLI(t)
+	c.fetch("--config", c.conf, "gencode:44")
+	toml := "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n\n[reference]\nassets = [\"gtf\"]\n\n[experiments.44]\nleft_out = [\"GRCh38.primary_assembly.genome.fa.gz: only the annotation is used\"]\n"
+	if err := os.WriteFile(c.conf, []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, spelling := range []string{"gencode:44", "gencode:v44", "gencode:GENCODE 44"} {
+		_, stdout, stderr := c.fetch("--config", c.conf, spelling)
+		if !strings.HasPrefix(stdout, "colligo fetch gencode:44 (GENCODE 44): 1 of 1 files done, without GRCh38.primary_assembly.genome.fa.gz\n") {
+			t.Errorf("%s:\n%s%s", spelling, stdout, stderr)
+		}
+		_, stdout, _ = c.status("--config", c.conf)
+		contains(t, stdout, "gencode:44  complete: 1 file (1 declared by the source, without GRCh38.primary_assembly.genome.fa.gz) → 1 downloaded → 1 verified\n")
+	}
 }
 
 func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {

@@ -275,6 +275,8 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `cmd/colligo/withdrawn_test.go` is the criterion of M16 at the light door. A study arrives by `get` and passes `check --source`, by its folder and by its samplesheet; one run is then withdrawn at the fake ENA, and the same commands exit 3 with its status, none of its files `verified` and the other run as it was. The same goes for the run alone, for `get` of it, which downloads nothing, for a list out of reach and for a number that no archive knows.
 
+`cmd/colligo/internal/heavy/leftout_test.go` is the same story in a study: the run is withdrawn, `fetch` exits 3 and points at `left_out`, and with the run named there `fetch`, `status`, `lock` and `manifest export` pass, each naming it with its reason, as does `attest` of that manifest.
+
 ---
 
 ## 6.6 The study database

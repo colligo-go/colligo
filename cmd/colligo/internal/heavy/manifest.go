@@ -22,7 +22,8 @@ Writes what the study holds, for who receives a copy of its files: colligo
 attest checks that copy against it, without the study. Each file has its size,
 its BLAKE3 root, its digests, its counts and its custody, as its last read left
 them; no file is read again. One the study never read has only its custody, and
-one that its source replaced stays out.
+one that its source replaced stays out. The manifest names what the configuration
+leaves out of the study, with the reason.
 
 A file of more than 8 MiB has an outboard, in the folder <manifest.json>.outboard,
 that tells the 8 MiB group where a copy differs. Send the folder with the
@@ -86,7 +87,7 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 				return text.Write(stdout, theme.NoColor(), []string{fmt.Sprintf("✗ NOT WRITTEN  the study holds no file; colligo status shows where it stands  exit %d", code)})
 			}}, nil
 		}
-		m, err := custody.Export(h.ctx, h.store, h.held, studyID(h.cfg), secret.NewName(out), folder)
+		m, err := custody.Export(h.ctx, h.store, h.held, h.left, studyID(h.cfg), secret.NewName(out), folder)
 		return answer{verifier.ExitOK, func(code int) error { return emitManifest(stdout, h.held, m, secret.NewName(out), code, s.quiet) }}, err
 	})
 }
@@ -111,11 +112,11 @@ func emitManifest(w io.Writer, held []custody.Holding, m manifest.Manifest, out 
 			}
 		}
 		lines = append(lines, fmt.Sprintf("colligo manifest export: %d %s of the study %s: %s", len(held), plural(len(held), "file", "files"), m.StudyID, strings.Join(parts, ", ")))
-		lines = append(lines, doubtedLines(files)...)
+		lines = append(append(lines, doubtedLines(files)...), leftOutLines(m.LeftOut)...)
 	}
 	verdict := fmt.Sprintf("✓ WRITTEN  %s", out)
 	if outboards > 0 {
 		verdict += fmt.Sprintf(", with the outboard of %d %s in %s", outboards, plural(outboards, "file", "files"), out.WithSuffix(manifest.OutboardSuffix))
 	}
-	return text.Write(w, theme.NoColor(), append(lines, fmt.Sprintf("%s  exit %d", verdict, code)))
+	return text.Write(w, theme.NoColor(), append(lines, fmt.Sprintf("%s%s  exit %d", verdict, leavesOut(m.LeftOut), code)))
 }

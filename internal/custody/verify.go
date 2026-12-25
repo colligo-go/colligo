@@ -170,6 +170,9 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	var held []store.FileRecord
 	res := Result{Mode: opts.Mode}
 	for _, f := range all {
+		if f.LeftOut {
+			continue
+		}
 		switch f.Status {
 		case model.StatusDone, model.StatusAdopted, model.StatusStale:
 			held = append(held, f)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,12 +58,17 @@ func (d declaring) file(run string) File {
 
 func (d declaring) set(runs ...string) SetChange {
 	d.t.Helper()
+	return d.setWithout(nil, runs...)
+}
+
+func (d declaring) setWithout(left []LeftOut, runs ...string) SetChange {
+	d.t.Helper()
 	var members []SetMember
 	for _, run := range runs {
 		f := d.file(run)
-		members = append(members, SetMember{Identity: IdentityFor(f.Sample, f.URL), Label: secret.NewName(run)})
+		members = append(members, SetMember{Identity: IdentityFor(f.Sample, f.URL), Sample: f.Sample, Label: secret.NewName(run)})
 	}
-	change, err := d.run.SaveSourceSet(context.Background(), "PRJ1", members)
+	change, err := d.run.SaveSourceSet(context.Background(), "PRJ1", members, left)
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -93,8 +99,12 @@ func (d declaring) open() []string {
 	}
 	var out []string
 	for _, f := range found {
-		if f.Severity != model.Blocking || f.Experiment != "PRJ1" {
-			d.t.Errorf("%+v is not a blocking row of the experiment", f)
+		severity := model.Blocking
+		if strings.HasSuffix(f.Field, "_left_out") {
+			severity = model.Advisory
+		}
+		if f.Severity != severity || f.Experiment != "PRJ1" {
+			d.t.Errorf("%+v is not a %s row of the experiment", f, severity)
 		}
 		out = append(out, strings.TrimSpace(f.Field+" "+f.Declared+" "+f.Observed))
 	}
@@ -170,6 +180,151 @@ func TestARowAnEarlierVersionRepeatedIsLeftOpenOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.expect("the same set", d.set("SRR1"), false, "", "", "PRJ1/SRR2.fastq.gz", "source_set_removed  PRJ1/SRR2.fastq.gz")
+}
+
+func TestWhatTheConfigurationLeavesOutIsNoDifferenceOfTheSource(t *testing.T) {
+	d := newDeclaring(t)
+	left := func(reason string, runs ...string) (out []LeftOut) {
+		for _, run := range runs {
+			out = append(out, LeftOut{Run: run, Reason: reason})
+		}
+		return out
+	}
+	const two, three = "run_left_out SRR2 why", "run_left_out SRR3 why"
+	d.expect("SRR3 is left out of the first fetch", d.setWithout(left("why", "SRR3"), "SRR1", "SRR2"), false, "", "", "", three)
+	d.hold("done", "SRR1", "SRR2")
+	d.expect("SRR2 is left out after its download", d.setWithout(left("why", "SRR3", "SRR2"), "SRR1"), false, "", "", "", three, two)
+	kept := d.setWithout(left("why", "SRR2", "SRR3"), "SRR1")
+	d.expect("the same again", kept, false, "", "", "", three, two)
+	if kept.Current != SetHash([]FileID{IdentityFor(d.file("SRR1").Sample, d.file("SRR1").URL)}) {
+		t.Error("the hash is not the one of the files that the study goes with")
+	}
+	d.expect("the source adds SRR4 meanwhile", d.setWithout(left("why", "SRR2", "SRR3"), "SRR1", "SRR4"), true, "SRR4", "", "", "source_set_added SRR4", three, two)
+	d.hold("done", "SRR4")
+	d.expect("SRR3 is back, and the study never held it", d.setWithout(left("why", "SRR2"), "SRR1", "SRR3", "SRR4"), false, "", "", "", two)
+	d.hold("done", "SRR3")
+	d.expect("the source adds SRR5 as SRR2 is back", d.set("SRR1", "SRR2", "SRR3", "SRR4", "SRR5"), true, "SRR5", "", "", "source_set_added SRR5")
+	d.hold("done", "SRR5")
+	d.expect("nothing is left out", d.set("SRR1", "SRR2", "SRR3", "SRR4", "SRR5"), false, "", "", "")
+	d.expect("SRR2 vanished", d.set("SRR1", "SRR3", "SRR4", "SRR5"), true, "", "PRJ1/SRR2.fastq.gz", "PRJ1/SRR2.fastq.gz", "source_set_removed  PRJ1/SRR2.fastq.gz")
+	d.expect("SRR2 is left out for it", d.setWithout(left("why", "SRR2"), "SRR1", "SRR3", "SRR4", "SRR5"), false, "", "", "", two)
+	d.expect("the reason is another", d.setWithout(left("another", "SRR2"), "SRR1", "SRR3", "SRR4", "SRR5"), false, "", "", "", "run_left_out SRR2 another")
+	d.expect("SRR5 vanished as SRR4 is left out", d.setWithout(left("why", "SRR2", "SRR4"), "SRR1", "SRR3"), true, "", "PRJ1/SRR5.fastq.gz", "PRJ1/SRR5.fastq.gz", "source_set_removed  PRJ1/SRR5.fastq.gz", two, "run_left_out SRR4 why")
+	d.expect("SRR2 is back, and the source still does not list it", d.setWithout(left("why", "SRR4"), "SRR1", "SRR3"), false, "", "", "PRJ1/SRR2.fastq.gz PRJ1/SRR5.fastq.gz", "source_set_removed  PRJ1/SRR5.fastq.gz", "source_set_removed  PRJ1/SRR2.fastq.gz", "run_left_out SRR4 why")
+}
+
+func TestAFileTheSourceDroppedCanBeLeftOutByItsName(t *testing.T) {
+	d := newDeclaring(t)
+	d.set("SRR1", "SRR2")
+	d.hold("done", "SRR1", "SRR2")
+	d.set("SRR1")
+	left := []LeftOut{{File: secret.NewName("SRR2.fastq.gz"), Reason: "why"}, {File: secret.NewName("SRR9.fastq.gz"), Reason: "never held"}}
+	for _, when := range []string{"SRR2.fastq.gz is left out", "the same again"} {
+		d.expect(when, d.setWithout(left, "SRR1"), false, "", "", "", "file_left_out SRR2.fastq.gz why", "file_left_out SRR9.fastq.gz never held")
+	}
+	var file string
+	if err := d.s.db.QueryRow(`SELECT file_id FROM discrepancies WHERE resolved = 0 AND field = 'file_left_out' AND declared = 'SRR2.fastq.gz'`).Scan(&file); err != nil || file != string(d.file("SRR2").ID()) {
+		t.Errorf("the row is of the file %q (%v)", file, err)
+	}
+	d.expect("it is in the study again, and the source did not change", d.set("SRR1"), false, "", "", "PRJ1/SRR2.fastq.gz", "source_set_removed  PRJ1/SRR2.fastq.gz")
+	d.set()
+	both := d.setWithout(left[:1], "SRR1")
+	d.expect("the source declares SRR1 again while SRR2.fastq.gz is left out", both, true, "", "", "", "source_set_changed "+both.Current+" "+both.Previous, "file_left_out SRR2.fastq.gz why")
+}
+
+func TestTheStudyKnowsWhatItGoesWithout(t *testing.T) {
+	d := newDeclaring(t)
+	ctx := context.Background()
+	d.set("SRR1", "SRR2", "SRR3")
+	d.hold("done", "SRR1", "SRR2", "SRR3")
+	mine := Sample{Experiment: "PRJ1", Accession: "SRR2", Role: "run"}
+	if _, err := d.run.DeclareAdopted(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "unknown"}, []Sample{mine}, []AdoptedFile{{Sample: mine.ID(), Name: d.s.root.Join(secret.NewName("mine/SRR2.fastq.gz"))}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.run.SaveExperiment(ctx, Experiment{ID: "PRJ2", Source: "ena", Type: "unknown"}); err != nil {
+		t.Fatal(err)
+	}
+	other := Sample{Experiment: "PRJ2", Accession: "SRR2", Role: "run"}
+	url, err := secret.NewEndpoint("https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR2.fastq.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(d.run.SaveSample(ctx, other), saved(d.run.SaveFile(ctx, File{Sample: other.ID(), URL: url, Name: d.s.root.Join(secret.NewName("PRJ2/SRR2.fastq.gz"))}))); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(when string, want []LeftOut, without ...string) {
+		t.Helper()
+		files, err := d.s.Files(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range files {
+			if f.LeftOut {
+				got = append(got, f.Path.String())
+			}
+		}
+		experiments, err := d.s.Experiments(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) != 5 || !slices.Equal(got, without) || !slices.Equal(experiments[0].LeftOut, want) || experiments[1].LeftOut != nil {
+			t.Errorf("%s: %d files, %q out of the study, %+v", when, len(files), got, experiments)
+		}
+	}
+	expect("nothing is left out", nil)
+	left := []LeftOut{{Run: "SRR2", Reason: "why"}, {File: secret.NewName("SRR3.fastq.gz"), Reason: "why not"}, {File: secret.NewName("SRR9.fastq.gz"), Reason: "never held"}}
+	d.setWithout(left, "SRR1")
+	expect("a run and two files are", left, "PRJ1/SRR2.fastq.gz", "PRJ1/SRR3.fastq.gz")
+	d.set("SRR1", "SRR2", "SRR3")
+	expect("they are back", nil)
+}
+
+func TestARunLeftOutIsNotCondemnedByItsWithdrawal(t *testing.T) {
+	d := newDeclaring(t)
+	ctx := context.Background()
+	d.set("SRR1", "SRR2")
+	d.hold("done", "SRR1", "SRR2")
+	mine := Sample{Experiment: "PRJ1", Accession: "SRR2", Role: "run"}
+	if _, err := d.run.DeclareAdopted(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "unknown"}, []Sample{mine}, []AdoptedFile{{Sample: mine.ID(), Name: d.s.root.Join(secret.NewName("mine/SRR2.fastq.gz"))}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.s.db.Exec(`UPDATE files SET status = 'adopted' WHERE origin = 'adopted'`); err != nil {
+		t.Fatal(err)
+	}
+	withdrawn := UnlistedRun{Accession: "SRR2", Reason: "withdrawn", Status: "suppressed"}
+	condemned := []string{"source_set_removed  PRJ1/SRR2.fastq.gz", "source_accession_unlisted SRR2 SRR2: withdrawn", "source_status public suppressed", "source_status public suppressed"}
+	for _, when := range []string{"withdrawn", "in the study again"} {
+		d.set("SRR1")
+		d.unlisted(withdrawn)
+		if got := d.open(); !slices.Equal(got, condemned) {
+			t.Errorf("%s: open %q", when, got)
+		}
+		d.setWithout([]LeftOut{{Run: "SRR2", Reason: "why"}}, "SRR1")
+		d.unlisted()
+		if got := d.open(); !slices.Equal(got, []string{"run_left_out SRR2 why"}) {
+			t.Errorf("left out, and an adopted copy of it kept: open %q", got)
+		}
+	}
+	if err := d.run.SaveExperiment(ctx, Experiment{ID: "PRJ2", Source: "ena", Type: "unknown"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.run.SaveSample(ctx, Sample{Experiment: "PRJ2", Accession: "SRR2", Role: "run", SourceStatus: "suppressed"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.s.db.Exec(`INSERT INTO files (id, sample_id, origin, path, status, created_at, updated_at) VALUES ('other', ?, 'fetched', 'PRJ2/SRR2', 'done', 'now', 'now')`, string(SampleIDFor("PRJ2", "SRR2"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.run.SaveUnlistedRuns(ctx, "PRJ2", nil); err != nil {
+		t.Fatal(err)
+	}
+	found, err := d.s.OpenDiscrepancies(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 2 || found[0].File != "other" || found[0].Field != "source_status" {
+		t.Errorf("the study PRJ2 does not leave SRR2 out, and what is open is %+v", found)
+	}
 }
 
 func (d declaring) unlisted(runs ...UnlistedRun) {
@@ -264,7 +419,7 @@ func TestWhatIsOpenForAnExperimentIsNotClosedByAnother(t *testing.T) {
 	if err := d.run.SaveExperiment(ctx, Experiment{ID: "PRJ2", Source: "ena", Type: "unknown"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.run.SaveSourceSet(ctx, "PRJ2", nil); err != nil {
+	if _, err := d.run.SaveSourceSet(ctx, "PRJ2", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.run.SaveUnlistedRuns(ctx, "PRJ2", nil); err != nil {

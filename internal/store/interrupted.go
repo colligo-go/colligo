@@ -76,8 +76,8 @@ func (s *Store) findInterruption(ctx context.Context) error {
 			return err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples s ON s.id = f.sample_id JOIN experiments e ON e.id = s.experiment_id
-		WHERE f.origin = 'fetched' AND f.status NOT IN ('done', 'stale', 'superseded') GROUP BY e.source, e.id ORDER BY e.id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.source, e.id, count(*) FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
+		WHERE f.origin = 'fetched' AND f.status NOT IN ('done', 'stale', 'superseded') AND NOT `+leftOut+` GROUP BY e.source, e.id ORDER BY e.id`)
 	if err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
@@ -94,11 +94,13 @@ func (s *Store) findInterruption(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status = 'stale'), count(*) FILTER (WHERE origin = 'adopted' AND status = 'pending') FROM files`).Scan(&in.Stale, &in.NotAdopted); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status = 'stale'), count(*) FILTER (WHERE origin = 'adopted' AND status = 'pending')
+		FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE NOT `+leftOut).Scan(&in.Stale, &in.NotAdopted); err != nil {
 		return &OpenError{Name: s.name, Reason: "cannot count the stale files", Err: err}
 	}
 	if in.Step == "verify" && !strings.Contains(shape, "--scrub") {
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE status IN ('done', 'adopted') AND (last_verified_at IS NULL OR last_verified_at < ?)`, in.StartedAt).Scan(&in.NotVerified); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM files f JOIN samples sm ON sm.id = f.sample_id
+			WHERE f.status IN ('done', 'adopted') AND (f.last_verified_at IS NULL OR f.last_verified_at < ?) AND NOT `+leftOut, in.StartedAt).Scan(&in.NotVerified); err != nil {
 			return &OpenError{Name: s.name, Reason: "cannot count the files the interrupted verify did not read", Err: err}
 		}
 	}

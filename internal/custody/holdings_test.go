@@ -21,7 +21,7 @@ import (
 func (s *study) holdings() map[string]Holding {
 	s.t.Helper()
 	st, run := s.open("lock")
-	held, err := Holdings(context.Background(), st, StatusOptions{Window: window})
+	held, _, err := Holdings(context.Background(), st, StatusOptions{Window: window})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestAContentWhoseDigestWasNotKeptIsNamed(t *testing.T) {
 	s.exec(`DELETE FROM facts WHERE root = (SELECT blake3_root FROM files WHERE path = ?)`, big)
 	st, run := s.open("lock")
 	defer run.End(0)
-	if _, err := Holdings(context.Background(), st, StatusOptions{}); err == nil || !strings.Contains(err.Error(), big+": the study kept no digest") {
+	if _, _, err := Holdings(context.Background(), st, StatusOptions{}); err == nil || !strings.Contains(err.Error(), big+": the study kept no digest") {
 		t.Fatalf("holdings without a digest: %v", err)
 	}
 }
@@ -122,11 +122,11 @@ func (s *study) export(out, root string) (manifest.Manifest, error) {
 	s.t.Helper()
 	st, run := s.open("manifest")
 	defer st.Close()
-	held, err := Holdings(context.Background(), st, StatusOptions{Window: window})
+	held, left, err := Holdings(context.Background(), st, StatusOptions{Window: window})
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	m, err := Export(context.Background(), st, held, "demo", secret.NewName(out), secret.NewName(root))
+	m, err := Export(context.Background(), st, held, left, "demo", secret.NewName(out), secret.NewName(root))
 	return m, errors.Join(err, run.End(0))
 }
 

@@ -66,7 +66,7 @@ func TestTheSourceSetIsOfIdentitiesSoASupersedingRowChangesNothing(t *testing.T)
 	if IdentityFor(f.Sample, f.URL) != FileIDFor(f.Sample, f.URL, "") {
 		t.Fatal("the identity is not the id of the first row: the hash of every study fetched before would change")
 	}
-	if _, err := run.SaveSourceSet(ctx, "PRJ1", member); err != nil {
+	if _, err := run.SaveSourceSet(ctx, "PRJ1", member, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`UPDATE files SET status = 'done' WHERE id = ?`, string(f.ID())); err != nil {
@@ -78,7 +78,7 @@ func TestTheSourceSetIsOfIdentitiesSoASupersedingRowChangesNothing(t *testing.T)
 	if _, err := s.db.Exec(`UPDATE experiments SET expected_set_hash = 'other'`); err != nil {
 		t.Fatal(err)
 	}
-	change, err := run.SaveSourceSet(ctx, "PRJ1", member)
+	change, err := run.SaveSourceSet(ctx, "PRJ1", member, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

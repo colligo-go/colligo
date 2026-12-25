@@ -13,6 +13,7 @@ import (
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
@@ -41,8 +42,9 @@ Custody (RELIABILITY.md §3) is derived, never stored:
 
 An experiment is complete when every file is done or adopted, the source
 declared as many files as fetch holds, and it still lists every run that fetch
-recorded. Nobody declared how many files an experiment only adopted has, so
-that one is never said to be complete.
+recorded, but for what the configuration leaves out, which is named with its
+reason. Nobody declared how many files an experiment only adopted has, so that
+one is never said to be complete.
 
 status never creates a database.
 
@@ -143,19 +145,21 @@ type sampleStatusDoc struct {
 }
 
 type experimentStatusDoc struct {
-	Experiment string            `json:"experiment"`
-	Source     string            `json:"source"`
-	ID         string            `json:"id"`
-	Expected   *int              `json:"expected_files"`
-	Adopted    int               `json:"adopted"`
-	Declared   int               `json:"declared"`
-	Downloaded int               `json:"downloaded"`
-	Verified   int               `json:"verified"`
-	Complete   bool              `json:"complete"`
-	Samples    []sampleStatusDoc `json:"samples"`
-	Empty      []string          `json:"samples_without_files"`
-	Rejected   []string          `json:"records_rejected"`
-	Unlisted   []string          `json:"runs_not_listed"`
+	Experiment string             `json:"experiment"`
+	Source     string             `json:"source"`
+	ID         string             `json:"id"`
+	Expected   *int               `json:"expected_files"`
+	Adopted    int                `json:"adopted"`
+	Declared   int                `json:"declared"`
+	Downloaded int                `json:"downloaded"`
+	Verified   int                `json:"verified"`
+	Complete   bool               `json:"complete"`
+	Samples    []sampleStatusDoc  `json:"samples"`
+	Empty      []string           `json:"samples_without_files"`
+	Rejected   []string           `json:"records_rejected"`
+	Unlisted   []string           `json:"runs_not_listed"`
+	LeftOut    []manifest.LeftOut `json:"left_out"`
+	Outside    []secret.Name      `json:"files_left_out"`
 }
 
 type custodyDoc struct {
@@ -240,7 +244,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...), LeftOut: append([]manifest.LeftOut{}, e.LeftOut...), Outside: append([]secret.Name{}, e.Outside...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -280,7 +284,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		}
 		expected := "no count declared"
 		if e.ExpectedFileCount >= 0 {
-			expected = fmt.Sprintf("%d declared by the source", e.ExpectedFileCount)
+			expected = fmt.Sprintf("%d declared by the source%s", e.ExpectedFileCount, without(e.LeftOut))
 		}
 		held := "downloaded"
 		switch {
@@ -303,6 +307,10 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		lines = append(lines, line)
 		for _, sm := range e.Samples {
 			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
+		}
+		lines = append(lines, leftOutLines(e.LeftOut)...)
+		if n := len(e.Outside); n > 0 {
+			lines = append(lines, fmt.Sprintf("  · %d %s of what is left out %s, outside custody", n, plural(n, "file", "files"), plural(n, "stays as it is", "stay as they are")))
 		}
 	}
 	counts := r.Counts()
@@ -370,14 +378,14 @@ func doubtedLines(files []custody.FileCustody) []string {
 
 func statusVerdict(r custody.Report, code int) string {
 	exit := fmt.Sprintf("exit %d", code)
-	counts := r.Counts()
+	counts, out := r.Counts(), leavesOut(r.LeftOut())
 	switch {
 	case code == verifier.ExitFatal:
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
 	case !r.Complete():
 		return "INCOMPLETE  " + incompleteWhy(r) + " (--require-complete is Slice 5)  " + exit
 	case counts[custody.CustodyVerified] == len(r.Files):
-		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window  " + exit
+		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window" + out + "  " + exit
 	}
 	verdict := fmt.Sprintf("COMPLETE  %d of %d files verified within the window", counts[custody.CustodyVerified], len(r.Files))
 	if counts[custody.CustodyAdopted] > 0 {
@@ -389,11 +397,14 @@ func statusVerdict(r custody.Report, code int) string {
 	if counts[custody.CustodyStale]+counts[custody.CustodyUnverified] > 0 {
 		verdict += "; colligo verify reads the others"
 	}
-	return verdict + "  " + exit
+	return verdict + out + "  " + exit
 }
 
 func incompleteWhy(r custody.Report) string {
 	why := "no experiment is recorded"
+	if len(r.Experiments) > 0 {
+		why = "the configuration leaves out every run of the study"
+	}
 	for _, e := range r.Experiments {
 		switch {
 		case e.Complete:

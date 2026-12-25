@@ -172,10 +172,10 @@ func (r *Run) keepOpen(ctx context.Context, tx *sql.Tx, run int64, open map[Disc
 }
 
 // SaveRunsWithoutFiles keeps one open blocking discrepancy for each run
-// declared without a file, and resolves the one of each run that now lists one
-// (RELIABILITY.md M6). A run no longer declared keeps its row open.
-func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty, listed []string) error {
-	if len(empty) == 0 && len(listed) == 0 {
+// declared without a file, and resolves the one of each run settled, which now
+// lists one or is left out (RELIABILITY.md M6). Any other run keeps its row.
+func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty, settled []string) error {
+	if len(empty) == 0 && len(settled) == 0 {
 		return nil
 	}
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
@@ -187,7 +187,7 @@ func (r *Run) SaveRunsWithoutFiles(ctx context.Context, experiment string, empty
 				return err
 			}
 		}
-		for _, accession := range listed {
+		for _, accession := range settled {
 			if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE resolved = 0 AND field = 'run_without_files' AND experiment_id = ? AND declared = ?`, experiment, accession); err != nil {
 				return err
 			}
@@ -284,7 +284,8 @@ func (r *Run) SaveUnlistedRuns(ctx context.Context, experiment string, runs []Un
 
 func filesNotPublic(ctx context.Context, tx *sql.Tx, experiment string) ([]Discrepancy, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT f.id, sm.source_status FROM files f JOIN samples sm ON sm.id = f.sample_id
-		WHERE sm.experiment_id = ? AND lower(sm.source_status) <> 'public' AND f.status IN ('done', 'adopted') ORDER BY sm.accession, f.path`, experiment)
+		WHERE sm.experiment_id = ? AND lower(sm.source_status) <> 'public' AND f.status IN ('done', 'adopted')
+		AND sm.accession NOT IN (SELECT declared FROM discrepancies WHERE resolved = 0 AND field = ? AND experiment_id = sm.experiment_id) ORDER BY sm.accession, f.path`, experiment, runLeftOut)
 	if err != nil {
 		return nil, err
 	}

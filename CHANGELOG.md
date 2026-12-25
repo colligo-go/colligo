@@ -8,6 +8,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - `[sources.<id>]` takes `credential_file`, a file that only you can use, or `credential_env`, a variable: where the API key of the source is, never the key. No source takes one yet; NCBI will be the first. Library: an adapter that takes a key is a `source.Keyed`.
 - `check --source` finds that a run was withdrawn after you downloaded it. The ENA stops listing such a run, so it passed in silence, and its own number was only "not found". Now a run that your files name and the ENA does not list is looked for in the list of runs of the NCBI, and if it is there, suppressed or withdrawn, the check exits 3 and none of its files is `verified`. The run numbers in the file names go to the ENA for that, and only when it does not list them. `get` of a withdrawn run says its status. Library: `ena.Source.Withdrawn`.
+- `left_out` in `[experiments.<accession>]`: the runs that the study goes without, and why, such as `left_out = ["ERR0000002: suppressed by the archive"]`. A run that was withdrawn, has no file or has a record that cannot be used keeps a study incomplete for ever; this is the way out, one run at a time. A file is left out by its name when the source no longer declares it. Nothing is deleted. `fetch`, `status`, `lock` and `manifest export` name what is missing and the reason, and so does `attest` to who receives the manifest. JSON: `left_out` in `fetch`, `status` and `attest`, `files_left_out` in `status`, `study_left_out` in `lock`, and `left_out` in the manifest.
 - An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
 
 ### Changed
@@ -24,6 +25,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `[experiments.44]` holds for `gencode:v44` and `gencode:GENCODE 44` as it does for `gencode:44`.
 - A study with a run that was withdrawn after the download is incomplete at every `fetch`, not only at the first one after it. The second said "every file is done and verified", exit 0, and when it was the only run of the accession `status` said `COMPLETE AND VERIFIED`. `fetch` now asks the archives what became of each run that the source no longer lists, says it, and exits 3 while the run is not listed; `status` names the run, its files are `invalid`, `lock` does not pin them, and `samples.source_status` has the word of the archive. The same goes for a file that its run no longer declares. JSON: `runs_not_listed` in `fetch` and `status`, `files_not_declared` in `fetch`.
 - With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.

@@ -214,6 +214,8 @@ func conflict(experiment string, f taken) string {
 	switch {
 	case r == nil:
 		return ""
+	case r.LeftOut:
+		return "colligo fetch downloaded it, and the configuration leaves it out of the study: adopt a copy of it at another path"
 	case r.Origin != store.OriginAdopted:
 		return "colligo fetch downloaded it into this study, and colligo verify checks it"
 	case r.Experiment != experiment || r.Sample != f.Sample:
@@ -225,7 +227,7 @@ func conflict(experiment string, f taken) string {
 }
 
 func underCustody(r *store.FileRecord) bool {
-	return r != nil && (r.Status == model.StatusDone || r.Status == model.StatusAdopted)
+	return r != nil && !r.LeftOut && (r.Status == model.StatusDone || r.Status == model.StatusAdopted)
 }
 
 func take(ctx context.Context, st *store.Store, run *store.Run, id store.FileID, f taken) (FileResult, error) {

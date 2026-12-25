@@ -77,7 +77,7 @@ func TestTheExampleOfTheSpecIsRead(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Reference.Assets, []string{"gtf"}) {
 		t.Fatalf("reference %+v", cfg.Reference)
 	}
-	if !reflect.DeepEqual(cfg.Results.Fields, []string{"Mapped_Reads", "Alignment_Rate", "Assigned_Reads"}) || cfg.Experiments["PRJEB1"] != (Experiment{Type: "rnaseq"}) {
+	if !reflect.DeepEqual(cfg.Results.Fields, []string{"Mapped_Reads", "Alignment_Rate", "Assigned_Reads"}) || !reflect.DeepEqual(cfg.Experiments["PRJEB1"], Experiment{Type: "rnaseq"}) {
 		t.Fatalf("results %+v experiments %+v", cfg.Results, cfg.Experiments)
 	}
 }
@@ -159,6 +159,7 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"unknown key source": {"[sources.x]\nclassification = \"public\"\nmirror = \"y\"\n", 3},
 		"unknown asset":      {"[reference]\nassets = [\"gff3\"]\n", 2},
 		"asset twice":        {"[reference]\nassets = [\"gtf\", \"gtf\"]\n", 2},
+		"left out as text":   {"[experiments.x]\nleft_out = \"SRR0000002: suppressed\"\n", 2},
 	}
 	for label, c := range cases {
 		t.Run(label, func(t *testing.T) {
@@ -223,6 +224,8 @@ func TestNoMessageOfTheConfigurationShowsAValue(t *testing.T) {
 		"in an escape":               public + "rate_limit = \"\\u" + key[4:] + "\"\n",
 		"in an array":                "[reference]\nassets = [" + key[4:] + "]\n",
 		"as an asset":                "[reference]\nassets = [\"" + key + "\"]\n",
+		"as what is left out":        "[experiments.x]\nleft_out = [\"" + key + ": why\"]\n",
+		"as why it is left out":      "[experiments.x]\nleft_out = [\"SRR0000002: a\\n" + key + "\"]\n",
 		"as the classification":      "[sources.ena]\nclassification = \"" + key + "\"\n",
 		"as the mode":                "[study]\nmode = \"" + key + "\"\n",
 		"as a duration":              "[verify]\nscrub_window = \"" + key + "\"\n",
@@ -262,6 +265,49 @@ func TestAKeyNoCommandUsesIsRefusedAndSaysSo(t *testing.T) {
 	var env *EnvError
 	if err := cfg.ApplyEnv(func(k string) string { return map[string]string{"COLLIGO_SYNC_DIRS": "/Dropbox"}[k] }); !errors.As(err, &env) || env.Variable != "COLLIGO_SYNC_DIRS" {
 		t.Errorf("COLLIGO_SYNC_DIRS gave %v", err)
+	}
+}
+
+func TestWhatAnExperimentGoesWithoutIsNamedWithItsReason(t *testing.T) {
+	cfg := parse(t, "[experiments.PRJEB1]\nleft_out = [\n  \"SRR0000002: suppressed: by the archive \",\n  \"SRR0000001_2.fastq.gz: the ENA publishes only the first read now\",\n]\ntype = \"rnaseq\"\n\n[experiments.PRJEB2]\nleft_out = []\n")
+	want := map[string]Experiment{
+		"PRJEB1": {Type: "rnaseq", LeftOut: []LeftOut{
+			{Run: "SRR0000002", Reason: "suppressed: by the archive"},
+			{File: secret.NewName("SRR0000001_2.fastq.gz"), Reason: "the ENA publishes only the first read now"},
+		}},
+		"PRJEB2": {},
+	}
+	if !reflect.DeepEqual(cfg.Experiments, want) {
+		t.Fatalf("got %+v", cfg.Experiments)
+	}
+}
+
+func TestWhatIsLeftOutIsARunOrAFileAndHasAReason(t *testing.T) {
+	const form = `entry 2 must be a run or the name of a file, a colon, a space and why, such as "SRR0000002: suppressed by the archive"`
+	for name, c := range map[string]struct{ entry, reason string }{
+		"no reason":          {"SRR0000002", form},
+		"an empty reason":    {"SRR0000002:  ", form},
+		"no space":           {"SRR0000002:suppressed", form},
+		"nothing":            {"", form},
+		"no name":            {": suppressed", form},
+		"a line break":       {`SRR0000002: suppressed\nby the archive`, form},
+		"a study":            {"PRJEB1: suppressed", form},
+		"an experiment":      {"SRX0000002: suppressed", form},
+		"a run with a space": {"SRR0000002 : suppressed", form},
+		"a path":             {"ena/PRJEB1/SRR0000001_2.fastq.gz: not declared", form},
+		"a folder above":     {"..: not declared", form},
+		"the same run twice": {"SRR0000001: suppressed again", "entry 2 names what an earlier one does"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte("[experiments.PRJEB1]\nleft_out = [\"SRR0000001: suppressed\", \""+c.entry+"\"]\n"), base)
+			var key *KeyError
+			if !errors.As(err, &key) || key.Line != 2 || key.Entry != "left_out" || key.Reason != c.reason {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+	if _, err := Parse([]byte("[experiments.PRJEB1]\nleft_out = [\"SRR0000001: a\", \"SRR0000001.fastq.gz: a\", \"SRR0000002: a\", \"SRR0000002.fastq.gz: a\"]\n"), base); err != nil {
+		t.Errorf("two runs and a file of each are four things: %v", err)
 	}
 }
 
@@ -375,6 +421,9 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 		func(c *Config) { c.Experiments["PRJEB2"] = Experiment{Type: "rnaseq"} },
 		func(c *Config) { c.Download.Resume = false },
 		func(c *Config) { c.Reference.Assets = []string{"transcripts"} },
+		func(c *Config) {
+			c.Experiments["PRJEB1"] = Experiment{Type: "rnaseq", LeftOut: []LeftOut{{Run: "SRR1", Reason: "a"}}}
+		},
 	}
 	for i, change := range differ {
 		b := parse(t, full)
@@ -382,6 +431,9 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 		if hashOf(t, a) == hashOf(t, b) {
 			t.Errorf("change %d alters how data is acquired and left the hash as it was", i)
 		}
+	}
+	if hashOf(t, a) != "26f56e83f34ff449f2ae49b2072a968aecc60bd778737c320ac913c2df8c1375" {
+		t.Errorf("the hash of a configuration written before left_out is %s", hashOf(t, a))
 	}
 }
 

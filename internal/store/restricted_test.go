@@ -29,6 +29,23 @@ func TestTheFilesOfARestrictedStudyAreFoundAndNotShown(t *testing.T) {
 	}
 }
 
+func TestTheNameOfAFileLeftOutOfARestrictedStudyIsNotShown(t *testing.T) {
+	ctx := context.Background()
+	s, run := runOn(t, secret.RestrictedName(rawPath(freshName(t)), "study-1"))
+	declaredFile(t, s, run)
+	left := LeftOut{File: secret.NewName("patient-7_2.fastq.gz"), Reason: "consent withdrawn"}
+	if _, err := run.SaveSourceSet(ctx, "PRJ1", nil, []LeftOut{left}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.Experiments(ctx)
+	if err != nil || len(held) != 1 || len(held[0].LeftOut) != 1 {
+		t.Fatalf("%+v (%v)", held, err)
+	}
+	if got := held[0].LeftOut[0]; rawPath(got.File) != "patient-7_2.fastq.gz" || strings.Contains(fmt.Sprint(got), "patient") {
+		t.Errorf("a restricted study shows %v, whose file is %q", got, rawPath(got.File))
+	}
+}
+
 func TestWhatTheSourceDroppedFromARestrictedStudyComesInTheOrderOfThePaths(t *testing.T) {
 	ctx := context.Background()
 	s, run := runOn(t, secret.RestrictedName(rawPath(freshName(t)), "study-1"))
@@ -47,10 +64,10 @@ func TestWhatTheSourceDroppedFromARestrictedStudyComesInTheOrderOfThePaths(t *te
 		}
 		declared = append(declared, SetMember{Identity: IdentityFor(f.Sample, f.URL)})
 	}
-	if _, err := run.SaveSourceSet(ctx, "PRJ1", declared); err != nil {
+	if _, err := run.SaveSourceSet(ctx, "PRJ1", declared, nil); err != nil {
 		t.Fatal(err)
 	}
-	change, err := run.SaveSourceSet(ctx, "PRJ1", declared[:1])
+	change, err := run.SaveSourceSet(ctx, "PRJ1", declared[:1], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +87,14 @@ func TestAPathOfTheDatabaseThatLeadsOutOfTheStudyIsNotFollowed(t *testing.T) {
 	if err := saved(run.SaveFile(ctx, f)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run.SaveSourceSet(ctx, "PRJ1", []SetMember{{Identity: IdentityFor(f.Sample, f.URL)}}); err != nil {
+	if _, err := run.SaveSourceSet(ctx, "PRJ1", []SetMember{{Identity: IdentityFor(f.Sample, f.URL)}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`UPDATE files SET path = '../patient-7.fastq.gz'`); err != nil {
 		t.Fatal(err)
 	}
 	_, listed := s.Files(ctx)
-	_, compared := run.SaveSourceSet(ctx, "PRJ1", nil)
+	_, compared := run.SaveSourceSet(ctx, "PRJ1", nil, nil)
 	for what, err := range map[string]error{"the list of files": listed, "the set of the source": compared} {
 		if err == nil || !strings.Contains(err.Error(), string(f.ID())) || strings.Contains(err.Error(), "patient") {
 			t.Errorf("%s gives %v, want an error that names the file by its id alone", what, err)

@@ -142,6 +142,8 @@ func TestOnlyOneContentUnderTwoAccessionsIsADuplicate(t *testing.T) {
 	file := func(root, sample, role string, status model.Status) store.FileRecord {
 		return store.FileRecord{Root: root, Sample: sample, Role: role, Status: status, Path: secret.NewName(sample)}
 	}
+	out := file("r", "S2", "run", model.StatusDone)
+	out.LeftOut = true
 	for name, c := range map[string]struct {
 		files []store.FileRecord
 		want  string
@@ -150,6 +152,7 @@ func TestOnlyOneContentUnderTwoAccessionsIsADuplicate(t *testing.T) {
 		"two copies of one run":          {[]store.FileRecord{file("r", "S1", "run", model.StatusDone), file("r", "S1", "run", model.StatusDone)}, ""},
 		"one file in two releases":       {[]store.FileRecord{file("r", "S1", "reference", model.StatusDone), file("r", "S2", "reference", model.StatusDone)}, ""},
 		"one of them no longer the same": {[]store.FileRecord{file("r", "S1", "run", model.StatusDone), file("r", "S2", "run", model.StatusStale)}, ""},
+		"one of them out of the study":   {[]store.FileRecord{file("r", "S1", "run", model.StatusDone), out}, ""},
 		"files that were never read":     {[]store.FileRecord{file("", "S1", "run", model.StatusDone), file("", "S2", "run", model.StatusDone)}, ""},
 	} {
 		var got []string

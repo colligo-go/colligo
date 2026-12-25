@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -69,9 +70,9 @@ type SampleSummary struct {
 	Verified   int
 }
 
-// ExperimentSummary is the funnel of one experiment, a line for each sample
-// recorded. ExpectedFileCount is -1 when no fetch recorded it, and Adopted
-// counts the files no source declared. Complete follows RELIABILITY.md M6.
+// ExperimentSummary is the funnel of an experiment and of its samples.
+// ExpectedFileCount is -1 when no fetch recorded it, Adopted counts the files no
+// source declared, and Outside holds the files recorded of what is LeftOut.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
@@ -86,6 +87,8 @@ type ExperimentSummary struct {
 	Empty             []string
 	Rejected          []string
 	Unlisted          []string
+	LeftOut           []manifest.LeftOut
+	Outside           []secret.Name
 }
 
 // Report is the state of the study at At, under a window of Window. Files
@@ -135,13 +138,24 @@ func (r Report) Fatal() bool {
 	return false
 }
 
+// LeftOut is what the configuration leaves out of every experiment.
+func (r Report) LeftOut() []manifest.LeftOut {
+	var out []manifest.LeftOut
+	for _, e := range r.Experiments {
+		out = append(out, e.LeftOut...)
+	}
+	return out
+}
+
+// Complete reports whether the study holds files and every experiment is
+// complete (RELIABILITY.md M6).
 func (r Report) Complete() bool {
 	for _, e := range r.Experiments {
 		if !e.Complete {
 			return false
 		}
 	}
-	return len(r.Experiments) > 0
+	return len(r.Files) > 0
 }
 
 // ExitCode is 2 when something is fatal and 0 otherwise: status only
@@ -173,9 +187,18 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	if err != nil {
 		return report, err
 	}
-	files, err := st.Files(ctx)
+	all, err := st.Files(ctx)
 	if err != nil {
 		return report, err
+	}
+	var files []store.FileRecord
+	outside := map[string][]secret.Name{}
+	for _, f := range all {
+		if f.LeftOut {
+			outside[f.Experiment] = append(outside[f.Experiment], f.Path)
+			continue
+		}
+		files = append(files, f)
 	}
 	report.Open, err = st.OpenDiscrepancies(ctx)
 	if err != nil {
@@ -206,19 +229,19 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		}
 		report.Files = append(report.Files, c)
 	}
-	report.Experiments = summarize(experiments, report.Files, holding, report.Open)
+	report.Experiments = summarize(experiments, report.Files, holding, outside, report.Open)
 	report.Duplicates = Duplicates(files)
 	return report, nil
 }
 
 // Duplicates returns each content that files done or adopted under two or more
-// accessions share. A reference is left out: two releases may well publish the
-// same file.
+// accessions share, but for a file out of the study and for a reference: two
+// releases may well publish the same file.
 func Duplicates(files []store.FileRecord) []Duplicate {
 	index := map[string]int{}
 	var all []Duplicate
 	for _, f := range files {
-		if f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
+		if f.LeftOut || f.Root == "" || f.Role == "reference" || (f.Status != model.StatusDone && f.Status != model.StatusAdopted) {
 			continue
 		}
 		i, seen := index[f.Root]
@@ -340,11 +363,18 @@ func Days(d time.Duration) string {
 
 func sampleKey(experiment, sample string) string { return experiment + "\x00" + sample }
 
-func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, open []store.OpenDiscrepancy) []ExperimentSummary {
+func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, outside map[string][]secret.Name, open []store.OpenDiscrepancy) []ExperimentSummary {
 	rejected, unlisted := declaredOf(diagnoses.SourceRowRejected, open), declaredOf(diagnoses.SourceAccessionUnlisted, open)
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
-		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID]}
+		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID], Outside: outside[e.ID]}
+		runsOut := map[string]bool{}
+		for _, l := range e.LeftOut {
+			s.LeftOut = append(s.LeftOut, manifest.LeftOut{Experiment: e.ID, Run: l.Run, File: l.File, Reason: l.Reason})
+			if l.Run != "" {
+				runsOut[l.Run] = true
+			}
+		}
 		samples := map[string]int{}
 		for _, f := range files {
 			if f.Experiment != e.ID {
@@ -372,14 +402,14 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			}
 		}
 		for _, accession := range e.Samples {
-			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] {
+			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] || runsOut[accession] {
 				continue
 			}
 			samples[accession] = len(s.Samples)
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0 && len(s.Unlisted) == 0
+		s.Complete = s.Declared+len(runsOut) > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0 && len(s.Unlisted) == 0
 		out = append(out, s)
 	}
 	return out
