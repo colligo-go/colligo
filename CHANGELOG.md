@@ -12,7 +12,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 - Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`.
 - The messages about the configuration name the line, the section and the key, never the value, and the ones about a redirect name its host alone.
-- Library: `secret.Name` makes a name from another with `Dir`, `Base`, `Join`, `Rel`, `Absolute`, `RealPath` and `WithoutSuffix`, and the new one keeps its classification. `secret.RestrictedName` makes one that prints an opaque id.
+- Library: `secret.Name` makes a name from another with `Dir`, `Base`, `Join`, `Rel`, `Absolute`, `RealPath` and `WithoutSuffix`, and the new one keeps its classification. `secret.RestrictedName` makes one that prints an opaque id, and `Restricted` tells the two apart.
 - Library: an adapter declares its hosts (`source.Source` has `Hosts`), and `transport.New` takes the hosts a client may contact.
 - Library: `transport.WithKey` sends the key of a source (`secret.NewSecret`) in a header, over https, to its host alone. `model.Artifact` has no `Headers` any more: nothing read it, and a key in it would have been plain text.
 - Library: only the packages that an adapter of a source needs stay public: `model`, `secret`, `logf`, `transport`, `source`, `source/ena`, `source/gencode` and `sourcetest`. The other 22 are in `internal/`, where no other module can import them. The command and its installation do not change.

@@ -29,9 +29,10 @@ func (l heldLock) Close() error {
 	return sanitize(errors.Join(removed, l.f.Close()))
 }
 
-func (OS) Lock(p Path) (io.Closer, error) {
+func (OS) Lock(n Name) (io.Closer, error) {
+	perm, _ := permissions(n)
 	for attempt := 1; ; attempt++ {
-		f, err := lockFile(Reveal(p))
+		f, err := lockFile(Reveal(n.Raw), perm)
 		if err == nil {
 			return heldLock{f}, nil
 		}

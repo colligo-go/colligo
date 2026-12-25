@@ -25,7 +25,7 @@ func (*BusyError) Severity() model.Severity { return model.Blocking }
 // called. Where the filesystem has no locks it only logs a warning.
 func Hold(opts Options) (release func(), err error) {
 	opts = opts.settled()
-	lock, err := opts.FS.Lock(within(opts.Dir, fsaccess.LockFileName).Raw)
+	lock, err := opts.FS.Lock(within(opts.Dir, fsaccess.LockFileName))
 	switch {
 	case errors.Is(err, fsaccess.ErrLocked):
 		return nil, &BusyError{Dir: opts.Dir}

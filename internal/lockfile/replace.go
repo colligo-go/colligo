@@ -101,7 +101,7 @@ func Replace(name secret.Name, entries []Entry) (Changes, error) {
 	if changes == (Changes{}) {
 		return changes, nil
 	}
-	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name.Raw, next.Bytes()); err != nil {
+	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name, next.Bytes()); err != nil {
 		return Changes{}, fmt.Errorf("%s was not written: %w", name, err)
 	}
 	return changes, nil

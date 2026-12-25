@@ -492,7 +492,7 @@ func settleOutputs(opts Options, r *Result) error {
 }
 
 func writeAtomically(fsys fsaccess.FS, name secret.Name, data []byte) error {
-	if err := fsaccess.WriteAtomically(fsys, name.Raw, data); err != nil {
+	if err := fsaccess.WriteAtomically(fsys, name, data); err != nil {
 		return &downloader.DiskError{Name: name, Op: "write", Err: err}
 	}
 	return nil

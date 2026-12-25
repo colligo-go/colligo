@@ -199,7 +199,7 @@ func (s *session) failedWith(cause error) func(*State) {
 func (s *session) download(ctx context.Context) error {
 	s.read = nil
 	s.dirSynced = false
-	part, err := s.d.fs.OpenWrite(s.part.Raw)
+	part, err := s.d.fs.OpenWrite(s.part)
 	if err != nil {
 		return s.fail(ctx, &DiskError{Name: s.part, Op: "open", Err: err})
 	}

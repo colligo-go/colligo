@@ -391,7 +391,7 @@ func studyID(cfg config.Config) string {
 }
 
 func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
-	if err := fsaccess.MkdirAll(cfg.Study.DB.Dir().Raw); err != nil {
+	if err := fsaccess.MkdirAll(cfg.Study.DB.Dir()); err != nil {
 		return nil, err
 	}
 	opts := []store.Option{store.WithStudy(studyID(cfg), "public")}

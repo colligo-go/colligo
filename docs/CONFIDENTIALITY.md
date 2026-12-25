@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), and what is created with it is for its owner alone (§5.2). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -155,12 +155,13 @@ The audit survives: hash and size prove that the response was the same between t
 
 ### 5.2 File permissions
 
-On opening a restricted study:
+What Colligo creates with a restricted name is for its owner alone, whatever the umask: `0600` for a file, `0700` for a folder. The functions that create take the whole `secret.Name` and not its path, so the class is never left behind. The database file is created before SQLite opens it, and SQLite gives its mode to the WAL, the SHM and the rollback journal.
+
+On opening a restricted study (Slice 6):
 
 - A POSIX platform is mandatory: Linux, macOS or WSL. A restricted study on native Windows is refused — the permissions below have no direct equivalent, and OneDrive is the system's default synced folder.
 - Database file: `0600`. Study directory: `0700`.
 - Looser permission → **error**, not a warning. Explicit override `--allow-insecure-permissions`, which writes an event to `tool_runs`.
-- WAL and SHM inherit the database's mode; checked after the first write, because SQLite creates them.
 - Public study: warning only.
 
 ### 5.3 Sync directories
@@ -283,7 +284,7 @@ Every line of this table is a test. If any fails, the build fails.
 | A name made from a restricted one is restricted  | reflection over the methods of `Name`; analyzer §3.1   |
 | A restricted name changes the text, not the work | the same files under both classes; analyzer §3.1       |
 | No host other than the configured ones           | the transport refuses it; instrumented dialer          |
-| Restricted database permission is `0600`         | stat after opening, including WAL and SHM              |
+| What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |

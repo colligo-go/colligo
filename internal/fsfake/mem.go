@@ -80,10 +80,10 @@ func (m *Mem) Open(p fsaccess.Path) (fsaccess.File, error) {
 	return &memFile{m: m, node: node, readOnly: true}, nil
 }
 
-func (m *Mem) OpenWrite(p fsaccess.Path) (fsaccess.File, error) {
+func (m *Mem) OpenWrite(n fsaccess.Name) (fsaccess.File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(fsaccess.Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(n.Raw))
 	node, ok := m.names[path]
 	if !ok {
 		node = m.newNode()
@@ -165,10 +165,10 @@ func (l memLock) Close() error {
 	return nil
 }
 
-func (m *Mem) Lock(p fsaccess.Path) (io.Closer, error) {
+func (m *Mem) Lock(n fsaccess.Name) (io.Closer, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	path := filepath.Clean(fsaccess.Reveal(p))
+	path := filepath.Clean(fsaccess.Reveal(n.Raw))
 	if m.locked[path] {
 		return nil, fsaccess.ErrLocked
 	}

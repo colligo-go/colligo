@@ -168,7 +168,7 @@ func TestANameMadeFromAnotherKeepsItsClassification(t *testing.T) {
 
 func TestARestrictedNameStaysSoInAPublicFolder(t *testing.T) {
 	n := NewName("study").Join(RestrictedName(canary, "file-7"))
-	if n != RestrictedName(filepath.Join("study", canary), "file-7") {
+	if n != RestrictedName(filepath.Join("study", canary), "file-7") || !n.Restricted() || NewName("study").Restricted() {
 		t.Errorf("got %#v", n)
 	}
 }

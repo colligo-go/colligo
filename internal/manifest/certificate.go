@@ -62,5 +62,5 @@ func Write(f *verifier.FileReport) error {
 	if err := enc.Encode(FromReport(f)); err != nil {
 		return err
 	}
-	return fsaccess.WriteAtomically(fsaccess.OS{}, f.Name.WithSuffix(CertificateSuffix).Raw, out.Bytes())
+	return fsaccess.WriteAtomically(fsaccess.OS{}, f.Name.WithSuffix(CertificateSuffix), out.Bytes())
 }

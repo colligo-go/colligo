@@ -206,7 +206,7 @@ func (m Manifest) Write(name secret.Name) error {
 	}
 	text, err := m.encode(MaxBytes)
 	if err == nil {
-		err = fsaccess.WriteAtomically(fsaccess.OS{}, name.Raw, text)
+		err = fsaccess.WriteAtomically(fsaccess.OS{}, name, text)
 	}
 	if err != nil {
 		return fmt.Errorf("%s was not written: %w", name, err)
@@ -249,13 +249,13 @@ func SaveOutboard(name secret.Name, root [32]byte, size int64, groups [][32]byte
 		return "", nil
 	}
 	folder := name.WithSuffix(OutboardSuffix)
-	if err := fsaccess.MkdirAll(folder.Raw); err != nil {
+	if err := fsaccess.MkdirAll(folder); err != nil {
 		return "", fmt.Errorf("%s: %w", folder, err)
 	}
 	base := fmt.Sprintf("%x.obao%d", root, facts.GroupLog)
 	file, outboard := folder.Join(secret.NewName(base)), facts.Outboard(size, groups)
 	if held, err := contents(file, int64(len(outboard))+1); err != nil || !bytes.Equal(held, outboard) {
-		if err := fsaccess.WriteAtomically(fsaccess.OS{}, file.Raw, outboard); err != nil {
+		if err := fsaccess.WriteAtomically(fsaccess.OS{}, file, outboard); err != nil {
 			return "", fmt.Errorf("%s was not written: %w", file, err)
 		}
 	}

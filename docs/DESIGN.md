@@ -218,7 +218,9 @@ A real trap, already fallen into once in this code: `*sql.DB` is a pool. `foreig
 
 The regime of `CONFIDENTIALITY.md` is the heaviest document of the project, and the first restricted source only appears in Slice 6. Building the whole regime before Colligo downloaded a single file would be Slice 0 delivering nothing usable.
 
-What cannot be fitted in later enters first: the types `secret.Secret`, `secret.Name` and `secret.Endpoint`, and the typed `logf`. If the code is born passing `string`, retrofitting is rewriting. Everything else — permissions, synced folder, global sentinel, instrumented dialer, `doctor`, `redact-report` — is added later without pain and enters together with the first restricted source.
+What cannot be fitted in later enters first: the types `secret.Secret`, `secret.Name` and `secret.Endpoint`, and the typed `logf`. If the code is born passing `string`, retrofitting is rewriting. Everything else — refusal of loose permissions, synced folder, global sentinel, instrumented dialer, `doctor`, `redact-report` — is added later without pain and enters together with the first restricted source.
+
+The mode of a new file is also a matter of type: what creates a file takes the whole `secret.Name`, and a restricted one gives `0600`. A `umask` of the process would be one line and would cover SQLite too, but it reaches every file of the process, those of a public study included, and it holds only if it is set before the first one. SQLite is covered by creating the database before it opens it.
 
 ### A single writer goroutine, with error and flush
 

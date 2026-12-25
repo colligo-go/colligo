@@ -32,6 +32,10 @@ func (n Name) String() string {
 	return n.raw
 }
 
+// Restricted reports whether n prints an opaque text in place of its path, and
+// so whether a file created with it is for its owner alone.
+func (n Name) Restricted() bool { return n.restricted }
+
 // Format writes the name for a person to read: a name that would move the
 // cursor or start another line is shown with escapes. String stays exact.
 func (n Name) Format(f fmt.State, verb rune) {

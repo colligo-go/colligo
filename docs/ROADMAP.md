@@ -29,7 +29,7 @@ Definition of done:
 - Known vectors fail loudly when deliberately sabotaged.
 - The analyzer rejects a code fixture that passes a `string` to `logf.Name`.
 
-Moved to later: `doctor`, `redact-report`, canary, sync-folder detection, database permissions, instrumented dialer, global sentinel. They enter in Slice 6, together with the first restricted source, or in Slice 7.
+Moved to later: `doctor`, `redact-report`, canary, sync-folder detection, refusal of loose permissions, instrumented dialer, global sentinel. They enter in Slice 6, together with the first restricted source, or in Slice 7.
 
 ---
 
@@ -151,6 +151,7 @@ Scope:
 - First, before any feature: only the packages that an adapter needs stay public (`model`, `secret`, `logf`, `transport`, `source/*` and `sourcetest`), and the others move to `internal/` (done in 5.1). A public package is an interface to keep, and version 0 is the time to take one back.
 - `colligo recheck --upstream`: re-runs the metadata part of the adapters and compares with what was stored. M16 of `RELIABILITY.md`.
 - Credentials, before the first source that takes an API key (`CONFIDENTIALITY.md` §5.4, brought forward from Slice 6): the TOML says where the key is and never holds it; only `transport` opens it, for the hosts its source declares and over https; an end-to-end test looks for a canary key in every output; `gitleaks` in pre-commit; what to do when a key leaks, in `SECURITY.md`. Done: each source declares its hosts, and nothing is asked of another (5.4); no message repeats what came from outside (5.5); `transport` sends a key to its host alone (5.6); the TOML says where the key is, and a canary key is looked for in every output (5.7); each commit is searched for keys before it exists, and `SECURITY.md` says what to do when one leaks (5.8).
+- Restricted names, before the first restricted source (brought forward from Slice 6, done in 5.10): a name made from a restricted one is restricted too, and no decision reads what a name prints (`CONFIDENTIALITY.md` §3.1); what is created with it is `0600`, a folder `0700` (§5.2). No restricted study can be opened yet.
 - `source/geo/` via E-utilities; small-file path; profiles `rnaseq`, `tabular` and `singlecell`.
 - `source/encode/`: the ENCODE portal publishes an MD5 per file and marks files `revoked` or `archived`, the condemnation that `recheck --upstream` (M16) exists for.
 - Integration with Scribo (SPEC §14.1): `input_signals` signals in custody, completeness funnel with `[results]`, scrub prioritised by dependents.
@@ -168,7 +169,7 @@ Scope:
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest.
 - `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED.
 - The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
-- First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: permissions, sync folder, global sentinel, instrumented dialer, canary.
+- First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary.
 - The changed keys of M8: `tool_runs.config_hash` exists since Slice 3, but listing which keys changed needs the effective configuration stored, not only its hash; a changed key that affects integrity is `blocking`. It comes with the reference, whose release declared in the TOML is the first such key.
 
 Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test.

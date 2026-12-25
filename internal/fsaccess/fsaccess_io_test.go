@@ -11,6 +11,14 @@ import (
 
 func named(p string) func(FSAccess) string { return func(FSAccess) string { return p } }
 
+type created struct {
+	path       string
+	restricted bool
+}
+
+func (c created) Raw(FSAccess) string { return c.path }
+func (c created) Restricted() bool    { return c.restricted }
+
 func TestOpenErrorNeverCarriesThePath(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "patient-123.fastq")
 	_, err := Open(named(missing))

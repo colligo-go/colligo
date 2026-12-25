@@ -106,7 +106,7 @@ func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
 }
 
 func (s *StateFile) writeTemp(temp secret.Name, raw []byte) (err error) {
-	f, err := s.fs.OpenWrite(temp.Raw)
+	f, err := s.fs.OpenWrite(temp)
 	if err != nil {
 		return err
 	}

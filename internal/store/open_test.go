@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -149,6 +150,23 @@ func TestAStudyThatCannotBeWrittenSaysWhyItMustBe(t *testing.T) {
 		_, err = s.BeginRun(context.Background(), RunMeta{Step: "status", ArgvShape: "status"})
 	}
 	if err == nil || !strings.Contains(err.Error(), "its folder must be writable") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAStudyThatCannotBeCreatedSaysWhy(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a read-only folder")
+	}
+	name := freshName(t)
+	folder := filepath.Dir(name.String())
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	_, err := openLocal(t, name)
+	var refused *OpenError
+	if !errors.As(err, &refused) || refused.Reason != "cannot create" || !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("got %v", err)
 	}
 }

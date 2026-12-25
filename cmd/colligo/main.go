@@ -362,7 +362,7 @@ func writeCrossCheck(report verifier.Report) error {
 
 func writeSums(file string, sums []byte) error {
 	name := secret.NewName(file)
-	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name.Raw, sums); err != nil {
+	if err := fsaccess.WriteAtomically(fsaccess.OS{}, name, sums); err != nil {
 		return fmt.Errorf("%s was not written: %w", name, err)
 	}
 	return nil

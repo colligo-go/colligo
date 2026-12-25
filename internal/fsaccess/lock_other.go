@@ -7,6 +7,6 @@ import (
 	"os"
 )
 
-func lockFile(string) (*os.File, error) { return nil, errors.ErrUnsupported }
+func lockFile(string, os.FileMode) (*os.File, error) { return nil, errors.ErrUnsupported }
 
 func lockHeld(string) (bool, error) { return false, errors.ErrUnsupported }

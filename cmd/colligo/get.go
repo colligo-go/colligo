@@ -117,7 +117,7 @@ func directory(raw string) (secret.Name, error) {
 	if err != nil {
 		return secret.Name{}, err
 	}
-	if err := fsaccess.MkdirAll(dir.Raw); err != nil {
+	if err := fsaccess.MkdirAll(dir); err != nil {
 		return secret.Name{}, fmt.Errorf("cannot create the directory %s: %w", dir, err)
 	}
 	return dir, nil

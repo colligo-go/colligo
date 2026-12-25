@@ -261,7 +261,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	res.Dir = dir
-	if err := fsaccess.MkdirAll(dir.Raw); err != nil {
+	if err := fsaccess.MkdirAll(dir); err != nil {
 		return res, &downloader.DiskError{Name: dir, Op: "mkdir", Err: err}
 	}
 	release, err := acquire.Hold(acquire.Options{Dir: dir, FS: opts.FS, Logger: opts.Logger})
@@ -423,7 +423,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		beside := d.dir.Join(a.Name)
 		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Name: beside, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}.InPlaceOf(recorded.ID())
 		sub := f.Name.Dir()
-		if err := fsaccess.MkdirAll(sub.Raw); err != nil {
+		if err := fsaccess.MkdirAll(sub); err != nil {
 			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
 		}
 		if err := run.Supersede(ctx, f, swapReason(why, f.ID())); err != nil {
@@ -576,7 +576,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 			}
 			name = re.Recorded.Name
 			if parent := name.Dir(); fsaccess.KeyOf(parent.Raw) != fsaccess.KeyOf(dir.Raw) {
-				if err := fsaccess.MkdirAll(parent.Raw); err != nil {
+				if err := fsaccess.MkdirAll(parent); err != nil {
 					return out, &downloader.DiskError{Name: parent, Op: "mkdir", Err: err}
 				}
 			}

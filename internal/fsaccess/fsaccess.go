@@ -157,8 +157,9 @@ func Stat(name func(FSAccess) string) (os.FileInfo, error) {
 	return info, sanitize(err)
 }
 
-func MkdirAll(name func(FSAccess) string) error {
-	return sanitize(os.MkdirAll(Reveal(name), 0o755))
+func MkdirAll(n Name) error {
+	_, perm := permissions(n)
+	return sanitize(os.MkdirAll(Reveal(n.Raw), perm))
 }
 
 func IsDir(name func(FSAccess) string) (bool, error) {

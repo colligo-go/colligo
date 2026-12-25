@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/secret"
 )
 
 func TestALockIsHeldByOneAtATime(t *testing.T) {
 	for name, c := range filesystems(t) {
 		t.Run(name, func(t *testing.T) {
-			p := at(filepath.Join(c.dir, fsaccess.LockFileName))
+			p := secret.NewName(filepath.Join(c.dir, fsaccess.LockFileName))
 			first, err := c.fsys.Lock(p)
 			if err != nil {
 				t.Fatal(err)
@@ -31,7 +32,7 @@ func TestALockIsHeldByOneAtATime(t *testing.T) {
 			if err := second.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if there, err := c.fsys.Exists(p); err != nil || there {
+			if there, err := c.fsys.Exists(p.Raw); err != nil || there {
 				t.Fatalf("the lock file stayed after the release: %v (%v)", there, err)
 			}
 		})
