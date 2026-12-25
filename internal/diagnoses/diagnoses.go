@@ -54,6 +54,7 @@ const (
 	SourceRowRejected       = "source_row_rejected"
 	SourceFieldEmpty        = "source_field_empty"
 	SourceRunFailed         = "source_run_failed"
+	LibraryMismatch         = "library_mismatch"
 )
 
 type Entry struct {
@@ -323,6 +324,12 @@ var catalogue = []Entry{
 		Observation: "The file belongs to run {detail}, which failed {observed} against the source.",
 		Cause:       "The file may be valid on its own, but the run it is part of does not match what the source declares, so none of its files can be trusted alone.",
 		Action:      "Read the report of the run, fix what it names, and check again.",
+	},
+	{
+		ID: LibraryMismatch, Mode: "M17", Severity: model.Blocking,
+		Observation: "The source calls the library of run {detail} {observed}, but the study declares the type {declared}.",
+		Cause:       "The study holds more than one kind of library, the type in its configuration is wrong, or whoever deposited the run gave it the wrong label.",
+		Action:      "Correct type in [experiments.<accession>], or leave the run out with left_out. If it is the label at the source that is wrong, the type generic compares nothing.",
 	},
 	{
 		ID: SourceFieldEmpty, Mode: "M15", Severity: model.Advisory,

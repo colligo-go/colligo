@@ -255,6 +255,12 @@ var explanations = map[string]Explanation{
 		Do:      "Query the source again later. If the row stays malformed, report it to the archive.",
 		Confirm: "Open the run on the archive website and see whether the same field looks wrong there.",
 	},
+	LibraryMismatch: {
+		Means:   "The archive says that the run was made by another method, or from another material, than the type your study gives to the experiment. This compares what the archive declares with your configuration; the reads were not looked at.",
+		Why:     "Many studies hold more than one kind of library, such as RNA-seq beside ATAC-seq. A pipeline made for one of them runs on the other without an error, and its numbers look plausible. The type may also be a mistake, or the label at the archive may be.",
+		Do:      "Read the record of the run. If the type is wrong, correct it under [experiments.<accession>]. If the run is another kind of library, leave it out, with the reason, in left_out. If it is the label of the archive that is wrong, use type = \"generic\", which compares nothing.",
+		Confirm: "Open the run on the archive website and read its library strategy and library source. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession.",
+	},
 	SourceRunFailed: {
 		Means:   "This file belongs to a run that failed against the source. The file may be fine on its own, but none of the files of the run can be trusted alone.",
 		Why:     "A run is judged as a whole. The failure is in the totals or the status of the run, not in one file.",

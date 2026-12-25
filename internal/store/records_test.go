@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,61 @@ func TestARawResponseComesBackAsItWasRead(t *testing.T) {
 	}
 	if _, ok, err := s.RawResponse(ctx, "ena", "PRJ2"); ok || err != nil {
 		t.Fatalf("an accession never read came back: %v %v", ok, err)
+	}
+}
+
+func TestAnExperimentTakesTheTypeThatIsDeclaredAndKeepsItWhenNoneIs(t *testing.T) {
+	d := newDeclaring(t)
+	ctx := context.Background()
+	fetched := func(e Experiment) error { return d.run.SaveExperiment(ctx, e) }
+	adopted := func(e Experiment) error {
+		_, err := d.run.DeclareAdopted(ctx, e, nil, nil)
+		return err
+	}
+	for i, step := range []struct {
+		save      func(Experiment) error
+		typ, want string
+	}{
+		{fetched, "unknown", "unknown"},
+		{fetched, "rnaseq", "rnaseq"},
+		{fetched, "unknown", "rnaseq"},
+		{adopted, "unknown", "rnaseq"},
+		{adopted, "singlecell", "singlecell"},
+		{fetched, "generic", "generic"},
+	} {
+		if err := step.save(Experiment{ID: "PRJ1", Source: "ena", Type: step.typ}); err != nil {
+			t.Fatal(err)
+		}
+		held, err := d.s.Experiments(ctx)
+		if err != nil || len(held) != 1 || held[0].Type != step.want {
+			t.Errorf("step %d: %+v (%v), want the type %s", i, held, err, step.want)
+		}
+	}
+}
+
+func TestAMistypedRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
+	d := newDeclaring(t)
+	ctx := context.Background()
+	if err := d.run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", Field: "source_row_rejected", Declared: "SRR9", Severity: model.Blocking}); err != nil {
+		t.Fatal(err)
+	}
+	for _, runs := range [][]string{{"SRR1", "SRR2"}, {"SRR2", "SRR3"}, nil} {
+		var found []Discrepancy
+		want := []string{"source_row_rejected SRR9"}
+		for _, run := range runs {
+			found = append(found, Discrepancy{Experiment: "PRJ1", Field: "library_mismatch", Declared: run, Observed: "Hi-C", Severity: model.Blocking})
+			want = append(want, "library_mismatch "+run+" Hi-C")
+		}
+		if err := d.run.SaveMistypedRuns(ctx, "PRJ1", found); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.open(); !slices.Equal(got, want) {
+			t.Errorf("open %q, want %q", got, want)
+		}
+	}
+	var rows int
+	if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies WHERE field = 'library_mismatch'`).Scan(&rows); err != nil || rows != 3 {
+		t.Errorf("%d rows (%v): a run found again keeps the row it has", rows, err)
 	}
 }
 

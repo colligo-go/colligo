@@ -128,6 +128,19 @@ func (r *Run) SaveSwaps(ctx context.Context, experiment string, judged []FileID,
 	})
 }
 
+// SaveMistypedRuns keeps one open blocking discrepancy for each run whose
+// library is not of the type that the study declares (RELIABILITY.md M17), and
+// resolves every other one of the experiment.
+func (r *Run) SaveMistypedRuns(ctx context.Context, experiment string, found []Discrepancy) error {
+	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
+		open, err := openRows(ctx, tx, experiment, "library_mismatch")
+		if err != nil {
+			return err
+		}
+		return r.keepOpen(ctx, tx, run, open, found)
+	})
+}
+
 func insertDiscrepancy(ctx context.Context, tx *sql.Tx, run int64, d Discrepancy, at string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		run, nullable(d.Experiment), nullable(string(d.File)), d.Field, nullable(d.Declared), nullable(d.Observed), string(d.Severity), at)

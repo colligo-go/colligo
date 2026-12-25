@@ -32,9 +32,9 @@ func pairOf(sample SampleID, rel string) string {
 	return idOf(string(sample), fsaccess.Reveal(stem.Raw))
 }
 
-// DeclareAdopted records the experiment, the samples and the files the study
-// does not hold yet, in one durable transaction, and returns the id of each
-// file. A file stays pending until SaveAdoption, and what is recorded is kept.
+// DeclareAdopted records in one durable transaction the experiment, with its type
+// as SaveExperiment takes it, and the samples and files not held yet. It returns
+// the id of each file, which stays pending until SaveAdoption.
 func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample, files []AdoptedFile) ([]FileID, error) {
 	ids, paths := make([]FileID, len(files)), make([]string, len(files))
 	for i, f := range files {
@@ -46,7 +46,7 @@ func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample
 	}
 	err := r.write(ctx, durable, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO experiments (id, source, type, declared_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO experiments (id, source, type, declared_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET `+typeDeclared,
 			e.ID, e.Source, e.Type, at); err != nil {
 			return err
 		}

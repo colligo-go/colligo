@@ -40,11 +40,12 @@ type Request struct {
 }
 
 // Options of a fetch. Root is the directory of the study, where each
-// experiment has its directory, <source>/<experiment>. The rest are those
-// of acquire.Options.
+// experiment has its directory, <source>/<experiment>. Permissive downloads what
+// is not of the type declared too. The rest are those of acquire.Options.
 type Options struct {
 	Root       secret.Name
 	Jobs       int
+	Permissive bool
 	FS         fsaccess.FS
 	Logger     downloader.Logger
 	Progress   func(done, total int64)
@@ -96,7 +97,11 @@ func (r Result) Failures() []Failure {
 			if a.Passed || a.Skipped || a.Severity.Rank() < model.Blocking.Rank() || a.ID == diagnoses.SourceFileMissing || a.ID == diagnoses.SourceRunFailed {
 				continue
 			}
-			out = append(out, Failure{Run: run, Files: files, Check: a})
+			failure := Failure{Run: run, Files: files, Check: a}
+			if a.ID == diagnoses.LibraryMismatch {
+				failure.Files = nil
+			}
+			out = append(out, failure)
 		}
 	}
 	if r.Report.Source != nil {
@@ -253,9 +258,9 @@ func (e *LeftOutError) Error() string {
 
 func (*LeftOutError) Severity() model.Severity { return model.Blocking }
 
-// Fetch records what req.Source declares for req.Accession, downloads the
-// files and keeps their facts. It returns an error only when nothing could be
-// judged; after a cancellation every file keeps its progress in the store.
+// Fetch records what req.Source declares for req.Accession, downloads the files
+// and keeps their facts, but for an experiment with a run that is not of its type
+// (M17). An error is only for what could not be judged; progress is always kept.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
 	res, fetched, err := ask(ctx, run, req, opts.Root)
 	if err != nil {
@@ -273,11 +278,20 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err != nil {
 		return res, err
 	}
+	mistyped, err := declared.judgeRuns(ctx, run, &res)
+	if err != nil {
+		return res, err
+	}
+	if mistyped && !opts.Permissive {
+		for _, r := range declared.recorded {
+			res.Files = append(res.Files, r.file())
+		}
+		return res, nil
+	}
 	if err := declared.makeDirs(); err != nil {
 		return res, err
 	}
-	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
-	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
+	got, err := acquire.Download(ctx, net, declared.declares(declared.samples, fetched.Issues), declared.options(ctx, opts, run))
 	res.Files, res.Report = got.Files, got.Report
 	res.Complete = res.Complete && (got.Complete || len(fetched.Samples) == 0)
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
@@ -309,7 +323,7 @@ func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, 
 		return res, err
 	}
 	for _, r := range declared.recorded {
-		f := acquire.File{Run: r.run, Declared: r.declared, Name: r.Recorded.Name, Status: r.Status, Err: r.err}
+		f := r.file()
 		if f.Status == model.StatusDone {
 			if len(r.Changes) > 0 {
 				stored, err := st.Facts(ctx, r.Root)
@@ -327,14 +341,27 @@ func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, 
 		res.Complete = res.Complete && f.Status == model.StatusDone && f.Err == nil
 		res.Files = append(res.Files, f)
 	}
-	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession}
-	for _, s := range fetched.Samples {
-		s.Artifacts = nil
-		decl.Samples = append(decl.Samples, s)
+	if _, err := declared.judgeRuns(ctx, run, &res); err != nil {
+		return res, err
 	}
-	res.Report = acquire.Judge(nil, decl).Report
-	res.Complete = res.Complete && len(res.Failures()) == 0
 	return res, run.SaveSwaps(ctx, res.Experiment, declared.judged, declared.swaps)
+}
+
+func (d *declaration) declares(samples []model.Sample, issues []model.ValidationIssue) verifier.Declaration {
+	return verifier.Declaration{Source: d.source, Accession: d.accession, Type: d.typ, Samples: samples, Issues: issues}
+}
+
+func (d *declaration) judgeRuns(ctx context.Context, run *store.Run, res *Result) (mistyped bool, err error) {
+	res.Report = verifier.CheckRuns(d.declares(d.current, nil))
+	failures := res.Failures()
+	res.Complete = res.Complete && len(failures) == 0
+	var found []store.Discrepancy
+	for _, f := range failures {
+		if f.Check.ID == diagnoses.LibraryMismatch {
+			found = append(found, store.Discrepancy{Experiment: d.experiment, Field: f.Check.ID, Declared: f.Run, Observed: fmt.Sprintf("%s: %s, and the study declares %s", f.Run, f.Check.Observed, f.Check.Declared), Severity: f.Check.Severity})
+		}
+	}
+	return len(found) > 0, run.SaveMistypedRuns(ctx, d.experiment, found)
 }
 
 func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
@@ -572,7 +599,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		samples[k].Artifacts = append(samples[k].Artifacts, a)
 	}
 	from := len(res.Files)
-	got, err := acquire.Download(ctx, net, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: samples}, d.options(ctx, opts, run))
+	got, err := acquire.Download(ctx, net, d.declares(samples, nil), d.options(ctx, opts, run))
 	res.Files = append(res.Files, got.Files...)
 	if err != nil {
 		return err
@@ -586,7 +613,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 			current = append(current, f)
 		}
 	}
-	res.Report = acquire.Judge(current, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: d.current, Issues: fetched.Issues}).Report
+	res.Report = acquire.Judge(current, d.declares(d.current, fetched.Issues)).Report
 	res.Complete = false
 	return nil
 }
@@ -637,8 +664,10 @@ func experimentType(req Request) string {
 }
 
 type declaration struct {
+	source     string
 	experiment string
 	accession  string
+	typ        string
 	dir        secret.Name
 	files      map[fsaccess.Key]store.File
 	places     map[placeKey]secret.Name
@@ -657,9 +686,13 @@ type recordedFile struct {
 	store.Redeclaration
 }
 
+func (r recordedFile) file() acquire.File {
+	return acquire.File{Run: r.run, Declared: r.declared, Name: r.Recorded.Name, Status: r.Status, Err: r.err}
+}
+
 func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, res *Result) (*declaration, error) {
 	exp, dir := fetched.Experiment, res.Dir
-	out := &declaration{experiment: exp.ID, accession: req.Accession, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
+	out := &declaration{source: res.Source, experiment: exp.ID, accession: req.Accession, typ: req.Type, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)

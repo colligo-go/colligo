@@ -10,6 +10,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -39,7 +40,10 @@ type Declaration struct {
 	// From says how the accession was obtained when the person did not type
 	// it as it is used: "link", "deduced" or "normalized". It is empty
 	// otherwise.
-	From    string
+	From string
+	// Type is the type that the study gives the experiment (DESIGN.md §4),
+	// empty when it gives none.
+	Type    string
 	Samples []model.Sample
 	Issues  []model.ValidationIssue
 }
@@ -289,6 +293,17 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
 }
 
+// CheckRuns judges the runs by what the source declares of them alone: whether
+// each one is public, and is of the type that the study gives. No file is
+// looked for.
+func CheckRuns(decl Declaration) Report {
+	src := &SourceReport{ID: decl.Source, Accession: decl.Accession}
+	for _, s := range decl.Samples {
+		src.Runs = append(src.Runs, reportOfRun(decl.Type, s))
+	}
+	return Report{Source: src}
+}
+
 // Computed is a file whose facts were already taken, by the read that brought
 // it to disk. PairAs, when set, is the name it pairs under instead of Name.
 type Computed struct {
@@ -364,7 +379,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 	}
 
 	for i, s := range decl.Samples {
-		run := &RunReport{Accession: s.Accession, Layout: s.Layout, Status: s.SourceStatus, Declared: s.Declared, Files: []RunFile{}}
+		run := reportOfRun(decl.Type, s)
 		linked := make([]*FileReport, len(s.Artifacts))
 		blocker := ""
 		for j, a := range s.Artifacts {
@@ -391,7 +406,6 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 				blocker = firstOf(blocker, failedAtOrAbove(linked[j].Assertions, model.Blocking))
 			}
 		}
-		run.Assertions = append([]model.Assertion{statusAssertion(s)}, run.Assertions...)
 		content, totals := contentAssertions(s, linked, blocker)
 		if basesWereCompared(content) {
 			for _, f := range linked {
@@ -447,6 +461,19 @@ func statusAssertion(s model.Sample) model.Assertion {
 	}
 	return newAssertion(diagnoses.SourceStatus, strings.EqualFold(s.SourceStatus, statusPublic), diagnoses.Values{
 		Declared: statusPublic, Observed: s.SourceStatus, Detail: s.Accession})
+}
+
+func reportOfRun(typ string, s model.Sample) *RunReport {
+	run := &RunReport{Accession: s.Accession, Layout: s.Layout, Status: s.SourceStatus, Declared: s.Declared, Files: []RunFile{}, Assertions: []model.Assertion{statusAssertion(s)}}
+	if typ != "" {
+		labelled := s.LibraryStrategy + s.LibrarySource
+		if s.LibraryStrategy != "" && s.LibrarySource != "" {
+			labelled = s.LibraryStrategy + " (" + s.LibrarySource + ")"
+		}
+		run.Assertions = append(run.Assertions, newAssertion(diagnoses.LibraryMismatch, !library.Contradicts(typ, s), diagnoses.Values{
+			Declared: typ, Observed: labelled, Detail: s.Accession}))
+	}
+	return run
 }
 
 func issueAssertions(issues []model.ValidationIssue) []model.Assertion {

@@ -18,6 +18,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
 - `get`, `check --source`, `fetch` and `recheck` take the number of a GEO series or sample, as in `colligo get GSE12345`. The ENA has the reads under the names that GEO gave them, so one request finds them. A number without runs says what it may be: a SuperSeries, which only joins other series, or a microarray, which has no reads.
 - The `samplesheet.csv` of a GEO series or sample names each line by its `GSM`, so nf-core/rnaseq joins the runs of one sample. With `--permissive`, a run left out says when its sample is incomplete without it.
+- The `type` of `[experiments.<accession>]` is compared with what the source says of each run, before anything is downloaded. A series of GEO often holds more than one kind of library, and `type = "rnaseq"` over one that also has ATAC-seq downloaded it all in silence. Now `fetch` names the run, downloads nothing of the experiment and exits 3, until the type is corrected or the run goes to `left_out`; `--permissive` goes on. `recheck` compares what is already there, and `status` gives the reason. An experiment without `type`, or with `generic`, is as before. Diagnosis: `library_mismatch`.
 - Library: `model.Sample` has `GEOSample`, the `GSM` of a run, and `LibraryStrategy` and `LibrarySource`, what the source says was sequenced.
 - The weekly drift job asks the archives about five known runs, since the list that says which runs were withdrawn is documented nowhere. An archive that is out of reach no longer hides the drift of another.
 
@@ -31,6 +32,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - Library: an adapter declares its hosts (`source.Source` has `Hosts`), and `transport.New` takes the hosts a client may contact.
 - Library: `transport.WithKey` sends the key of a source (`secret.NewSecret`) in a header, over https, to its host alone. `model.Artifact` has no `Headers` any more: nothing read it, and a key in it would have been plain text.
 - Library: only the packages that an adapter of a source needs stay public: `model`, `secret`, `logf`, `transport`, `source`, `source/ena`, `source/gencode` and `sourcetest`. The other 22 are in `internal/`, where no other module can import them. The command and its installation do not change.
+- `type` in `[experiments.<accession>]` takes only `rnaseq`, `singlecell`, `chipseq`, `tabular`, `reference`, `structure` and `generic`. Any word was accepted, and nothing read it.
 - `fetch` leaves out a file that the source declares with a name no disk can hold, longer than 255 bytes, not in UTF-8 or with a control character, as `get` does, and says so. It stayed pending for ever.
 - `colligo attest` reads a manifest of at most 256 MiB, about 300 thousand files, and `colligo manifest export` writes none larger.
 - The bioconda recipe draft pins the `v0.4.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.4.0`.
@@ -43,6 +45,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.
 - When a study cannot record a run, as on a full disk, the verdict says so, exit 2 as before. `status`, `verify` and `adopt` said that a file was gone or was not the right one, and `recheck` that nothing had changed.
 - `status` shows the command that resumes an interrupted run on a line of its own. It came after a literal `\n`, in the middle of a line.
+- A `type` declared in the configuration after the first `fetch` or `adopt` of an experiment is recorded in the study, in the place of the one before. It was ignored without a word.
 - The runs of a study are always in the order of their number. The ENA lists them in another order in each answer, so two `get` of the same study wrote the lines of `samplesheet.csv` in different orders.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
 

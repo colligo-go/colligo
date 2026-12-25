@@ -370,6 +370,8 @@ Pluggable profiles over an agnostic core, plus `generic` as a fallback without a
 | `chipseq`    | ChIP-seq                                            | ENCODE, ENA, GEO              | Yes — Input/IgG |
 | `generic`    | Unknown                                             | Any                           | No              |
 
+The type is held to what the source declares before anything is downloaded (session 5.12): a run whose library strategy, or whose material, is of another type stops the whole experiment (SPEC §16, "The type of an experiment"). The type is asked for and never deduced from the source, because its labels are wrong often enough: a guess would be as wrong as they are, and nothing would be left to compare with it. The comparison is strict in what the source names and silent in what it does not, since `OTHER` is what a depositor chooses when no name fits. The whole experiment stops, and not the one run, because the two mistakes look the same from here: a run of another kind in the study, or a wrong type for the study. Only the user can tell them apart, and has written neither down yet.
+
 `atacseq`, `methylation` and `wgs` left v1 for `BACKLOG.md`. Not because they are hard — the pattern is the same — but because no active project uses them, and a type built speculatively is a type not tested against reality.
 
 `singlecell` is **acquisition only**: it validates library metadata (10x Chromium, Drop-seq, Smart-seq2, chemistry, layout). Validating the structure of single-cell output is out of scope — that belongs to the downstream pipeline. Robustness comes from doing less, well.

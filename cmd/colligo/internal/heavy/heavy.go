@@ -19,6 +19,7 @@ import (
 	"github.com/colligo-go/colligo/internal/acquire"
 	"github.com/colligo-go/colligo/internal/checksum"
 	"github.com/colligo-go/colligo/internal/config"
+	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -91,6 +92,15 @@ the configuration says that the study goes without it, and why:
   [experiments.PRJEB12345]
   left_out = ["ERR0000002: suppressed by the archive"]
 
+An experiment may declare its type: rnaseq, singlecell, chipseq, tabular,
+reference, structure or generic, which fits any run. When the source calls a run
+another kind of library, nothing of the experiment is downloaded until the type
+is corrected or the run is left out:
+
+  [experiments.GSE12345]
+  type     = "rnaseq"
+  left_out = ["SRR0000002: ATAC-seq"]
+
 exit codes:
   0  every file is done and nothing blocking is pending
   1  usage or configuration error, left_out names a file that the source
@@ -99,7 +109,7 @@ exit codes:
   2  fatal: a file, the disk or the database failed
   3  blocking: a file is not done, a check failed, the source no longer lists
      a run or a file of the study, a record of the source could not be used,
-     or a release is not confirmed
+     a run is not of the type declared, or a release is not confirmed
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -122,7 +132,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.debug, "debug", false, "log each request and each step of each download to standard error; never a response body")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
-	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures; the study is still incomplete")
+	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures, and download the runs that are not of the type declared too; the study is still incomplete")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	accessions, err := doors.Parse(fs, args)
@@ -177,7 +187,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 		return code
 	}
 	defer st.Close()
-	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
+	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
 		res, err := fetch.Fetch(ctx, run, net, t.request(adapter(t.source, net, cfg), cfg), opts)
@@ -703,13 +713,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	var lines []string
 	var left []manifest.LeftOut
-	gone, empty, unconfirmed, failed, moves := false, false, false, false, false
+	mistyped, gone, empty, unconfirmed, failed, moves := false, false, false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			moves = true
 			continue
 		}
+		heldBack := e.mistyped() && !s.permissive
 		done, held, inferred := 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
@@ -721,6 +732,9 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 				for _, c := range f.Failed {
 					failures = append(failures, fmt.Sprintf("  ✗ %s  %s", f.Name, c.line()))
 				}
+				continue
+			}
+			if heldBack && f.Error == "" {
 				continue
 			}
 			problem := string(f.Status)
@@ -742,8 +756,10 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
-		case done < held:
+		case done < held && !heldBack:
 			moves = true
+		case e.mistyped():
+			mistyped = true
 		case len(e.Unlisted)+len(e.Undeclared) > 0:
 			gone = true
 		case len(e.Empty) > 0:
@@ -756,7 +772,11 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			moves = true
 		}
 		left = append(left, e.LeftOut...)
-		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut)))
+		line := fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut))
+		if heldBack {
+			line += ", and nothing was downloaded"
+		}
+		lines = append(lines, line)
 		lines = append(append(lines, sourceLines(e)...), failures...)
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
@@ -771,11 +791,15 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	if code == verifier.ExitOK && slices.ContainsFunc(doc.Experiments, func(e experimentDoc) bool { return !e.Complete }) {
 		code = verifier.ExitIncomplete
 	}
-	last := verdict(code, stuck(gone, empty, unconfirmed, failed, moves))
+	last := verdict(code, stuck(mistyped, gone, empty, unconfirmed, failed, moves))
 	if code == verifier.ExitOK {
 		last += leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
+}
+
+func (e experimentDoc) mistyped() bool {
+	return slices.ContainsFunc(e.Failed, func(f failedRunDoc) bool { return f.ID == diagnoses.LibraryMismatch })
 }
 
 func sourceLines(e experimentDoc) []string {
@@ -844,11 +868,15 @@ func nothingListed(source string) string {
 	return "file"
 }
 
-func stuck(gone, empty, unconfirmed, failed, moves bool) string {
+const correctType = "the source calls a run above another kind of library than the type of its experiment; correct type in [experiments.<accession>], or name the run in left_out, as colligo fetch -h shows"
+
+func stuck(mistyped, gone, empty, unconfirmed, failed, moves bool) string {
 	const again, wayOut = ", and running colligo fetch again will not change that", "; to go on without it, name it in left_out, as colligo fetch -h shows"
 	switch {
 	case moves:
 		return ""
+	case mistyped:
+		return correctType
 	case gone:
 		return "the source no longer lists a run or a file above" + again + wayOut
 	case empty:

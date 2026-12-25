@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -122,6 +123,24 @@ func TestAResultsSectionNamesATableAndItsFields(t *testing.T) {
 		var key *KeyError
 		if _, err := Parse([]byte("[study]\nname = \"demo\"\n"+src), base); !errors.As(err, &key) || key.Line != 3 || key.Entry != "[results]" {
 			t.Errorf("%q: %v", src, err)
+		}
+	}
+}
+
+func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
+	declaring := func(typ string) (Config, error) {
+		return Parse([]byte("[experiments.PRJEB1]\ntype = \""+typ+"\"\n"), base)
+	}
+	for _, typ := range library.Types() {
+		if cfg, err := declaring(typ); err != nil || cfg.Experiments["PRJEB1"].Type != typ {
+			t.Errorf("%s: %+v (%v)", typ, cfg.Experiments, err)
+		}
+	}
+	for _, typ := range []string{"rna-seq", "RNASEQ", "atacseq", ""} {
+		_, err := declaring(typ)
+		var key *KeyError
+		if !errors.As(err, &key) || key.Line != 2 || key.Entry != "type" || key.Reason != "must be one of rnaseq, singlecell, tabular, reference, structure, chipseq, generic" {
+			t.Errorf("%q: %v", typ, err)
 		}
 	}
 }

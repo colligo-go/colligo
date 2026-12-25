@@ -24,6 +24,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -281,7 +282,7 @@ var schema = map[string]map[string]field{
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type":     {kindString, nonEmpty},
+		"type":     {kindString, oneOf(library.Types()...)},
 		"left_out": {kindStrings, nil},
 	},
 }
