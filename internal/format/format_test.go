@@ -314,6 +314,12 @@ func TestFromNameAndPairKey(t *testing.T) {
 		"run_00_SA508.R1.fastq.gz": {1, true},
 		"run_00_SA508.R2.fastq.gz": {2, true},
 		"S1_L001.R2_001.fq.gz":     {2, true},
+		"CRR042720_f1.fq.gz":       {1, true},
+		"CRR042720_r2.fq.gz":       {2, true},
+		"CRR1415354_r1.fastq.gz":   {1, true},
+		"CRR042720.fq.gz":          {0, false},
+		"CRR042720_f2.fq.gz":       {0, false},
+		"heart_r1.fastq.gz":        {0, false},
 		"plain.fastq.gz":           {0, false},
 		"sample.R3.fastq.gz":       {0, false},
 	}
@@ -342,6 +348,12 @@ func TestFromNameAndPairKey(t *testing.T) {
 	c2, _, _ := PairKey(secret.NewName("S1.R2_002.fq.gz"))
 	if c1 == c2 {
 		t.Errorf("different chunk numbers pair: %q", c1)
+	}
+	forward, _, _ := PairKey(secret.NewName("CRR042720_f1.fq.gz"))
+	for name, same := range map[string]bool{"CRR042720_r2.fq.gz": true, "CRR042720_r1.fq.gz": true, "CRR042721_r2.fq.gz": false} {
+		if stem, _, _ := PairKey(secret.NewName(name)); (stem == forward) != same {
+			t.Errorf("%s has the stem %q, and CRR042720_f1 has %q", name, stem, forward)
+		}
 	}
 }
 
@@ -579,7 +591,7 @@ func TestFastaSemicolonLinesAreRejected(t *testing.T) {
 }
 
 func TestARestrictedNameIsReadByWhatItIsAndNotByWhatItPrints(t *testing.T) {
-	for _, raw := range []string{"dir/patient_R1.fastq.gz", "SRR2133898_2.fastq", "patient.1.fq", "patient.gtf.gz", "patient.txt"} {
+	for _, raw := range []string{"dir/patient_R1.fastq.gz", "SRR2133898_2.fastq", "patient.1.fq", "CRR2133898_f1.fq.gz", "patient.gtf.gz", "patient.txt"} {
 		public, restricted := secret.NewName(raw), secret.RestrictedName(raw, "file-7")
 		c1, f1 := FromName(public)
 		c2, f2 := FromName(restricted)
@@ -593,7 +605,7 @@ func TestARestrictedNameIsReadByWhatItIsAndNotByWhatItPrints(t *testing.T) {
 		if ok1 != ok2 || n1 != n2 || fsaccess.KeyOf(s1.Raw) != fsaccess.KeyOf(s2.Raw) || fsaccess.KeyOf(m1.Raw) != fsaccess.KeyOf(m2.Raw) {
 			t.Errorf("%s pairs as %s with %s, and restricted it does not", raw, s1, m1)
 		}
-		if shown := s2.String() + m2.String(); strings.Contains(shown, "patient") || strings.Contains(shown, "SRR2133898") {
+		if shown := s2.String() + m2.String(); strings.Contains(shown, "patient") || strings.Contains(shown, "RR2133898") {
 			t.Errorf("%s: its pair shows its name: %s", raw, shown)
 		}
 	}
@@ -608,6 +620,9 @@ func TestMateName(t *testing.T) {
 		"d.1.fastq.gz":         "d.2.fastq.gz",
 		"s.R1.fastq.gz":        "s.R2.fastq.gz",
 		"s.R2_001.fq.gz":       "s.R1_001.fq.gz",
+		"CRR042720_f1.fq.gz":   "CRR042720_r2.fq.gz",
+		"CRR042720_r1.fq.gz":   "CRR042720_r2.fq.gz",
+		"CRR042720_r2.fq.gz":   "CRR042720_f1.fq.gz",
 	} {
 		got, ok := MateName(secret.NewName("/data/" + in))
 		if !ok || got != secret.NewName(want) {

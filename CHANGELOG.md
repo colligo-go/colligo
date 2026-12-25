@@ -48,6 +48,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - When a study cannot record a run, as on a full disk, the verdict says so, exit 2 as before. `status`, `verify` and `adopt` said that a file was gone or was not the right one, and `recheck` that nothing had changed.
 - `status` shows the command that resumes an interrupted run on a line of its own. It came after a literal `\n`, in the middle of a line.
 - A `type` declared in the configuration after the first `fetch` or `adopt` of an experiment is recorded in the study, in the place of the one before. It was ignored without a word.
+- `check` and `adopt` compare the two reads of a run of the GSA, the archive of the CNCB in China, which names them `CRR042720_f1.fq.gz` and `CRR042720_r2.fq.gz`, or `_r1` and `_r2`. No rule knew these names, so a mate with reads missing passed, and the report did not say that the two were not compared.
 - The runs of a study are always in the order of their number. The ENA lists them in another order in each answer, so two `get` of the same study wrote the lines of `samplesheet.csv` in different orders.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
 

@@ -252,7 +252,7 @@ func TestADownloadedFileIsNeverSavedAsAnAdoption(t *testing.T) {
 
 func TestPairsAreNumberedOnlyByTheNamesTheContractReads(t *testing.T) {
 	s, run := adoptRun(t)
-	declareAdopted(t, s, run, "a/x_1.fastq.gz", "a/x_2.fastq.gz", "b/x_1.fastq.gz", "a/y_R1.fastq.gz", "a/y_R2.fastq.gz", "a/z.bam")
+	declareAdopted(t, s, run, "a/x_1.fastq.gz", "a/x_2.fastq.gz", "b/x_1.fastq.gz", "a/y_R1.fastq.gz", "a/y_R2.fastq.gz", "a/CRR042720_f1.fq.gz", "a/CRR042720_r2.fq.gz", "a/z.bam")
 	pairs := map[string]string{}
 	rows, err := s.db.Query(`SELECT path, coalesce(pair_id, '') FROM files`)
 	if err != nil {
@@ -269,8 +269,10 @@ func TestPairsAreNumberedOnlyByTheNamesTheContractReads(t *testing.T) {
 	if pairs["a/x_1.fastq.gz"] == "" || pairs["a/x_1.fastq.gz"] != pairs["a/x_2.fastq.gz"] || pairs["b/x_1.fastq.gz"] == pairs["a/x_1.fastq.gz"] {
 		t.Fatalf("pairs %v", pairs)
 	}
-	if pairs["a/y_R1.fastq.gz"] != "" || pairs["a/y_R2.fastq.gz"] != "" || pairs["a/z.bam"] != "" {
-		t.Fatalf("pairs %v: CONTRACT.md §3 tells the mates by _1 and _2 alone", pairs)
+	for _, name := range []string{"a/y_R1.fastq.gz", "a/y_R2.fastq.gz", "a/CRR042720_f1.fq.gz", "a/CRR042720_r2.fq.gz", "a/z.bam"} {
+		if pairs[name] != "" {
+			t.Errorf("%s is in the pair %s: CONTRACT.md §3 tells the mates by _1 and _2 alone", name, pairs[name])
+		}
 	}
 }
 

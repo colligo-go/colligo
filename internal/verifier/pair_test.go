@@ -135,6 +135,37 @@ func TestMatesNamedWithADotBeforeR1AndR2ArePaired(t *testing.T) {
 	}
 }
 
+func TestTheTwoReadsOfARunOfTheGSAAreComparedAndReplicatesAreNot(t *testing.T) {
+	one := fastqWithHeaders(numbered(10, " 1:N:0:ACGT")...)
+	whole, cut := asSecondMate(one), asSecondMate(fastqWithHeaders(numbered(7, " 1:N:0:ACGT")...))
+	for first, second := range map[string]string{"CRR042720_f1.fastq": "CRR042720_r2.fastq", "CRR1415354_r1.fastq": "CRR1415354_r2.fastq"} {
+		dir := t.TempDir()
+		for _, f := range run(t, Options{}, write(t, dir, first, one), write(t, dir, second, whole)).Files {
+			if len(pairAssertions(f)) != len(pairIDs) || len(failed(f)) != 0 {
+				t.Errorf("%s: pair assertions %v, failed %v", f.Name, pairAssertions(f), failed(f))
+			}
+		}
+		for _, short := range [][]byte{cut, bytes.ReplaceAll(cut, []byte(" 2:N"), []byte(" 1:N"))} {
+			for _, f := range run(t, Options{}, write(t, dir, first, one), write(t, dir, second, short)).Files {
+				if !has(failed(f), diagnoses.PairCount) {
+					t.Errorf("%s: a mate that lost reads was not caught: %v", f.Name, failed(f))
+				}
+			}
+		}
+		for _, f := range run(t, Options{}, write(t, dir, first, one), write(t, dir, second, one)).Files {
+			if !has(failed(f), diagnoses.PairSameReads) {
+				t.Errorf("%s: a copy of the other mate was not caught: %v", f.Name, failed(f))
+			}
+		}
+	}
+	dir := t.TempDir()
+	for _, f := range run(t, Options{}, write(t, dir, "heart_r1.fastq", one), write(t, dir, "heart_r2.fastq", cut)).Files {
+		if len(pairAssertions(f)) != 0 || f.Status != StatusVerified {
+			t.Errorf("%s: r1 and r2 are also how replicates are numbered: %v", f.Name, pairAssertions(f))
+		}
+	}
+}
+
 func TestMateSuffixStylesInReadIDs(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -257,6 +288,7 @@ func TestMateWithoutItsOtherMateIsAdvisoryAndNamesTheExpectedFile(t *testing.T) 
 		{"c_1.fq", "c_2.fq"},
 		{"d.2.fastq", "d.1.fastq"},
 		{"S1_L001_R1_001.fastq", "S1_L001_R2_001.fastq"},
+		{"CRR042720_f1.fastq", "CRR042720_r2.fastq"},
 	}
 	for _, c := range cases {
 		data := reads

@@ -10,7 +10,8 @@ import (
 
 var (
 	pairSuffix   = regexp.MustCompile(`^(.*?)(_R|\.R|_|\.)([12])(_\d{3})?$`)
-	runAccession = regexp.MustCompile(`^[EDS]RR[0-9]+$`)
+	gsaMate      = regexp.MustCompile(`^(CRR[0-9]+)_(?:f1|r[12])$`)
+	runAccession = regexp.MustCompile(`^[CDES]RR[0-9]+$`)
 )
 
 func splitMate(name secret.Name) (match []string, extensions string) {
@@ -28,11 +29,15 @@ func splitMate(name secret.Name) (match []string, extensions string) {
 			break
 		}
 	}
-	m := pairSuffix.FindStringSubmatch(base[:end])
+	stem, extensions := base[:end], base[end:]
+	if m := gsaMate.FindStringSubmatch(stem); m != nil {
+		return []string{stem, m[1], "_r", stem[len(stem)-1:], ""}, extensions
+	}
+	m := pairSuffix.FindStringSubmatch(stem)
 	if m == nil || m[1] == "" {
 		return nil, ""
 	}
-	return m, base[end:]
+	return m, extensions
 }
 
 // PairKey returns the name both mates of a pair share, with # for the digit
@@ -64,16 +69,19 @@ func RunKey(name secret.Name) fsaccess.Key {
 }
 
 // MateName returns the base name, without the directory, that the other mate
-// would have: name's stem, chunk number and extensions around the flipped
-// mate digit. ok is false when name carries no mate suffix.
+// would have: _R2 for _R1, _r2 for the _f1 of the GSA, and so on. ok is false
+// when name carries no mate suffix.
 func MateName(name secret.Name) (mate secret.Name, ok bool) {
 	m, extensions := splitMate(name)
 	if m == nil {
 		return secret.Name{}, false
 	}
-	other := "1"
-	if m[3] == "1" {
+	mark, other := m[2], "1"
+	switch {
+	case m[3] == "1":
 		other = "2"
+	case gsaMate.MatchString(m[0]):
+		mark = "_f"
 	}
-	return name.Dir().Join(secret.NewName(m[1] + m[2] + other + m[4] + extensions)).Base(), true
+	return name.Dir().Join(secret.NewName(m[1] + mark + other + m[4] + extensions)).Base(), true
 }
