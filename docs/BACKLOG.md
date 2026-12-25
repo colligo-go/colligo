@@ -205,9 +205,11 @@ Unlocks when: a real case exceeds what SQLite comfortably handles AND there is a
 
 ## Data types — v2 and beyond
 
-Candidates: TCGA/GDC, GSA (BGI), CUT&RUN, Hi-C, structure validation of single-cell output, and those that v1 reveals.
+Candidates: TCGA/GDC, GSA (CNCB), CUT&RUN, Hi-C, structure validation of single-cell output, and those that v1 reveals.
 
-GDC requires a token and controlled files; GSA has a poorly documented, unstable API — both deserve dedicated planning, and both are natural candidates for `adopt` instead of an adapter.
+GDC requires a token and controlled files: it deserves dedicated planning, and is a natural candidate for `adopt` instead of an adapter.
+
+Of the GSA, `check --md5sum` and `adopt --md5sum` take the MD5 list that it publishes for each study, and its mates are compared (session 5.12). An adapter would add the download and the comparison with the declared run. No documentation was found of its table of the runs of a study, `getRunInfoByCra`. On 2026-12-25 the table answered 26 requests of 26, 7 of them with an empty table, and gave no address of the files for 4 of 15 paired studies: the folder of the server that holds each one, `gsa` to `gsa5`, would have to be guessed. The table gives sizes, and neither an MD5 nor a count of reads, so the list would still be needed.
 
 Unlocks when: v1 is stable and real use shows which are missing. Do not decide the 5 of v2 on paper now.
 
