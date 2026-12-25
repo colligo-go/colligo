@@ -47,6 +47,9 @@ func diffRun(was, now model.Sample) []string {
 	field("library_layout", was.Layout, now.Layout)
 	field("read_count", count(was.Declared.ReadCount), count(now.Declared.ReadCount))
 	field("base_count", count(was.Declared.BaseCount), count(now.Declared.BaseCount))
+	field("sample of GEO", was.GEOSample, now.GEOSample)
+	field("library_strategy", was.LibraryStrategy, now.LibraryStrategy)
+	field("library_source", was.LibrarySource, now.LibrarySource)
 
 	liveFiles := map[fsaccess.Key]model.Artifact{}
 	for _, a := range now.Artifacts {

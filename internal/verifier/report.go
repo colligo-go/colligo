@@ -111,6 +111,10 @@ type Report struct {
 	Quick           bool          `json:"-"`
 	FromSamplesheet bool          `json:"-"`
 	FromLock        bool          `json:"-"`
+	FromMD5List     bool          `json:"-"`
+	// ListedElsewhere counts the files that an MD5 list names and that are not
+	// among Files, because the person said which ones to check.
+	ListedElsewhere int           `json:"-"`
 	Elapsed         time.Duration `json:"-"`
 }
 

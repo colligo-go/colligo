@@ -226,7 +226,7 @@ A restricted study's manifest carries `"classification": "restricted"` and `"red
 
 A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive.
 
-A read name tells the instrument, the run and the flow cell, and a sequence name may tell a sample. So the certificate of a restricted file (`SPEC.md` §13) keeps the facts made of hashes, counts and fixed texts (`digests`, `structure`, `records`, `read_order`) and leaves out the ones that hold names (`read_ends`, `seq_names`); a new kind of fact stays out until it is added to that list. The database keeps them all, as it keeps the real paths, for its owner alone (§5.2). A message about a restricted file says `[REDACTED]` where it would quote a read or a sequence.
+A read name tells the instrument, the run and the flow cell, and a sequence name may tell a sample. So the certificate of a restricted file (`SPEC.md` §13) keeps the facts made of hashes, counts and fixed texts (`digests`, `structure`, `records`, `read_order`, `barcode`) and leaves out the ones that hold names (`read_ends`, `seq_names`); a new kind of fact stays out until it is added to that list. The database keeps them all, as it keeps the real paths, for its owner alone (§5.2). A message about a restricted file says `[REDACTED]` where it would quote a read or a sequence.
 
 ### 5.8 Tabular export
 

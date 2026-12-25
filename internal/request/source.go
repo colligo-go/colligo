@@ -31,7 +31,7 @@ func ParseSource(value string, files []File) (SourceRef, error) {
 	case id == "":
 		return SourceRef{}, usage("--source takes ena:<accession>, an ENA address, or ena alone to deduce the accession from the file names")
 	case id != sourceENA:
-		return SourceRef{}, usage("unknown source %q; the only source today is ena", id)
+		return SourceRef{}, usage("unknown source %q; the only source today is ena, which also takes a number of GEO, as in ena:GSE12345", id)
 	case !hasAccession:
 		return deduce(files)
 	case accession == "":

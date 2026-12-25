@@ -262,9 +262,9 @@ func loadOne(metaPath string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("%s: the recorded url does not parse", name)
 	}
-	accession := parsed.Query().Get("accession")
+	accession := cmp.Or(parsed.Query().Get("accession"), m.Accession)
 	if accession == "" {
-		return fixture{}, fmt.Errorf("%s: the recorded url has no accession", name)
+		return fixture{}, fmt.Errorf("%s: neither the recorded url nor the meta file has an accession", name)
 	}
 	body, err := os.ReadFile(strings.TrimSuffix(metaPath, ".meta.json"))
 	if err != nil {

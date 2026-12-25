@@ -36,7 +36,7 @@ type Certificate struct {
 	Assertions    []model.Assertion `json:"assertions"`
 }
 
-var factsWithoutNames = []string{"digests", "structure", "records", "read_order"}
+var factsWithoutNames = []string{"digests", "structure", "records", "read_order", "barcode"}
 
 func factsToShow(f *verifier.FileReport) []model.Fact {
 	if !f.Name.Restricted() {

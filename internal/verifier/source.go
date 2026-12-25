@@ -10,6 +10,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -22,6 +23,7 @@ const (
 	NoPair        = "no_pair"
 	NoExtractor   = "no_extractor"
 	NotDerived    = "not_derived"
+	NotListed     = "not_listed"
 
 	LinkedByName = "name"
 	LinkedByMD5  = "md5"
@@ -39,9 +41,13 @@ type Declaration struct {
 	// From says how the accession was obtained when the person did not type
 	// it as it is used: "link", "deduced" or "normalized". It is empty
 	// otherwise.
-	From    string
-	Samples []model.Sample
-	Issues  []model.ValidationIssue
+	From string
+	// Type and Chemistry are the ones that the study gives the experiment
+	// (DESIGN.md §4), empty when it gives none.
+	Type      string
+	Chemistry string
+	Samples   []model.Sample
+	Issues    []model.ValidationIssue
 }
 
 type SourceReport struct {
@@ -289,6 +295,21 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
 }
 
+// CheckRuns judges the runs without their files: by what the source declares of
+// them, and by the facts that the study kept of the BarcodeRead of each one, by
+// its accession. A run without them is not held to the chemistry.
+func CheckRuns(decl Declaration, kept map[string]facts.Result) Report {
+	src := &SourceReport{ID: decl.Source, Accession: decl.Accession}
+	for _, s := range decl.Samples {
+		run := reportOfRun(decl, s)
+		if read1, ok := kept[s.Accession]; ok && decl.Chemistry != "" {
+			run.Assertions = append(run.Assertions, chemistryAssertion(decl.Chemistry, s.Accession, read1))
+		}
+		src.Runs = append(src.Runs, run)
+	}
+	return Report{Source: src}
+}
+
 // Computed is a file whose facts were already taken, by the read that brought
 // it to disk. PairAs, when set, is the name it pairs under instead of Name.
 type Computed struct {
@@ -364,7 +385,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 	}
 
 	for i, s := range decl.Samples {
-		run := &RunReport{Accession: s.Accession, Layout: s.Layout, Status: s.SourceStatus, Declared: s.Declared, Files: []RunFile{}}
+		run := reportOfRun(decl, s)
 		linked := make([]*FileReport, len(s.Artifacts))
 		blocker := ""
 		for j, a := range s.Artifacts {
@@ -391,7 +412,6 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 				blocker = firstOf(blocker, failedAtOrAbove(linked[j].Assertions, model.Blocking))
 			}
 		}
-		run.Assertions = append([]model.Assertion{statusAssertion(s)}, run.Assertions...)
 		content, totals := contentAssertions(s, linked, blocker)
 		if basesWereCompared(content) {
 			for _, f := range linked {
@@ -401,6 +421,9 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 			}
 		}
 		run.Assertions = append(run.Assertions, content...)
+		if decl.Chemistry != "" {
+			run.Assertions = append(run.Assertions, chemistryOfRun(decl.Chemistry, s, linked))
+		}
 		run.Measured = totals
 		condemn(s.Accession, run.Assertions, append(linked, unlinked[i]...))
 		src.Runs = append(src.Runs, run)
@@ -447,6 +470,22 @@ func statusAssertion(s model.Sample) model.Assertion {
 	}
 	return newAssertion(diagnoses.SourceStatus, strings.EqualFold(s.SourceStatus, statusPublic), diagnoses.Values{
 		Declared: statusPublic, Observed: s.SourceStatus, Detail: s.Accession})
+}
+
+func reportOfRun(decl Declaration, s model.Sample) *RunReport {
+	run := &RunReport{Accession: s.Accession, Layout: s.Layout, Status: s.SourceStatus, Declared: s.Declared, Files: []RunFile{}, Assertions: []model.Assertion{statusAssertion(s)}}
+	if decl.Type != "" {
+		labelled := s.LibraryStrategy + s.LibrarySource
+		if s.LibraryStrategy != "" && s.LibrarySource != "" {
+			labelled = s.LibraryStrategy + " (" + s.LibrarySource + ")"
+		}
+		run.Assertions = append(run.Assertions, newAssertion(diagnoses.LibraryMismatch, !library.Contradicts(decl.Type, s), diagnoses.Values{
+			Declared: decl.Type, Observed: labelled, Detail: s.Accession}))
+	}
+	if decl.Chemistry != "" {
+		run.Assertions = append(run.Assertions, barcodeReadAssertion(decl.Chemistry, s))
+	}
+	return run
 }
 
 func issueAssertions(issues []model.ValidationIssue) []model.Assertion {

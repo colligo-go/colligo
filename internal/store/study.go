@@ -87,14 +87,16 @@ type Experiment struct {
 	ExpectedFileCount int
 }
 
-// SaveExperiment records the experiment, or updates when it was fetched and
-// how many files the source declared.
+const typeDeclared = `type = CASE excluded.type WHEN 'unknown' THEN type ELSE excluded.type END`
+
+// SaveExperiment records the experiment, or updates when it was fetched, how
+// many files the source declared and its type, which unknown leaves as it was.
 func (r *Run) SaveExperiment(ctx context.Context, e Experiment) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
 		at := r.s.timestamp()
 		_, err := tx.ExecContext(ctx, `INSERT INTO experiments (id, source, type, organism, declared_at, fetched_at, expected_file_count)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET fetched_at = excluded.fetched_at, expected_file_count = excluded.expected_file_count`,
+			ON CONFLICT(id) DO UPDATE SET fetched_at = excluded.fetched_at, expected_file_count = excluded.expected_file_count, `+typeDeclared,
 			e.ID, e.Source, e.Type, nullable(e.Organism), at, at, e.ExpectedFileCount)
 		return err
 	})

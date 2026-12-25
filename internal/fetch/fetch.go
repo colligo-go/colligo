@@ -29,22 +29,24 @@ import (
 )
 
 // Request is one accession of one source. Classification is the one the
-// configuration declares for the source; Type and LeftOut are the ones of
-// [experiments.<accession>], Type empty for the default of the source.
+// configuration declares for the source; Type, Chemistry and LeftOut are the ones
+// of [experiments.<accession>], Type empty for the default of the source.
 type Request struct {
 	Source         source.Source
 	Accession      string
 	Classification string
 	Type           string
+	Chemistry      string
 	LeftOut        []store.LeftOut
 }
 
 // Options of a fetch. Root is the directory of the study, where each
-// experiment has its directory, <source>/<experiment>. The rest are those
-// of acquire.Options.
+// experiment has its directory, <source>/<experiment>. Permissive downloads what
+// is not as the study declares too. The rest are those of acquire.Options.
 type Options struct {
 	Root       secret.Name
 	Jobs       int
+	Permissive bool
 	FS         fsaccess.FS
 	Logger     downloader.Logger
 	Progress   func(done, total int64)
@@ -60,8 +62,8 @@ type Asset struct {
 }
 
 // Result of a fetch: the files as acquire judged them, and what keeps the study
-// from being complete (RELIABILITY.md M6): runs without files, records not
-// usable, and runs and files of the study that the source lists no more.
+// from being complete (RELIABILITY.md M6). HeldBack says that no file was asked
+// for, since a run does not fit what the study declares (M17).
 type Result struct {
 	Source     string
 	Experiment string
@@ -75,6 +77,7 @@ type Result struct {
 	Report     verifier.Report
 	Assets     []Asset
 	SetChanged *SourceSetError
+	HeldBack   bool
 	Complete   bool
 }
 
@@ -96,7 +99,11 @@ func (r Result) Failures() []Failure {
 			if a.Passed || a.Skipped || a.Severity.Rank() < model.Blocking.Rank() || a.ID == diagnoses.SourceFileMissing || a.ID == diagnoses.SourceRunFailed {
 				continue
 			}
-			out = append(out, Failure{Run: run, Files: files, Check: a})
+			failure := Failure{Run: run, Files: files, Check: a}
+			if diagnoses.Misdeclared(a.ID) {
+				failure.Files = nil
+			}
+			out = append(out, failure)
 		}
 	}
 	if r.Report.Source != nil {
@@ -253,9 +260,9 @@ func (e *LeftOutError) Error() string {
 
 func (*LeftOutError) Severity() model.Severity { return model.Blocking }
 
-// Fetch records what req.Source declares for req.Accession, downloads the
-// files and keeps their facts. It returns an error only when nothing could be
-// judged; after a cancellation every file keeps its progress in the store.
+// Fetch records what req.Source declares for req.Accession, downloads the files
+// and keeps their facts, but for an experiment with a run that is not as declared
+// (M17). An error is only for what could not be judged; progress is always kept.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
 	res, fetched, err := ask(ctx, run, req, opts.Root)
 	if err != nil {
@@ -273,11 +280,21 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err != nil {
 		return res, err
 	}
+	asRecorded := slices.DeleteFunc(slices.Clone(declared.recorded), func(r recordedFile) bool { return len(r.Changes) > 0 })
+	if err := declared.judgeRuns(ctx, run, asRecorded, &res); err != nil {
+		return res, err
+	}
+	misdeclared := slices.ContainsFunc(res.Failures(), func(f Failure) bool { return diagnoses.Misdeclared(f.Check.ID) })
+	if res.HeldBack = misdeclared && !opts.Permissive; res.HeldBack {
+		for _, r := range declared.recorded {
+			res.Files = append(res.Files, r.file())
+		}
+		return res, declared.saveMisdeclared(ctx, run, res)
+	}
 	if err := declared.makeDirs(); err != nil {
 		return res, err
 	}
-	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
-	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
+	got, err := acquire.Download(ctx, net, declared.declares(declared.samples, fetched.Issues), declared.options(ctx, opts, run))
 	res.Files, res.Report = got.Files, got.Report
 	res.Complete = res.Complete && (got.Complete || len(fetched.Samples) == 0)
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
@@ -290,6 +307,9 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err == nil && len(swapped) > 0 {
 		err = declared.supersede(ctx, run, net, opts, &res, swapped, fetched)
 	}
+	if err == nil {
+		err = declared.saveMisdeclared(ctx, run, res)
+	}
 	if err != nil {
 		return res, err
 	}
@@ -299,7 +319,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 // Recheck asks req.Source again and records its answer as Fetch does, but it
 // downloads nothing and reads no file (RELIABILITY.md M16): a done file has the
 // content that the study kept of its last read. Report judges only the runs.
-func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, root secret.Name) (Result, error) {
+func Recheck(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, error) {
 	res, fetched, err := ask(ctx, run, req, root)
 	if err != nil {
 		return res, err
@@ -309,10 +329,10 @@ func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, 
 		return res, err
 	}
 	for _, r := range declared.recorded {
-		f := acquire.File{Run: r.run, Declared: r.declared, Name: r.Recorded.Name, Status: r.Status, Err: r.err}
+		f := r.file()
 		if f.Status == model.StatusDone {
 			if len(r.Changes) > 0 {
-				stored, err := st.Facts(ctx, r.Root)
+				stored, err := run.Facts(ctx, r.Root)
 				if err != nil {
 					return res, err
 				}
@@ -327,14 +347,61 @@ func Recheck(ctx context.Context, st *store.Store, run *store.Run, req Request, 
 		res.Complete = res.Complete && f.Status == model.StatusDone && f.Err == nil
 		res.Files = append(res.Files, f)
 	}
-	decl := verifier.Declaration{Source: res.Source, Accession: req.Accession}
-	for _, s := range fetched.Samples {
-		s.Artifacts = nil
-		decl.Samples = append(decl.Samples, s)
+	if err := declared.judgeRuns(ctx, run, declared.recorded, &res); err != nil {
+		return res, err
 	}
-	res.Report = acquire.Judge(nil, decl).Report
-	res.Complete = res.Complete && len(res.Failures()) == 0
+	if err := declared.saveMisdeclared(ctx, run, res); err != nil {
+		return res, err
+	}
 	return res, run.SaveSwaps(ctx, res.Experiment, declared.judged, declared.swaps)
+}
+
+func (d *declaration) declares(samples []model.Sample, issues []model.ValidationIssue) verifier.Declaration {
+	return verifier.Declaration{Source: d.source, Accession: d.accession, Type: d.typ, Chemistry: d.chemistry, Samples: samples, Issues: issues}
+}
+
+func (d *declaration) judgeRuns(ctx context.Context, run *store.Run, held []recordedFile, res *Result) error {
+	kept, err := d.barcodeReads(ctx, run, held)
+	if err != nil {
+		return err
+	}
+	res.Report = verifier.CheckRuns(d.declares(d.current, nil), kept)
+	res.Complete = res.Complete && len(res.Failures()) == 0
+	return nil
+}
+
+func (d *declaration) barcodeReads(ctx context.Context, run *store.Run, held []recordedFile) (map[string]facts.Result, error) {
+	if d.chemistry == "" {
+		return nil, nil
+	}
+	wanted := map[placeKey]bool{}
+	for _, s := range d.current {
+		if i, ok := verifier.BarcodeRead(s); ok {
+			wanted[placeOf(s.Accession, s.Artifacts[i].Name)] = true
+		}
+	}
+	kept := map[string]facts.Result{}
+	for _, r := range held {
+		if r.Status != model.StatusDone || !wanted[placeOf(r.run, r.declared.Name)] {
+			continue
+		}
+		stored, err := run.Facts(ctx, r.Root)
+		if err != nil {
+			return nil, err
+		}
+		kept[r.run] = facts.Result{Facts: facts.Newest(stored)}
+	}
+	return kept, nil
+}
+
+func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res Result) error {
+	var found []store.Discrepancy
+	for _, f := range res.Failures() {
+		if diagnoses.Misdeclared(f.Check.ID) {
+			found = append(found, store.Discrepancy{Experiment: d.experiment, Field: f.Check.ID, Declared: f.Run, Observed: fmt.Sprintf("%s: %s, and the study declares %s", f.Run, f.Check.Observed, f.Check.Declared), Severity: f.Check.Severity})
+		}
+	}
+	return run.SaveMisdeclaredRuns(ctx, d.experiment, found)
 }
 
 func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
@@ -572,7 +639,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		samples[k].Artifacts = append(samples[k].Artifacts, a)
 	}
 	from := len(res.Files)
-	got, err := acquire.Download(ctx, net, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: samples}, d.options(ctx, opts, run))
+	got, err := acquire.Download(ctx, net, d.declares(samples, nil), d.options(ctx, opts, run))
 	res.Files = append(res.Files, got.Files...)
 	if err != nil {
 		return err
@@ -586,7 +653,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 			current = append(current, f)
 		}
 	}
-	res.Report = acquire.Judge(current, verifier.Declaration{Source: res.Source, Accession: d.accession, Samples: d.current, Issues: fetched.Issues}).Report
+	res.Report = acquire.Judge(current, d.declares(d.current, fetched.Issues)).Report
 	res.Complete = false
 	return nil
 }
@@ -637,8 +704,11 @@ func experimentType(req Request) string {
 }
 
 type declaration struct {
+	source     string
 	experiment string
 	accession  string
+	typ        string
+	chemistry  string
 	dir        secret.Name
 	files      map[fsaccess.Key]store.File
 	places     map[placeKey]secret.Name
@@ -657,9 +727,13 @@ type recordedFile struct {
 	store.Redeclaration
 }
 
+func (r recordedFile) file() acquire.File {
+	return acquire.File{Run: r.run, Declared: r.declared, Name: r.Recorded.Name, Status: r.Status, Err: r.err}
+}
+
 func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, res *Result) (*declaration, error) {
 	exp, dir := fetched.Experiment, res.Dir
-	out := &declaration{experiment: exp.ID, accession: req.Accession, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
+	out := &declaration{source: res.Source, experiment: exp.ID, accession: req.Accession, typ: req.Type, chemistry: req.Chemistry, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)

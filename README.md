@@ -25,13 +25,14 @@ colligo check --source ena:SRR10663037 downloads/
 colligo check --source ena downloads/                  # the accession is deduced from the file names
 colligo check --source https://www.ebi.ac.uk/ena/browser/view/DRR021374 .
 find . -name '*.fastq.gz' | colligo check --files-from -
+colligo check --md5sum md5sum.txt                      # every file of the list that came with a download
 colligo identify genome.fa.gz
 ```
 
-To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify`, `recheck` and `status` keep every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
+To download, `colligo get` writes the files of an ENA accession, or of a GEO series or sample, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. The samplesheet of a GEO series or sample names each run by its `GSM`, so the pipeline joins the runs of one sample. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify`, `recheck` and `status` keep every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
 
 ```
-colligo get --dir reads PRJEB12345
+colligo get --dir reads PRJEB12345                     # or a GEO series: colligo get GSE12345
 colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44
 colligo adopt --config colligo.toml --source ega --experiment EGAD00001000001 --manifest files.csv
 colligo verify --config colligo.toml                   # reads what changed since its last read; --deep reads everything

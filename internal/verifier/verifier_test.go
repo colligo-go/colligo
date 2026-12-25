@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,6 +301,37 @@ func TestQuickBGZFTellsAMissingEOFBlockFromACut(t *testing.T) {
 	for _, f := range []*FileReport{c, d} {
 		if !has(failed(f), diagnoses.StructureInvalid) {
 			t.Fatalf("%s: a file that ends inside a block must stay invalid: %v", f.Name, failed(f))
+		}
+	}
+}
+
+func TestAFileThatItsSourceNamedGzIsJudgedByItsContent(t *testing.T) {
+	data := []byte(">MR11\r\nCATGCTTA\r\n\r\n")
+	name := write(t, t.TempDir(), "CRR075613.fasta.gz", data)
+	size := int64(len(data))
+	read := run(t, Options{}, name).Files[0]
+	notGzip := "no gzip magic bytes (1f 8b) at the start"
+	settled := notGzip + "; the whole file matches its checksum"
+	for label, c := range map[string]struct {
+		expected Expected
+		status   string
+		failed   string
+		observed string
+	}{
+		"nothing to compare": {Expected{}, StatusInvalid, diagnoses.MagicMismatch, notGzip},
+		"its size alone":     {Expected{Size: &size}, StatusInvalid, diagnoses.MagicMismatch, notGzip},
+		"another MD5":        {Expected{MD5: strings.Repeat("0", 32)}, StatusInvalid, diagnoses.MagicMismatch, notGzip},
+		"its MD5":            {Expected{MD5: read.MD5}, StatusVerified, diagnoses.ExtensionMismatch, settled},
+		"its SHA-256":        {Expected{SHA256: strings.ToUpper(read.SHA256)}, StatusVerified, diagnoses.ExtensionMismatch, settled},
+	} {
+		f := run(t, Options{Expected: c.expected}, name).Files[0]
+		if f.Status != c.status || !slices.Equal(failed(f), []string{c.failed}) {
+			t.Errorf("%s: %s, failed %v", label, f.Status, failed(f))
+		}
+		for _, a := range f.Assertions {
+			if a.ID == diagnoses.MagicMismatch && a.Observed != c.observed {
+				t.Errorf("%s: %+v", label, a)
+			}
 		}
 	}
 }

@@ -166,6 +166,17 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 				write(t, dir, "ERR6_1.fastq", reads(5)),
 				write(t, dir, "ERR6_2.fastq", asSecondMate(reads(5))))
 		},
+		diagnoses.LibraryMismatch: func() Report {
+			return against(t, Declaration{Type: "rnaseq", Samples: []model.Sample{{Accession: "ERR11", LibraryStrategy: "Hi-C"}}})
+		},
+		diagnoses.BarcodeReadMissing: func() Report {
+			return against(t, Declaration{Chemistry: "SC3Pv3", Samples: []model.Sample{sample("ERR12", "SINGLE", "public", nil, nil, "ERR12.fastq.gz")}})
+		},
+		diagnoses.ChemistryMismatch: func() Report {
+			return against(t, tenX("SC3Pv3"),
+				write(t, dir, "SRR1_1.fastq", readOne(cellAndTen)),
+				write(t, dir, "SRR1_2.fastq", fastqText("SRR1", 1, "ACGT")))
+		},
 		diagnoses.SourceRunFailed: func() Report {
 			return against(t, Declaration{Samples: []model.Sample{sample("ERR9", "SINGLE", "public", nil, count(1), "ERR9.fastq.gz")}},
 				write(t, dir, "ERR9.fastq", reads(5)))

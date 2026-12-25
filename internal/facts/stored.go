@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,14 +15,6 @@ import (
 
 type structureLabel struct {
 	Format string `json:"format"`
-}
-
-func currentVersions() map[string]bool {
-	out := map[string]bool{}
-	for _, v := range format.Registry() {
-		out[v.Version()] = true
-	}
-	return out
 }
 
 // Reusable reports whether the facts kept for a root were taken by the current
@@ -51,6 +44,23 @@ func Reusable(stored []model.Fact) bool {
 	return true
 }
 
+// Newest returns, of the facts kept for a root, the ones that the newest version
+// of each extractor found.
+func Newest(stored []model.Fact) []model.Fact {
+	newest := map[string]int{}
+	for _, f := range stored {
+		extractor, version := extractorOf(f)
+		newest[extractor] = max(newest[extractor], version)
+	}
+	var out []model.Fact
+	for _, f := range stored {
+		if extractor, version := extractorOf(f); version == newest[extractor] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Kept returns what a study kept of the content of a root, as a read of it
 // would: its digests, and what the newest version of each extractor found.
 func Kept(root string, stored []model.Fact) (Result, error) {
@@ -58,17 +68,8 @@ func Kept(root string, stored []model.Fact) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Root: sum, Size: -1}
-	newest := map[string]int{}
-	for _, f := range stored {
-		extractor, version := extractorOf(f)
-		newest[extractor] = max(newest[extractor], version)
-	}
-	for _, f := range stored {
-		if extractor, version := extractorOf(f); version != newest[extractor] {
-			continue
-		}
-		res.Facts = append(res.Facts, f)
+	res := Result{Root: sum, Size: -1, Facts: Newest(stored)}
+	for _, f := range res.Facts {
 		if f.Kind != "digests" {
 			continue
 		}
@@ -112,7 +113,7 @@ func extractorOf(f model.Fact) (string, int) {
 // the one they were kept for.
 func WithStored(read Result, stored []model.Fact) Result {
 	out := read
-	current := currentVersions()
+	current := format.Versions()
 	out.Facts = nil
 	for _, f := range read.Facts {
 		if f.Kind == "digests" {
@@ -120,7 +121,7 @@ func WithStored(read Result, stored []model.Fact) Result {
 		}
 	}
 	for _, f := range stored {
-		if !current[f.ExtractorVersion] {
+		if !slices.Contains(current, f.ExtractorVersion) {
 			continue
 		}
 		out.Facts = append(out.Facts, f)

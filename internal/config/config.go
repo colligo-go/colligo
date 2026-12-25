@@ -24,6 +24,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -83,8 +84,9 @@ type Results struct {
 }
 
 type Experiment struct {
-	Type    string
-	LeftOut []LeftOut `json:",omitempty"`
+	Type      string
+	Chemistry string    `json:",omitempty"`
+	LeftOut   []LeftOut `json:",omitempty"`
 }
 
 // LeftOut is what the study goes without, and why: a Run, or a File that its
@@ -281,8 +283,9 @@ var schema = map[string]map[string]field{
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type":     {kindString, nonEmpty},
-		"left_out": {kindStrings, nil},
+		"type":      {kindString, oneOf(library.Types()...)},
+		"chemistry": {kindString, oneOf(library.Chemistries()...)},
+		"left_out":  {kindStrings, nil},
 	},
 }
 
@@ -421,8 +424,14 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 			return &KeyError{Line: t.line, Entry: "[results]", Reason: "needs both table and fields, the columns of it that every sample must have a value in"}
 		}
 	case "experiments":
+		for other := range cfg.Experiments {
+			if strings.EqualFold(other, id) {
+				return &SyntaxError{Line: t.line, Reason: fmt.Sprintf("[experiments.%s] and [experiments.%s] are the same experiment: keep one of them", other, id)}
+			}
+		}
 		var e Experiment
 		text("type", &e.Type)
+		text("chemistry", &e.Chemistry)
 		left := k["left_out"]
 		for i, entry := range left.list {
 			if err := e.leaveOut(entry); err != nil {
@@ -583,6 +592,17 @@ type canonical struct {
 	Results     Results                    `json:"results"`
 	Experiments map[string]Experiment      `json:"experiments"`
 	JournalMode string                     `json:"journal_mode"`
+}
+
+// Experiment is what [experiments.<id>] declares, whatever the letter case of
+// either name, and the zero value when there is no such section.
+func (c Config) Experiment(id string) Experiment {
+	for section, e := range c.Experiments {
+		if strings.EqualFold(section, id) {
+			return e
+		}
+	}
+	return Experiment{}
 }
 
 // Hash is the config_hash of tool_runs (RELIABILITY.md M8): the BLAKE3 of

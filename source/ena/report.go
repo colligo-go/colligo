@@ -2,9 +2,11 @@ package ena
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,16 +23,23 @@ var requiredColumns = []string{
 	"read_count",
 	"base_count",
 	"status",
+	"experiment_alias",
+	"library_strategy",
+	"library_source",
 }
 
 var (
-	md5Pattern  = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	matePattern = regexp.MustCompile(`_[12]\.f(ast)?q\.gz$`)
+	md5Pattern       = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	matePattern      = regexp.MustCompile(`_[12]\.f(ast)?q\.gz$`)
+	geoSamplePattern = regexp.MustCompile(`^GSM[0-9]+`)
 )
 
 type run struct {
 	accession string
+	geoSample string
 	layout    string
+	strategy  string
+	material  string
 	status    string
 	counts    model.RunCounts
 	artifacts []model.Artifact
@@ -79,7 +88,13 @@ func parseReport(body []byte) ([]run, []model.ValidationIssue, error) {
 			runs = append(runs, parsed)
 		}
 	}
+	slices.SortFunc(runs, func(a, b run) int { return byNumber(a.accession, b.accession) })
+	slices.SortStableFunc(issues, func(a, b model.ValidationIssue) int { return byNumber(a.Subject, b.Subject) })
 	return runs, issues, nil
+}
+
+func byNumber(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
 }
 
 type columns struct {
@@ -145,7 +160,10 @@ func parseRow(subject string, fields map[string]string) (run, []model.Validation
 	}
 	return run{
 		accession: fields["run_accession"],
+		geoSample: geoSamplePattern.FindString(fields["experiment_alias"]),
 		layout:    fields["library_layout"],
+		strategy:  fields["library_strategy"],
+		material:  fields["library_source"],
 		status:    fields["status"],
 		counts:    model.RunCounts{ReadCount: readCount, BaseCount: baseCount},
 		artifacts: artifacts,

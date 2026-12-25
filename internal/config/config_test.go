@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/library"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -122,6 +123,65 @@ func TestAResultsSectionNamesATableAndItsFields(t *testing.T) {
 		var key *KeyError
 		if _, err := Parse([]byte("[study]\nname = \"demo\"\n"+src), base); !errors.As(err, &key) || key.Line != 3 || key.Entry != "[results]" {
 			t.Errorf("%q: %v", src, err)
+		}
+	}
+}
+
+func TestASectionOfAnExperimentIsFoundInAnyLetterCase(t *testing.T) {
+	cfg := parse(t, "[experiments.gse1]\ntype = \"rnaseq\"\n[experiments.GSE12]\ntype = \"chipseq\"\n")
+	for id, typ := range map[string]string{"GSE1": "rnaseq", "gse1": "rnaseq", "GSE12": "chipseq", "gse12": "chipseq", "GSE2": "", "GSE": "", "": ""} {
+		if got := cfg.Experiment(id).Type; got != typ {
+			t.Errorf("%q has the type %q, want %q", id, got, typ)
+		}
+	}
+	_, err := Parse([]byte("[experiments.GSE1]\n\n[experiments.gse1]\ntype = \"rnaseq\"\n"), base)
+	if err == nil || err.Error() != "configuration line 3: [experiments.GSE1] and [experiments.gse1] are the same experiment: keep one of them" {
+		t.Errorf("two sections of one experiment: %v", err)
+	}
+}
+
+func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
+	declaring := func(typ string) (Config, error) {
+		return Parse([]byte("[experiments.PRJEB1]\ntype = \""+typ+"\"\n"), base)
+	}
+	for _, typ := range library.Types() {
+		if cfg, err := declaring(typ); err != nil || cfg.Experiments["PRJEB1"].Type != typ {
+			t.Errorf("%s: %+v (%v)", typ, cfg.Experiments, err)
+		}
+	}
+	for _, typ := range []string{"rna-seq", "RNASEQ", "atacseq", ""} {
+		_, err := declaring(typ)
+		var key *KeyError
+		if !errors.As(err, &key) || key.Line != 2 || key.Entry != "type" || key.Reason != "must be one of rnaseq, singlecell, tabular, reference, structure, chipseq, generic" {
+			t.Errorf("%q: %v", typ, err)
+		}
+	}
+}
+
+func TestAnExperimentTakesOnlyTheChemistriesThatAreTold(t *testing.T) {
+	declaring := func(chemistry string) (Config, error) {
+		return Parse([]byte("[experiments.GSE1]\ntype = \"singlecell\"\nchemistry = \""+chemistry+"\"\n"), base)
+	}
+	hashes := map[string]bool{}
+	for _, chemistry := range library.Chemistries() {
+		cfg, err := declaring(chemistry)
+		if err != nil || cfg.Experiments["GSE1"].Chemistry != chemistry {
+			t.Errorf("%s: %+v (%v)", chemistry, cfg.Experiments, err)
+		}
+		hash, err := cfg.Hash()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes[hash] = true
+	}
+	if len(hashes) != len(library.Chemistries()) {
+		t.Errorf("%d hashes of %d configurations: a chemistry changes what is verified", len(hashes), len(library.Chemistries()))
+	}
+	for _, chemistry := range []string{"v3", "SC3PV3", "SC3Pv1", ""} {
+		_, err := declaring(chemistry)
+		var key *KeyError
+		if !errors.As(err, &key) || key.Line != 3 || key.Entry != "chemistry" || key.Reason != "must be one of SC3Pv2, SC5P-PE, SC5P-R2, SC3Pv3, SC3Pv4, SC5P-PE-v3, SC5P-R2-v3, ARC-v1" {
+			t.Errorf("%q: %v", chemistry, err)
 		}
 	}
 }

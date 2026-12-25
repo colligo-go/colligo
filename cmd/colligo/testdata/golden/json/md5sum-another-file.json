@@ -1,0 +1,217 @@
+{
+  "schema_version": 2,
+  "files": [
+    {
+      "path": "<dir>/CRR900001/CRR900001_r1.fastq",
+      "status": "verified",
+      "container": "none",
+      "content": "fastq",
+      "size": 631,
+      "reads": 20,
+      "bases": 200,
+      "blake3_root": "aa367cc6ed322d0651e5c99a7316d91b1bd9b103e20b342c4e2951e710bfed01",
+      "md5": "cfdc92bfde6b1939697630f8fcb6c7e4",
+      "sha256": "928a05cba80f9b59a8f9235fd13cda3b2134627219f7fa854180ffd2edda0ebd",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "checksum_mismatch",
+          "mode": "M4",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "cfdc92bfde6b1939697630f8fcb6c7e4",
+          "observed": "cfdc92bfde6b1939697630f8fcb6c7e4"
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "valid",
+          "observed": "valid"
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "a line break at the end",
+          "observed": "present"
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "0",
+          "observed": "0"
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": true,
+          "declared": "",
+          "observed": "fastq"
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": true,
+          "declared": "fastq",
+          "observed": "fastq"
+        }
+      ]
+    },
+    {
+      "path": "<dir>/CRR900001/CRR900001_r2.fastq",
+      "status": "invalid",
+      "container": "none",
+      "content": "fastq",
+      "size": 663,
+      "reads": 21,
+      "bases": 210,
+      "blake3_root": "db2dc5e1f600adb8a5950547d130f276bc41bc4d73f977b014499afc25ec38de",
+      "md5": "001941981a808de97ae12aacead6dd39",
+      "sha256": "31aea2edbfec3c9cf719af4f3fa034815d50b679fb15a2a8324e5e3343e686cf",
+      "assertions": [
+        {
+          "id": "html_body",
+          "mode": "M3",
+          "severity": "fatal",
+          "passed": true,
+          "declared": "data",
+          "observed": "data"
+        },
+        {
+          "id": "checksum_mismatch",
+          "mode": "M4",
+          "severity": "fatal",
+          "passed": false,
+          "declared": "74559fac1c7b01ce83db6bb8b276b8dc",
+          "observed": "001941981a808de97ae12aacead6dd39",
+          "observation": "The MD5 is 001941981a808de97ae12aacead6dd39, but 74559fac1c7b01ce83db6bb8b276b8dc was expected.",
+          "probable_cause": "The bytes on disk differ from the bytes the source published: truncated or corrupted transfer, or a different file.",
+          "suggested_action": "Download the file again and compare the checksum before using it."
+        },
+        {
+          "id": "structure_invalid",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "sequence_name_repeated",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "bgzf_eof_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "final_newline_missing",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "trailing_blank_lines",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "format_unknown",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "format_declared",
+          "mode": "M4",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "count_mismatch",
+          "mode": "M15",
+          "severity": "blocking",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        },
+        {
+          "id": "extension_mismatch",
+          "mode": "M4",
+          "severity": "advisory",
+          "passed": false,
+          "skipped": true,
+          "skipped_by": "checksum_mismatch",
+          "declared": "",
+          "observed": ""
+        }
+      ]
+    },
+    {
+      "path": "<dir>/CRA900001/CRR900001/CRR900001.sra",
+      "status": "unreadable",
+      "size": 0,
+      "assertions": [
+        {
+          "id": "read_failed",
+          "mode": "M10",
+          "severity": "fatal",
+          "passed": false,
+          "declared": "list line 3",
+          "observed": "",
+          "observation": "The file could not be read: open: no such file or directory (listed in list line 3).",
+          "probable_cause": "The disk, the network filesystem or the permissions failed while reading.",
+          "suggested_action": "Check the path, the permissions and the health of the storage, then run the check again."
+        }
+      ]
+    }
+  ],
+  "exit_code": 2
+}

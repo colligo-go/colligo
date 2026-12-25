@@ -237,8 +237,8 @@ func TestAnArchiveThatStopsHalfwayTakesNoWordFromAnyRun(t *testing.T) {
 	s.ena.Withdraw("DRR0000010", "suppressed")
 	s.ena.AnswerAtDDBJ("DRR0000009", http.StatusServiceUnavailable)
 	res := s.fetched("PRJEB0001")
-	want := "DRR0000009 suppressed the archive withdrew it (suppressed)\n" +
-		"DRR0000001 unpublished the archive withdrew it (unpublished)\n" +
+	want := "DRR0000001 unpublished the archive withdrew it (unpublished)\n" +
+		"DRR0000009 suppressed the archive withdrew it (suppressed)\n" +
 		"DRR0000010  the archive may have withdrawn it, and could not be asked: "
 	if got := words(res); !strings.HasPrefix(got, want) {
 		t.Errorf("unlisted\n%s\nwant\n%s", got, want)

@@ -154,6 +154,14 @@ The word comes from the NCBI. Its daily list of runs, `SRA_Run_Members.tab`, ope
 
 `colligo recheck --upstream` re-runs only the metadata part of the adapters — cheap, with no download, pure — and compares with what was stored: record status, set of files, published checksums. A divergence becomes a `discrepancy`. It is watching on the source side, a complement to the scrub on the disk side.
 
+### GEO is opened through the ENA
+
+GEO keeps the description of a study, and its reads are in the SRA, which the ENA copies together with the names GEO gave to the study and to each library. So the number of a series is one more thing to ask the ENA, in one request, and what comes back is what every other accession gives: the files, their MD5 and their counts. An adapter for GEO over the E-utilities would take several requests to reach the same runs, and would then have to ask the ENA for the MD5 all the same.
+
+Measured on 2026-12-24 and 25: of 100 series of RNA-seq drawn at random, 88 open by their number and 3 only by the BioProject that their page names; 7 of the other 9 are a SuperSeries, which only joins other series. In 10,543 runs of 170 series, the name of the experiment always begins with the `GSM`, and the names Colligo asks for find every run of every sample. What this route does not give is the supplementary files of GEO and the description of the samples.
+
+Who asks for a number of GEO gets the samples of GEO: `colligo get` names each line of the samplesheet by its `GSM`, as the paper and its table of samples do, and the pipeline joins the runs of one `GSM`, which are one library sequenced more than once. 786 of the 11,188 samples of those series have several runs. Asked for by any other number the lines keep the run accession, the identity of a sample in the study database and in `CONTRACT.md` §3. A result named by a `GSM` is therefore not found there by that name.
+
 ### Structural validation before the rename
 
 The `.part` only becomes the final name after checksum **and** structural validation. This means that the existence of the file under the final name is itself an assertion: "this file passed everything". No downstream pipeline can pick up a half-validated file by accident, because it does not exist under that name.
@@ -258,8 +266,8 @@ The tool the community adopts works with one command and shows up where the user
 
 The same principle holds for study metadata:
 
-- **Single-cell chemistry:** R1 length and barcodes against whitelists reveal the chemistry; a divergence from the declared one stops before alignment.
-- **GEO supplementary matrix:** columns against the list of GSMs, gene ID namespace against the declared genome.
+- **Single-cell chemistry:** the length of read 1, and where the T after the UMI begin, reveal how long the UMI is; a divergence from the declared kit stops before alignment. The barcode whitelists would tell more kits apart and are not used: they come with Cell Ranger, hold millions of barcodes and change with each kit, while the UMI is what a pipeline cuts wrong.
+- **GEO supplementary matrix:** postponed. In at least 15 of 20 real matrices the columns do not have the names of the samples, and a rule over names does not see two that were swapped (`BACKLOG.md`).
 - **Duplicate across accessions:** identical content shows up for free because facts are indexed by root.
 
 ### Lovable, visibly fast, demonstrably reliable
@@ -350,7 +358,7 @@ Platform: the usage target is Linux (HPC, servers, WSL). Development also happen
 
 ## 4. Data types
 
-Pluggable profiles over an agnostic core, plus `generic` as a fallback without a schema.
+Types over an agnostic core, plus `generic` as a fallback without a schema. They are a closed list; the interface that would make them pluggable waits for a second kind of rule (`BACKLOG.md`).
 
 | Tag          | Type                                                | Main sources                  | Control         |
 | ------------ | --------------------------------------------------- | ----------------------------- | --------------- |
@@ -362,11 +370,15 @@ Pluggable profiles over an agnostic core, plus `generic` as a fallback without a
 | `chipseq`    | ChIP-seq                                            | ENCODE, ENA, GEO              | Yes — Input/IgG |
 | `generic`    | Unknown                                             | Any                           | No              |
 
+The type is held to what the source declares before anything is downloaded (session 5.12): a run whose library strategy, or whose material, is of another type stops the whole experiment (SPEC §16, "The type of an experiment"). The type is asked for and never deduced from the source, because its labels are wrong often enough: a guess would be as wrong as they are, and nothing would be left to compare with it. The comparison is strict in what the source names and silent in what it does not, since `OTHER` is what a depositor chooses when no name fits. The whole experiment stops, and not the one run, because the two mistakes look the same from here: a run of another kind in the study, or a wrong type for the study. Only the user can tell them apart, and has written neither down yet.
+
+The chemistry of a 10x experiment is asked for in the same way (session 5.12), and compared with the reads and not with the protocol of the study, since the protocol is what names the wrong kit. It is a key of its own and not a type for each kit: only the length of the UMI differs between them, and a study that knows no kit is still `singlecell`.
+
 `atacseq`, `methylation` and `wgs` left v1 for `BACKLOG.md`. Not because they are hard — the pattern is the same — but because no active project uses them, and a type built speculatively is a type not tested against reality.
 
 `singlecell` is **acquisition only**: it validates library metadata (10x Chromium, Drop-seq, Smart-seq2, chemistry, layout). Validating the structure of single-cell output is out of scope — that belongs to the downstream pipeline. Robustness comes from doing less, well.
 
-`tabular` is the lightest type and the one of most critical provenance. Files of KB to MB do not need an outboard or a worker pool — a cannon for a fly. But you need to know which version of the signature matrix you used and what date the portal export is from. Small-file path: a single hash, no outboard, full facts and audit. It is a mode, not a subsystem.
+`tabular` is the lightest type and the one of most critical provenance. Files of KB to MB do not need an outboard or a worker pool — a cannon for a fly. But you need to know which version of the signature matrix you used and what date the portal export is from. A file of up to 8 MiB has no outboard; a path of its own for small files, with a single hash, waits for a study in which they take long (`BACKLOG.md`).
 
 `role` (signal | control | reference) is more fundamental than sample_type — every experimental structure has "what I measure" against "my control".
 
@@ -378,7 +390,7 @@ Organising the metadata is the second value of the project, after reliability. T
 
 **Layer 1 — Universal core:** accession, source, role, layout, replicate, status, confidence, timestamps, classification.
 
-**Layer 2 — Profiles:** valid roles, linking logic, required fields, validations. A custom profile can be registered.
+**Layer 2 — Profiles:** valid roles, linking logic, required fields, validations. Of these, only the libraries that a type takes are checked (session 5.12); the rest, and a custom profile, are in `BACKLOG.md`.
 
 **Layer 3 — Declaration:** the TOML. The profile expands the minimal declaration into a complete contract.
 

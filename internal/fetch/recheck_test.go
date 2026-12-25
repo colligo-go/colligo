@@ -33,7 +33,7 @@ func (s *study) askAgain(req Request) (Result, error) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	res, err := Recheck(ctx, st, run, req, s.dir)
+	res, err := Recheck(ctx, run, req, s.dir)
 	code := 2
 	if err == nil {
 		code = res.ExitCode(false)

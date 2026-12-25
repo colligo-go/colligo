@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,30 +78,31 @@ type wantFile struct {
 type wantRun struct {
 	accession string
 	layout    string
+	library   string
 	reads     int64
 	bases     int64
 	files     []wantFile
 }
 
 var recordedRuns = []wantRun{
-	{"DRR021374", "PAIRED", 13767, 3454158, []wantFile{
+	{"DRR021374", "PAIRED", "AMPLICON of METAGENOMIC", 13767, 3454158, []wantFile{
 		{"DRR021374_1.fastq.gz", 730247, "8f8e57d7be5e2ad58b836563fe99457e", true},
 		{"DRR021374_2.fastq.gz", 935734, "670182accbd67c947b86a2d4d8b3aef3", true},
 	}},
-	{"ERR12477684", "PAIRED", 3524, 528600, []wantFile{
-		{"ERR12477684_1.fastq.gz", 102067, "02a4a06a9c0e449b4ec1a3a62f98e127", true},
-		{"ERR12477684_2.fastq.gz", 123411, "06e65620b3ab8992821b8ca985deb125", true},
-	}},
-	{"ERR5060520", "SINGLE", 8014, 1862354, []wantFile{
+	{"ERR5060520", "SINGLE", "Targeted-Capture of TRANSCRIPTOMIC", 8014, 1862354, []wantFile{
 		{"ERR5060520_1.fastq.gz", 179620, "a1838e1e2131672cdc59cbd563608ea2", true},
 		{"ERR5060520_2.fastq.gz", 200969, "ac3444e11fd3fa6ebd812aee53428686", true},
 	}},
-	{"ERR5514981", "SINGLE", 4923, 598798, []wantFile{
+	{"ERR5514981", "SINGLE", "AMPLICON of VIRAL RNA", 4923, 598798, []wantFile{
 		{"ERR5514981.fastq.gz", 684, "d3ec59dbfe77d2611589c04903e317f9", false},
 		{"ERR5514981_1.fastq.gz", 90319, "c26407607b230b54ba4111eb1d417d1e", true},
 		{"ERR5514981_2.fastq.gz", 93286, "f7cfd9bc4b536670201509faa4eb5737", true},
 	}},
-	{"SRR10663037", "PAIRED", 12859, 6454967, []wantFile{
+	{"ERR12477684", "PAIRED", "WGS of GENOMIC", 3524, 528600, []wantFile{
+		{"ERR12477684_1.fastq.gz", 102067, "02a4a06a9c0e449b4ec1a3a62f98e127", true},
+		{"ERR12477684_2.fastq.gz", 123411, "06e65620b3ab8992821b8ca985deb125", true},
+	}},
+	{"SRR10663037", "PAIRED", "AMPLICON of METAGENOMIC", 12859, 6454967, []wantFile{
 		{"SRR10663037.fastq.gz", 252, "ee8e642d6f9844f3cf1ae077b1c63058", false},
 		{"SRR10663037_1.fastq.gz", 1317645, "cf50c11c78a5140271a8acd84bae7009", true},
 		{"SRR10663037_2.fastq.gz", 1751604, "74d0f13e581440e20a5777dadb46474e", true},
@@ -125,6 +127,9 @@ func TestFetchParsesRecordedRuns(t *testing.T) {
 			if sample.Accession != want.accession || sample.Layout != want.layout || sample.SourceStatus != "public" {
 				t.Errorf("sample = %+v", sample)
 			}
+			if library := sample.LibraryStrategy + " of " + sample.LibrarySource; library != want.library || sample.GEOSample != "" {
+				t.Errorf("library %s, want %s; sample of GEO %q, and the run is of none", library, want.library, sample.GEOSample)
+			}
 			if !declared(sample.Declared.ReadCount, want.reads) || !declared(sample.Declared.BaseCount, want.bases) {
 				t.Errorf("declared = %v %v, want reads %d bases %d", shown(sample.Declared.ReadCount), shown(sample.Declared.BaseCount), want.reads, want.bases)
 			}
@@ -145,6 +150,67 @@ func TestFetchParsesRecordedRuns(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFetchOpensASeriesAndASampleOfGEO(t *testing.T) {
+	const cells = " RNA-Seq of TRANSCRIPTOMIC SINGLE CELL"
+	series := []string{
+		"SRR31684957 GSM8677443 OTHER of OTHER",
+		"SRR31684958 GSM8677442 OTHER of OTHER",
+		"SRR31684959 GSM8677441" + cells,
+		"SRR31684960 GSM8677441" + cells,
+		"SRR31684961 GSM8677440" + cells,
+		"SRR31684962 GSM8677440" + cells,
+	}
+	for accession, want := range map[string][]string{"GSE284072": series, "GSM8677441": series[2:4]} {
+		f := respond(200, "text/plain", fixture(t, accession+".tsv"))
+		fetched, err := newSource(f).Fetch(context.Background(), accession)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range fetched.Samples {
+			got = append(got, s.Accession+" "+s.GEOSample+" "+s.LibraryStrategy+" of "+s.LibrarySource)
+			if s.ExperimentID != accession || len(s.Artifacts) != 2 {
+				t.Errorf("%s: %+v", accession, s)
+			}
+		}
+		if !slices.Equal(got, want) || len(fetched.Issues) != 0 || fetched.Experiment != (model.Experiment{ID: accession, Source: "ena"}) {
+			t.Errorf("%s: runs %q, issues %+v, experiment %+v", accession, got, fetched.Issues, fetched.Experiment)
+		}
+		if len(f.requests) != 1 || f.requests[0].String() != "https://www.ebi.ac.uk/ena/portal/api/search" {
+			t.Errorf("%s: asked %v", accession, f.requests)
+		}
+	}
+}
+
+func TestFetchReadsTheSampleOfGEOFromTheNameOfTheLibrary(t *testing.T) {
+	for alias, want := range map[string]string{
+		"GSM8677441":               "GSM8677441",
+		"GSM8677441_r1":            "GSM8677441",
+		"GSM286607: 6-10hr embryo": "GSM286607",
+		"my_GSM8677441":            "",
+		"GSM":                      "",
+		"":                         "",
+	} {
+		body := mutate(t, fixture(t, "DRR021374.tsv"), "\tDRX019527\t", "\t"+alias+"\t")
+		fetched, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "DRR021374")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fetched.Samples[0].GEOSample; got != want || len(fetched.Issues) != 0 {
+			t.Errorf("%q: sample of GEO %q, want %q; issues %+v", alias, got, want, fetched.Issues)
+		}
+	}
+}
+
+func TestFetchASeriesThatOnlyJoinsOthers(t *testing.T) {
+	body := fixture(t, "GSE47792-not-found.tsv")
+	_, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "GSE47792")
+	var notFound *model.NotFoundError
+	if !errors.As(err, &notFound) || notFound.Accession != "GSE47792" {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -270,13 +336,13 @@ func TestFetchMissingColumnNamesIt(t *testing.T) {
 }
 
 func TestFetchAcceptsReorderedColumns(t *testing.T) {
-	body := []byte("status\tbase_count\tread_count\tfastq_bytes\tfastq_md5\tfastq_ftp\tlibrary_layout\trun_accession\textra\n" +
-		"public\t100\t5\t10\t8f8e57d7be5e2ad58b836563fe99457e\thost/x/RUN1.fastq.gz\tSINGLE\tRUN1\tignored\n")
+	body := []byte("library_source\tlibrary_strategy\texperiment_alias\tstatus\tbase_count\tread_count\tfastq_bytes\tfastq_md5\tfastq_ftp\tlibrary_layout\trun_accession\textra\n" +
+		"GENOMIC\tWGS\tGSM1\tpublic\t100\t5\t10\t8f8e57d7be5e2ad58b836563fe99457e\thost/x/RUN1.fastq.gz\tSINGLE\tRUN1\tignored\n")
 	fetched, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "ERR1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !declared(fetched.Samples[0].Declared.BaseCount, 100) || fetched.Samples[0].Artifacts[0].Name.String() != "RUN1.fastq.gz" {
+	if !declared(fetched.Samples[0].Declared.BaseCount, 100) || fetched.Samples[0].Artifacts[0].Name.String() != "RUN1.fastq.gz" || fetched.Samples[0].GEOSample != "GSM1" {
 		t.Errorf("sample = %+v", fetched.Samples[0])
 	}
 }
@@ -389,7 +455,7 @@ func TestFetchKeepsARunWhoseDescriptionIsEmpty(t *testing.T) {
 
 func TestFetchKeepsARunWithoutFilesAndItsStatus(t *testing.T) {
 	good := fixture(t, "DRR021374.tsv")
-	row := "DRR021374\tPAIRED\t\t\t\t13767\t3454158\tsuppressed\n"
+	row := "DRR021374\tPAIRED\t\t\t\t13767\t3454158\tsuppressed\t\t\t\n"
 	body := append(good[:bytes.IndexByte(good, '\n')+1:bytes.IndexByte(good, '\n')+1], row...)
 	fetched, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "DRR021374")
 	if err != nil {
@@ -447,6 +513,36 @@ func TestFetchSeveralRunsFromOneStudy(t *testing.T) {
 	}
 	if fetched.Experiment.ID != "PRJEB1" || fetched.Experiment.Source != "ena" {
 		t.Errorf("experiment = %+v", fetched.Experiment)
+	}
+}
+
+func TestFetchGivesOneOrderToTheRunsOfAStudy(t *testing.T) {
+	header, one, _ := strings.Cut(string(fixture(t, "DRR021374.tsv")), "\n")
+	_, two, _ := strings.Cut(string(fixture(t, "ERR12477684.tsv")), "\n")
+	_, three, _ := strings.Cut(string(fixture(t, "SRR10663037.tsv")), "\n")
+	bad := strings.Replace(two, "\tPAIRED\t", "\t\t", 1)
+	worse := strings.Replace(strings.Replace(three, "\t12859\t", "\tmany\t", 1), "\tPAIRED\t", "\t\t", 1)
+	nine, ten := strings.ReplaceAll(one, "DRR021374", "DRR9999999"), strings.ReplaceAll(one, "DRR021374", "DRR10000000")
+	var first source.Fetched
+	for i, rows := range [][]string{{one, bad, nine, ten, worse}, {worse, ten, one, nine, bad}, {bad, worse, ten, nine, one}} {
+		body := []byte(header + "\n" + strings.Join(rows, ""))
+		fetched, err := newSource(respond(200, "text/plain", body)).Fetch(context.Background(), "PRJEB1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = fetched
+		}
+		if len(fetched.Issues) != 3 || !reflect.DeepEqual(fetched.Samples, first.Samples) || !slices.Equal(fetched.Issues, first.Issues) {
+			t.Errorf("the rows in another order gave the samples %+v and the issues %+v, and first %+v and %+v", fetched.Samples, fetched.Issues, first.Samples, first.Issues)
+		}
+	}
+	var order []string
+	for _, sample := range first.Samples {
+		order = append(order, sample.Accession)
+	}
+	if want := []string{"DRR021374", "DRR9999999", "DRR10000000", "ERR12477684"}; !slices.Equal(order, want) {
+		t.Errorf("the runs are in the order %v, want %v", order, want)
 	}
 }
 

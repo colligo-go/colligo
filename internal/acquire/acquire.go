@@ -5,6 +5,7 @@ package acquire
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -356,7 +357,9 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 	}
 	var out []samplesheet.Entry
 	var excluded []Excluded
+	samples, written := map[string]string{}, map[string]bool{}
 	for _, s := range decl.Samples {
+		samples[s.Accession] = sampleOf(s, decl.Accession)
 		files := byRun[s.Accession]
 		if len(files) == 0 {
 			if len(s.Artifacts) == 0 {
@@ -375,15 +378,31 @@ func entries(decl verifier.Declaration, r Result) ([]samplesheet.Entry, []Exclud
 			excluded = append(excluded, Excluded{Run: s.Accession, Reason: reason})
 			continue
 		}
-		entry, note := entryOf(s.Accession, files)
+		entry, note := entryOf(samples[s.Accession], files)
 		if note != "" {
 			excluded = append(excluded, Excluded{Run: s.Accession, Reason: note})
 		}
 		if entry != nil {
 			out = append(out, *entry)
+			written[s.Accession], written[entry.Sample] = true, true
+		}
+	}
+	slices.SortStableFunc(out, func(a, b samplesheet.Entry) int {
+		return cmp.Or(cmp.Compare(len(a.Sample), len(b.Sample)), strings.Compare(a.Sample, b.Sample))
+	})
+	for i, e := range excluded {
+		if sample := samples[e.Run]; written[sample] && !written[e.Run] {
+			excluded[i].Reason += fmt.Sprintf("; without it the sample %s is incomplete", sample)
 		}
 	}
 	return out, excluded
+}
+
+func sampleOf(run model.Sample, asked string) string {
+	if strings.HasPrefix(asked, "GS") && run.GEOSample != "" {
+		return run.GEOSample
+	}
+	return run.Accession
 }
 
 func notDone(files []File, reports map[fsaccess.Key]*verifier.FileReport) string {
@@ -407,9 +426,9 @@ func failsCheck(files []File, reports map[fsaccess.Key]*verifier.FileReport) str
 	return ""
 }
 
-func entryOf(run string, files []File) (*samplesheet.Entry, string) {
+func entryOf(sample string, files []File) (*samplesheet.Entry, string) {
 	if len(files) == 1 {
-		return &samplesheet.Entry{Sample: run, Fastq1: files[0].Name}, ""
+		return &samplesheet.Entry{Sample: sample, Fastq1: files[0].Name}, ""
 	}
 	mates := map[fsaccess.Key][3]*File{}
 	var stems []fsaccess.Key
@@ -436,7 +455,7 @@ func entryOf(run string, files []File) (*samplesheet.Entry, string) {
 		return nil, fmt.Sprintf("its %d files do not form one pair, and an nf-core/rnaseq line takes one file or one pair", len(files))
 	}
 	second := pairs[0][2].Name
-	entry := &samplesheet.Entry{Sample: run, Fastq1: pairs[0][1].Name, Fastq2: &second}
+	entry := &samplesheet.Entry{Sample: sample, Fastq1: pairs[0][1].Name, Fastq2: &second}
 	if len(files) == 2 {
 		return entry, ""
 	}

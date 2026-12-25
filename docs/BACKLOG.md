@@ -19,7 +19,7 @@ Most biologists will not run a command line tool, however polished. Colligo shou
 - A guided mode: `colligo` alone, on a terminal, asks two or three questions (which folder, which source) and prints the exact command it ran, so the person learns it; never in a script.
 - Shell completion (bash, zsh, fish) for commands, flags and paths.
 - `colligo samplesheet`: write an nf-core samplesheet from a folder, with the pairs found and checked.
-- Checksum files that come with a download (`md5sum.txt`, `*.md5`) used as declared values, each shown with the file it came from.
+- Checksum files that come with a download (`md5sum.txt`, `*.md5`) found by Colligo in the folder and used as declared values, each shown with the file it came from. Since session 5.12 `check --md5sum` takes a list that is named.
 - Small touches of the text report: a link from each diagnosis id to its documentation on terminals that support it, a ready rerun command after a failure, and an ASCII theme chosen automatically when the terminal has no Unicode.
 
 Bioconda and static binaries in the GitHub releases are already planned (`packaging/`).
@@ -111,6 +111,36 @@ Unlocks when: an active project needs one of them. A type built speculatively is
 
 ---
 
+## Count matrices of a GEO series
+
+The columns of a supplementary matrix of GEO against the samples of its series, and its gene IDs against the declared genome (`RELIABILITY.md` M18). It was in Slice 5, and the rule that was planned does not hold on real data, nor does it find what it was made for:
+
+- It said that the columns are the samples of the study and cover them all. Of 48 human series drawn at random on 2026-12-24, 20 have a text matrix with a column for each sample. In 3 of them the columns are the titles of all the samples, or in 5 when the columns of annotation are left aside: the rule would block at least 15 good matrices of 20. In GSE284059 the column is `HIR-1` and the title `HuH7 cells,HIR-1`; GSE268256 has the exact titles, and 16 columns for 17 samples.
+- Two columns whose names were swapped still have two valid names. Only the reads, or the file as its author made it, tell that they were.
+- GEO publishes no checksum of these files.
+
+`adopt` keeps such a file by its hashes, and `--md5sum` compares it when a list comes with it.
+
+Unlocks when: a real study begins from the matrix of a series, and not from its reads. Which column is which sample has then to be declared by a person, because the names do not say it.
+
+---
+
+## A path for small files
+
+One hash and no tree for the files of KB to MB of `tabular` (`DESIGN.md` §4). Most of it is there already: a file of up to 8 MiB has no outboard, and the read takes no 8 MiB buffer for it (SPEC §7). On 2026-12-25, with the files in memory, 10,000 FASTA of 2 kB took 2 s in `check --md5sum`, 12 s in `adopt` and 6 s in `verify --deep`.
+
+Unlocks when: a real study has so many small files that a command over them takes minutes.
+
+---
+
+## The `Profile` interface, and rules for `tabular`
+
+`Profile` (SPEC §9) would say of a type its roles, how a control links to its signal and what a sample must have, and let another module bring a type of its own. The first rule of a type, that the runs are of its libraries (session 5.12), needed a table and a function (`internal/library`). `tabular` has no source that declares anything to compare, so its files come through `adopt`, held by their hashes.
+
+Unlocks when: a second kind of rule is needed, such as the control of a ChIP-seq, or a source of tables enters. An interface with one implementation is a guess.
+
+---
+
 ## Granular repair
 
 A command that takes an already complete file, revalidates it block by block and downloads again only the corrupted ones via `Range`.
@@ -175,9 +205,11 @@ Unlocks when: a real case exceeds what SQLite comfortably handles AND there is a
 
 ## Data types — v2 and beyond
 
-Candidates: TCGA/GDC, GSA (BGI), CUT&RUN, Hi-C, structure validation of single-cell output, and those that v1 reveals.
+Candidates: TCGA/GDC, GSA (CNCB), CUT&RUN, Hi-C, structure validation of single-cell output, and those that v1 reveals.
 
-GDC requires a token and controlled files; GSA has a poorly documented, unstable API — both deserve dedicated planning, and both are natural candidates for `adopt` instead of an adapter.
+GDC requires a token and controlled files: it deserves dedicated planning, and is a natural candidate for `adopt` instead of an adapter.
+
+Of the GSA, `check --md5sum` and `adopt --md5sum` take the MD5 list that it publishes for each study, and its mates are compared (session 5.12). An adapter would add the download and the comparison with the declared run. No documentation was found of its table of the runs of a study, `getRunInfoByCra`. On 2026-12-25 the table answered 26 requests of 26, 7 of them with an empty table, and gave no address of the files for 4 of 15 paired studies: the folder of the server that holds each one, `gsa` to `gsa5`, would have to be guessed. The table gives sizes, and neither an MD5 nor a count of reads, so the list would still be needed.
 
 Unlocks when: v1 is stable and real use shows which are missing. Do not decide the 5 of v2 on paper now.
 

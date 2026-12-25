@@ -1,23 +1,37 @@
 package ena
 
 import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestReportQueryAsksForEveryDeclaredField(t *testing.T) {
-	query := reportQuery("PRJEB1")
-	want := map[string]string{
-		"accession": "PRJEB1",
-		"result":    "read_run",
-		"format":    "tsv",
-		"fields":    "run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,read_count,base_count,status",
+func TestTheRecordedAnswersAreOfTheRequestsThatTheAdapterMakes(t *testing.T) {
+	metas, err := filepath.Glob(filepath.Join("testdata", "*.meta.json"))
+	if err != nil || len(metas) != 9 {
+		t.Fatalf("%d recorded answers, %v", len(metas), err)
 	}
-	for key, value := range want {
-		if query.Get(key) != value {
-			t.Errorf("%s = %q, want %q", key, query.Get(key), value)
+	for _, path := range metas {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := New().base.Join(query, "filereport").String(); got != "https://www.ebi.ac.uk/ena/portal/api/filereport" {
-		t.Errorf("endpoint = %s", got)
+		var recorded struct{ URL, Accession string }
+		if err := json.Unmarshal(raw, &recorded); err != nil {
+			t.Fatal(err)
+		}
+		asked, err := url.Parse(recorded.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		accession := asked.Query().Get("accession") + recorded.Accession
+		name, _, _ := strings.Cut(strings.TrimSuffix(filepath.Base(path), ".tsv.meta.json"), "-")
+		endpoint, query := reportRequest(accession)
+		if accession != name || asked.Path != "/ena/portal/api/"+endpoint || query.Encode() != asked.Query().Encode() {
+			t.Errorf("%s of %s: the adapter asks %s?%s, and the answer is of %s?%s", filepath.Base(path), accession, endpoint, query.Encode(), asked.Path, asked.Query().Encode())
+		}
 	}
 }

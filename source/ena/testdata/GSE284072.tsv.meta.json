@@ -1,0 +1,7 @@
+{
+  "url": "https://www.ebi.ac.uk/ena/portal/api/search?result=read_run&query=study_alias%3D%22GSE284072%22&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,read_count,base_count,status,experiment_alias,library_strategy,library_source&format=tsv&limit=0",
+  "accession": "GSE284072",
+  "captured_at": "2026-12-25",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "8fe9730e465f24e58465c3447acdbe8eb9cd734a39888edb3fe9ca252693e898"
+}

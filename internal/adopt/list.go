@@ -6,9 +6,11 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/colligo-go/colligo/internal/csvtable"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/md5sum"
 	"github.com/colligo-go/colligo/secret"
 )
 
@@ -35,6 +37,36 @@ func ReadList(list secret.Name) ([]File, error) {
 		return nil, fmt.Errorf("list %s: %w", list, err)
 	}
 	return files, nil
+}
+
+// TakeMD5 gives each of files the MD5 that the list of a download has for it.
+// The ones that the list does not name, or that came with another MD5, are the
+// problems of a RefusedError: none is adopted without the comparison asked for.
+func TakeMD5(files []File, list secret.Name) error {
+	entries, err := md5sum.Read(list, list.Dir())
+	if err != nil {
+		return fmt.Errorf("list %s: %w", list, err)
+	}
+	listed := map[fsaccess.Key]string{}
+	for _, e := range entries {
+		listed[fsaccess.KeyOf(e.Name.Raw)] = e.MD5
+	}
+	var problems []Problem
+	for i := range files {
+		f := &files[i]
+		sum, named := listed[fsaccess.KeyOf(f.Name.Raw)]
+		switch {
+		case !named:
+			problems = append(problems, Problem{Line: f.Line, Name: f.Name, Reason: "the list of MD5 does not name it; it names files from its own folder"})
+		case f.MD5 != "" && !strings.EqualFold(f.MD5, sum):
+			problems = append(problems, Problem{Line: f.Line, Name: f.Name, Reason: "the list of MD5 has another MD5 for it"})
+		}
+		f.MD5 = sum
+	}
+	if len(problems) > 0 {
+		return &RefusedError{Problems: problems}
+	}
+	return nil
 }
 
 func parseList(r io.Reader, list secret.Name) ([]File, error) {

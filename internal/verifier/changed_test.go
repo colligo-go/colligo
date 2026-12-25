@@ -3,7 +3,9 @@ package verifier
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,6 +69,26 @@ func requireChanged(t *testing.T, rep *FileReport) {
 		if a.ID != diagnoses.ChangedDuringRead && !a.Skipped {
 			t.Errorf("%s was evaluated on bytes that changed", a.ID)
 		}
+	}
+}
+
+func TestAFileThatChangedSkipsTheChecksThatOtherFilesHave(t *testing.T) {
+	dir, judged := t.TempDir(), map[string]bool{}
+	for name, data := range map[string][]byte{
+		"a.fastq.gz": bgzfOf(t, fastqText("SRR1", 5, "ACGT")),
+		"a.fa":       []byte(">a\nACGT\n"),
+		"a.gtf":      []byte("chr1\tsrc\tgene\t1\t10\t.\t+\t.\tgene_id \"g\";\n"),
+	} {
+		size := int64(len(data))
+		for _, opts := range []Options{{Expected: Expected{MD5: md5Of(data), Size: &size}}, {Format: "fastq"}} {
+			for _, a := range run(t, opts, write(t, dir, name, data)).Files[0].Assertions {
+				judged[a.ID] = true
+			}
+		}
+	}
+	want := slices.Sorted(maps.Keys(judged))
+	if got := slices.Sorted(slices.Values(evaluatedIDs())); !slices.Equal(got, want) {
+		t.Errorf("skipped %v, and other files have %v", got, want)
 	}
 }
 

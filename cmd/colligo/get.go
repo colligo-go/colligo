@@ -20,6 +20,7 @@ import (
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
 	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/samplesheet"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -260,6 +261,18 @@ func resumable(f acquire.File) bool {
 	return true
 }
 
+func linesOf(entries []samplesheet.Entry) string {
+	samples := map[string]bool{}
+	for _, e := range entries {
+		samples[e.Sample] = true
+	}
+	runs := rformat.Plural(len(entries), "run", "runs")
+	if len(samples) == len(entries) {
+		return runs
+	}
+	return runs + " of " + rformat.Plural(len(samples), "sample", "samples")
+}
+
 func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o text.Options) error {
 	t := o.Theme
 	done, resumes := 0, false
@@ -292,13 +305,13 @@ func writeDownloads(w io.Writer, res acquire.Result, doc jsonout.GetDocument, o 
 	}
 	out := append([]string{head}, lines...)
 	for _, e := range res.Excluded {
-		if empty[e.Run] {
+		if empty[e.Run] && e.Reason == acquire.NoFileListed {
 			continue
 		}
 		out = append(out, fmt.Sprintf("  %s %s not in the samplesheet: %s", t.Apply(theme.Warn, t.Advisory), e.Run, e.Reason))
 	}
 	if doc.Samplesheet != nil {
-		out = append(out, fmt.Sprintf("  wrote %s (%s)", *doc.Samplesheet, rformat.Plural(len(res.Entries), "run", "runs")))
+		out = append(out, fmt.Sprintf("  wrote %s (%s)", *doc.Samplesheet, linesOf(res.Entries)))
 	}
 	if doc.Lock != nil {
 		out = append(out, fmt.Sprintf("  wrote %s", *doc.Lock))

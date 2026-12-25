@@ -52,6 +52,7 @@ jobs:
           - { target: FuzzValidateGTF, package: ./internal/format }
           - { target: FuzzCollectorChunking, package: ./internal/identity }
           - { target: FuzzParse, package: ./internal/config }
+          - { target: FuzzList, package: ./internal/md5sum }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -74,8 +75,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-failure-${{ matrix.target }}
-          path: "*/testdata/fuzz/${{ matrix.target }}"
-          if-no-files-found: ignore
+          path: "**/testdata/fuzz/${{ matrix.target }}"
+          if-no-files-found: warn
 
   vulnerabilities:
     runs-on: ubuntu-24.04

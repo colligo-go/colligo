@@ -44,6 +44,8 @@ func Check(ctx context.Context, req request.Request, fetch Fetch, opts Options) 
 	switch {
 	case req.Lock != nil:
 		report, err = CheckLock(ctx, req.Names(), req.Lock, opts)
+	case req.MD5List != nil:
+		report, err = CheckMD5List(ctx, req.Names(), req.MD5List, opts)
 	case req.Sheet != nil && req.Source != nil:
 		report, err = CheckSamplesheetAgainstSource(ctx, *req.Sheet, decl, opts)
 		report.Elapsed = time.Since(started)

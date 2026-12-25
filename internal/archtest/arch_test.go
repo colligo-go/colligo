@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -106,14 +107,14 @@ func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
 
 func TestCoreDoesNotImportSources(t *testing.T) {
 	all := load(t)
-	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
+	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
 		mustNotReach(t, all, core, "source")
 	}
 }
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }
@@ -262,6 +263,43 @@ func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 		}
 		if strings.Contains(string(src), "go run ") {
 			t.Errorf("%s uses go run, which turns every failure of the program into exit 1: build it, then run it", filepath.Base(path))
+		}
+	}
+}
+
+func TestEveryFuzzTargetRunsAndKeepsTheInputThatMakesItFail(t *testing.T) {
+	root := filepath.Join("..", "..")
+	declared := regexp.MustCompile(`(?m)^func (Fuzz\w+)\(`)
+	var targets []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		dir, err := filepath.Rel(root, filepath.Dir(path))
+		for _, found := range declared.FindAllStringSubmatch(string(src), -1) {
+			targets = append(targets, fmt.Sprintf("{ target: %s, package: ./%s }", found[1], filepath.ToSlash(dir)))
+		}
+		return err
+	})
+	if err != nil || len(targets) == 0 {
+		t.Fatalf("no fuzz target found (%v)", err)
+	}
+	for _, workflow := range []string{"ci.yml", "weekly.yml"} {
+		src, err := os.ReadFile(filepath.Join(root, ".github", "workflows", workflow))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range targets {
+			if !strings.Contains(string(src), target) {
+				t.Errorf("%s does not run %s", workflow, target)
+			}
+		}
+		if !strings.Contains(string(src), `path: "**/testdata/fuzz/${{ matrix.target }}"`) {
+			t.Errorf("%s loses the input that makes a target fail: a package is more than one folder deep", workflow)
 		}
 	}
 }

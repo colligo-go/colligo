@@ -61,6 +61,11 @@ func corpus() map[string][]byte {
 	for i := 0; i < maxDistinct+200; i++ {
 		fmt.Fprintf(&lengths, "@l%d\n%s\n+\n%s\n", i, strings.Repeat("A", 5+i), strings.Repeat("F", 5+i))
 	}
+	var barcodes bytes.Buffer
+	for i, tail := range []string{"", "T", "TT", "tt", "TTTT", "TTTTT", "GCTT", "GCTTT", "gcttt"} {
+		seq := strings.Repeat("ACGT", 6) + "AC" + tail
+		fmt.Fprintf(&barcodes, "@b%d\n%s\n+\n%s\n", i, seq, strings.Repeat("F", len(seq)))
+	}
 	open := bytes.TrimSuffix(fastq("O", 1200, 12), []byte("\n"))
 	return map[string][]byte{
 		"open.fastq":        open,
@@ -83,6 +88,7 @@ func corpus() map[string][]byte {
 		"dump_2.fastq":      fastqWithIDs("ERR7.4.2", "ERR7.5.2"),
 		"spots.fastq":       fastqWithIDs("SRR1.1", "SRR1.2", "SRR1.2.3", "SRR.1.1", "x.1.1"),
 		"many-lengths.fq":   lengths.Bytes(),
+		"barcodes.fastq":    barcodes.Bytes(),
 		"plain.fastq":       fastq("P", 500, 3),
 		"zipped.fastq.gz":   good,
 		"truncated.fq.gz":   good[:len(good)*2/3],
@@ -178,8 +184,17 @@ func TestTheCertificateOfARestrictedFileHoldsNoNameOfItsContent(t *testing.T) {
 			t.Errorf("%s: the certificate shows a name (%v):\n%s", base, err, text)
 		}
 		var doc map[string]any
-		if err := json.Unmarshal(text, &doc); err != nil || factValue(doc, "digests") == nil || factValue(doc, "structure") == nil {
-			t.Errorf("%s: the certificate lost a fact that names nothing (%v):\n%s", base, err, text)
+		if err := json.Unmarshal(text, &doc); err != nil {
+			t.Fatal(err)
+		}
+		kinds := []string{"digests", "structure"}
+		if strings.HasPrefix(base, "reads.") {
+			kinds = append(kinds, "records", "read_order", "barcode")
+		}
+		for _, kind := range kinds {
+			if factValue(doc, kind) == nil {
+				t.Errorf("%s: the certificate lost %s, which names nothing:\n%s", base, kind, text)
+			}
 		}
 	}
 }
@@ -244,6 +259,11 @@ func TestIndependentVerifierRejectsTamperedCertificates(t *testing.T) {
 		"mate":       func(d map[string]any) { factValue(d, "read_ends")["mate"] = 2 },
 		"reads":      func(d map[string]any) { factValue(d, "read_ends")["reads"] = strings.Repeat("0", 64) },
 		"line break": func(d map[string]any) { factValue(d, "structure")["no_final_newline"] = true },
+	}
+	for _, after := range []string{"after_umi_10", "after_umi_12"} {
+		for _, count := range []string{"reads", "t"} {
+			edits[after+" "+count] = func(d map[string]any) { factValue(d, "barcode")[after].(map[string]any)[count] = 1.0 }
+		}
 	}
 	for name, edit := range edits {
 		tampered := mutate(t, cert, edit)

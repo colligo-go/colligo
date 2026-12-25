@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,6 +155,35 @@ func TestWhatTheStudyAlreadyHoldsIsNotTakenAgainAsAnotherThing(t *testing.T) {
 			t.Fatalf("got %q", got)
 		}
 	})
+}
+
+func TestTheMD5OfEachFileComesFromTheListOfItsDownload(t *testing.T) {
+	s := newStudy(t)
+	first, second := reads(t, "CRR1", 'A'), reads(t, "CRR1", 'C')
+	one, two, extra := s.write("CRR1/CRR1_f1.fq.gz", first), s.write("CRR1/CRR1_r2.fq.gz", second), s.write("extra.fq.gz", first)
+	list := s.write("md5sum.txt", []byte(md5Of(first)+"\t/CRA1/CRR1/CRR1_f1.fq.gz\n"+md5Of(second)+"\t/CRA1/CRR1/CRR1_r2.fq.gz\n"+md5Of(nil)+"\t/CRA1/CRR1/CRR1.sra\n"))
+
+	files := []File{{Name: one, Sample: "S1"}, {Name: two, Sample: "S1", MD5: strings.ToUpper(md5Of(second))}}
+	if err := TakeMD5(files, list); err != nil || files[0].MD5 != md5Of(first) || files[1].MD5 != md5Of(second) {
+		t.Fatalf("%v: %+v", err, files)
+	}
+	for _, f := range s.adopt(files...).Files {
+		if f.Outcome != Done {
+			t.Errorf("%s: %s", f.Name, f.Outcome)
+		}
+	}
+
+	got := reasons(t, TakeMD5([]File{{Line: 2, Name: extra}, {Line: 3, Name: one, MD5: md5Of(second)}, {Line: 4, Name: two}}, list))
+	want := []string{"line 2: " + extra.String() + ": the list of MD5 does not name it", "line 3: " + one.String() + ": the list of MD5 has another MD5 for it"}
+	if len(got) != 2 || !strings.HasPrefix(got[0], want[0]) || got[1] != want[1] {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if err := TakeMD5(files, s.write("broken.txt", []byte("one two\n"))); err == nil || !strings.Contains(err.Error(), "broken.txt: line 1: it is not an MD5") {
+		t.Errorf("a list that is not understood: %v", err)
+	}
+	if err := TakeMD5(files, s.name("gone.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a list that is not there: %v", err)
+	}
 }
 
 func TestTheListOfFilesToAdopt(t *testing.T) {

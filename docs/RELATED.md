@@ -121,7 +121,7 @@ As of this review, no tool is known that does:
 - Identify the release of a GTF and the sequence collection of a FASTA from the content, with one command.
 - Do all of this in a single read per file, without a database, with an exit code that fails closed.
 - Measure, in a public mutant benchmark, which silent failures each tool lets through.
-- Compare observed single-cell chemistry, and supplementary matrix columns, against the GEO metadata before the pipeline.
+- Compare observed single-cell chemistry against what the study declares, before the pipeline.
 
 This is the list that Colligo needs to prove, and this is the list that the benchmark of `TESTING.md` §7 measures.
 
