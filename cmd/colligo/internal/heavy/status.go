@@ -46,6 +46,10 @@ lists every run that fetch recorded, but for what the configuration leaves
 out, which is named with its reason. Nobody declared how many files an
 experiment only adopted has, so that one is never said to be complete.
 
+Nothing on the disk tells that a source withdrew a run or swapped a file, so an
+experiment whose source was last asked longer ago than [upstream]
+recheck_window is said too; colligo recheck --upstream asks it again.
+
 status never creates a database.
 
 exit codes:
@@ -90,6 +94,11 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo status: [verify] scrub_window: %v\n", err)
 		return verifier.ExitUsage
 	}
+	recheck, err := config.Window(cfg.Upstream.RecheckWindow)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo status: [upstream] recheck_window: %v\n", err)
+		return verifier.ExitUsage
+	}
 	if code, ok := studyMissing("status", cfg, stderr); ok {
 		return code
 	}
@@ -114,7 +123,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo status: %v\n", err)
 		return verifier.ExitFatal
 	}
-	report, err := custody.Status(ctx, st, custody.StatusOptions{Window: window})
+	report, err := custody.Status(ctx, st, custody.StatusOptions{Window: window, RecheckWindow: recheck})
 	code := report.ExitCode()
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -161,6 +170,8 @@ type experimentStatusDoc struct {
 	Swapped    []secret.Name      `json:"files_swapped"`
 	LeftOut    []manifest.LeftOut `json:"left_out"`
 	Outside    []secret.Name      `json:"files_left_out"`
+	AskedAt    *string            `json:"last_asked_at"`
+	RecheckDue string             `json:"recheck_due,omitempty"`
 }
 
 type custodyDoc struct {
@@ -245,7 +256,11 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...), Swapped: append([]secret.Name{}, e.Swapped...), LeftOut: append([]manifest.LeftOut{}, e.LeftOut...), Outside: append([]secret.Name{}, e.Outside...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...), Swapped: append([]secret.Name{}, e.Swapped...), LeftOut: append([]manifest.LeftOut{}, e.LeftOut...), Outside: append([]secret.Name{}, e.Outside...), RecheckDue: e.RecheckDue}
+		if e.AskedAt != "" {
+			at := e.AskedAt
+			d.AskedAt = &at
+		}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -315,6 +330,9 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		lines = append(lines, leftOutLines(e.LeftOut)...)
 		if n := len(e.Outside); n > 0 {
 			lines = append(lines, fmt.Sprintf("  · %d %s of what is left out %s, outside custody", n, plural(n, "file", "files"), plural(n, "stays as it is", "stay as they are")))
+		}
+		if e.RecheckDue != "" {
+			lines = append(lines, fmt.Sprintf("  ! %s; colligo recheck --upstream asks it again", e.RecheckDue))
 		}
 	}
 	counts := r.Counts()

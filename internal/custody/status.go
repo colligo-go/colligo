@@ -72,12 +72,14 @@ type SampleSummary struct {
 }
 
 // ExperimentSummary is the funnel of an experiment. ExpectedFileCount is -1 when
-// no fetch recorded it, Adopted counts the files no source declared, Swapped are
-// the ones it declares anew, and Outside the ones recorded of what is LeftOut.
+// no fetch recorded it. Swapped are the files its source declares anew, Outside
+// the ones of what is LeftOut, and RecheckDue why it is time to ask it again.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
 	Type              string
+	AskedAt           string
+	RecheckDue        string
 	ExpectedFileCount int
 	Adopted           int
 	Declared          int
@@ -169,11 +171,12 @@ func (r Report) ExitCode() int {
 	return verifier.ExitOK
 }
 
-// StatusOptions configures Status. Now is the clock the window is measured
-// with, time.Now when nil.
+// StatusOptions configures Status. A RecheckWindow of 0 is no window, and Now is
+// the clock both windows are measured with, time.Now when nil.
 type StatusOptions struct {
-	Window time.Duration
-	Now    func() time.Time
+	Window        time.Duration
+	RecheckWindow time.Duration
+	Now           func() time.Time
 }
 
 // Status derives the custody of every file and the funnel of every
@@ -232,6 +235,12 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		report.Files = append(report.Files, c)
 	}
 	report.Experiments = summarize(experiments, report.Files, holding, outside, report.Open)
+	for i := range report.Experiments {
+		e := &report.Experiments[i]
+		if e.AskedAt != "" && opts.RecheckWindow > 0 {
+			e.RecheckDue = outOfWindow("the last answer of its source", e.AskedAt, report.At, opts.RecheckWindow)
+		}
+	}
 	report.Duplicates = Duplicates(files)
 	return report, nil
 }
@@ -328,17 +337,24 @@ func notCurrent(f store.FileRecord, found []store.OpenDiscrepancy) (Custody, str
 	return "", "", false
 }
 
-func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
-	last, err := store.ParseTime(f.LastVerifiedAt)
+func outOfWindow(what, moment string, at time.Time, window time.Duration) string {
+	last, err := store.ParseTime(moment)
 	if err != nil {
-		return CustodyStale, fmt.Sprintf("its last read has an unreadable time (%s)", f.LastVerifiedAt)
+		return fmt.Sprintf("%s has an unreadable time (%s)", what, moment)
 	}
 	age := at.Sub(last)
-	if age < 0 {
-		return CustodyStale, fmt.Sprintf("its last read is dated %s, after the clock of this machine: that clock was wrong or this one is; colligo verify --deep reads it", f.LastVerifiedAt)
+	switch {
+	case age < 0:
+		return fmt.Sprintf("%s is dated %s, after the clock of this machine: that clock was wrong or this one is", what, moment)
+	case age > window:
+		return fmt.Sprintf("%s was %s ago, beyond the window of %s", what, roundAge(age), Days(window))
 	}
-	if age > window {
-		return CustodyStale, fmt.Sprintf("its last read was %s ago, beyond the window of %s; colligo verify --deep reads it", roundAge(age), Days(window))
+	return ""
+}
+
+func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, string) {
+	if why := outOfWindow("its last read", f.LastVerifiedAt, at, window); why != "" {
+		return CustodyStale, why + "; colligo verify --deep reads it"
 	}
 	if f.Status == model.StatusAdopted {
 		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
@@ -373,7 +389,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 	}
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
-		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID], Outside: outside[e.ID]}
+		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, AskedAt: e.FetchedAt, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID], Outside: outside[e.ID]}
 		runsOut := map[string]bool{}
 		for _, l := range e.LeftOut {
 			s.LeftOut = append(s.LeftOut, manifest.LeftOut{Experiment: e.ID, Run: l.Run, File: l.File, Reason: l.Reason})

@@ -63,6 +63,12 @@ type Verify struct {
 	ScrubIOCap  string
 }
 
+// Upstream is the [upstream] section: how long a study goes without asking its
+// sources again before status says so.
+type Upstream struct {
+	RecheckWindow string
+}
+
 // Reference is the [reference] section: the assets fetch downloads of a
 // release (gtf, fasta, transcripts), the first two when none is given.
 type Reference struct {
@@ -95,6 +101,7 @@ type Config struct {
 	Sources     map[string]Source
 	Download    Download
 	Verify      Verify
+	Upstream    Upstream
 	Reference   Reference
 	Results     Results
 	Experiments map[string]Experiment
@@ -110,6 +117,7 @@ func Default() Config {
 		Sources:     map[string]Source{},
 		Download:    Download{Workers: 8, Connections: 1, RetryMax: 5, Resume: true},
 		Verify:      Verify{Workers: 2, ScrubWindow: "90d", ScrubIOCap: "20GB"},
+		Upstream:    Upstream{RecheckWindow: "30d"},
 		Experiments: map[string]Experiment{},
 		LogLevel:    slog.LevelInfo,
 	}
@@ -155,7 +163,6 @@ var planned = map[string]bool{
 	"sources.credential_command":    true,
 	"sources.credential_in_query":   true,
 	"sources.email":                 true,
-	"upstream.recheck_window":       true,
 	"cache.experiment_metadata_ttl": true,
 	"cache.file_status_ttl":         true,
 	"cache.reference_metadata_ttl":  true,
@@ -261,8 +268,10 @@ var schema = map[string]map[string]field{
 		"scrub_window": {kindString, duration},
 		"scrub_io_cap": {kindString, size},
 	},
-	"upstream": {},
-	"cache":    {},
+	"upstream": {
+		"recheck_window": {kindString, duration},
+	},
+	"cache": {},
 	"reference": {
 		"assets": {kindStrings, assetKinds},
 	},
@@ -396,6 +405,8 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		num("workers", &cfg.Verify.Workers)
 		text("scrub_window", &cfg.Verify.ScrubWindow)
 		text("scrub_io_cap", &cfg.Verify.ScrubIOCap)
+	case "upstream":
+		text("recheck_window", &cfg.Upstream.RecheckWindow)
 	case "reference":
 		if v, ok := k["assets"]; ok {
 			cfg.Reference.Assets = v.list
@@ -572,7 +583,7 @@ type canonical struct {
 
 // Hash is the config_hash of tool_runs (RELIABILITY.md M8): the BLAKE3 of
 // the canonical JSON of what changes how data is acquired and verified. The
-// database path and the log level are left out.
+// database path, the log level and the recheck window are left out.
 func (c Config) Hash() (string, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {

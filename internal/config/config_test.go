@@ -43,6 +43,9 @@ workers      = 1
 scrub_window = "60d"
 scrub_io_cap = "10GB"
 
+[upstream]
+recheck_window = "14d"
+
 [reference]
 assets = ["gtf"]
 
@@ -73,6 +76,9 @@ func TestTheExampleOfTheSpecIsRead(t *testing.T) {
 	}
 	if cfg.Download != (Download{Workers: 4, Connections: 2, RetryMax: 3, Resume: true}) || cfg.Verify.ScrubIOCap != "10GB" {
 		t.Fatalf("download %+v verify %+v", cfg.Download, cfg.Verify)
+	}
+	if cfg.Upstream.RecheckWindow != "14d" || Default().Upstream.RecheckWindow != "30d" {
+		t.Fatalf("upstream %+v, and by default %+v", cfg.Upstream, Default().Upstream)
 	}
 	if !reflect.DeepEqual(cfg.Reference.Assets, []string{"gtf"}) {
 		t.Fatalf("reference %+v", cfg.Reference)
@@ -401,13 +407,14 @@ func TestTheHashFollowsWhatChangesTheDataAndNothingElse(t *testing.T) {
 	same := []func(*Config){
 		func(c *Config) { c.Study.DB = secret.NewName("/elsewhere/liver.db") },
 		func(c *Config) { c.LogLevel = slog.LevelDebug },
+		func(c *Config) { c.Upstream.RecheckWindow = "1d" },
 		func(c *Config) { s := c.Sources["gencode"]; s.CredentialEnv = "KEY"; c.Sources["gencode"] = s },
 	}
 	for i, change := range same {
 		b := parse(t, full)
 		change(&b)
 		if hashOf(t, a) != hashOf(t, b) {
-			t.Errorf("change %d is about this machine or who asks, and changed the hash", i)
+			t.Errorf("change %d is no change of the data, and changed the hash", i)
 		}
 	}
 	differ := []func(*Config){

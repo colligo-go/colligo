@@ -58,6 +58,29 @@ func TestAStudyJustFetchedIsCompleteAndVerified(t *testing.T) {
 	}
 }
 
+func TestAnExperimentIsDueARecheckWhenItsSourceWasAskedTooLongAgo(t *testing.T) {
+	const day, month = 24 * time.Hour, 30 * 24 * time.Hour
+	s := fetched(t)
+	for name, c := range map[string]struct {
+		recheck, after time.Duration
+		want           string
+	}{
+		"within the window": {month, 29 * day, ""},
+		"beyond it":         {month, 31 * day, "the last answer of its source was 31d ago, beyond the window of 30d"},
+		"without a window":  {0, 365 * day, ""},
+		"asked after now":   {month, -day, "the last answer of its source is dated "},
+	} {
+		r := s.status(StatusOptions{RecheckWindow: c.recheck, Now: func() time.Time { return time.Now().Add(c.after) }})
+		if e := r.Experiments[0]; e.AskedAt == "" || !strings.HasPrefix(e.RecheckDue, c.want) || (e.RecheckDue == "") != (c.want == "") || !e.Complete || r.ExitCode() != verifier.ExitOK {
+			t.Errorf("%s: asked at %q, due %q, complete %v, exit %d", name, e.AskedAt, e.RecheckDue, e.Complete, r.ExitCode())
+		}
+	}
+	s.exec(`UPDATE experiments SET fetched_at = NULL`)
+	if e := s.status(StatusOptions{RecheckWindow: time.Nanosecond}).Experiments[0]; e.AskedAt != "" || e.RecheckDue != "" {
+		t.Errorf("an experiment that no fetch recorded: asked at %q, due %q", e.AskedAt, e.RecheckDue)
+	}
+}
+
 func TestTheWindowDecidesWhenAReadIsNoLongerEnough(t *testing.T) {
 	s := fetched(t)
 	later := func() time.Time { return time.Now().Add(window + 24*time.Hour) }

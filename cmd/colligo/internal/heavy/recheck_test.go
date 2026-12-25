@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -212,6 +213,9 @@ func TestARecheckAsksOnlyWhatAFetchRecorded(t *testing.T) {
 	if _, stdout, _ := c.recheck("--json"); fieldOf(t, stdout, "not_asked") != `["ega:EGAD1","ena:PRJEB0002"]` {
 		t.Errorf("not asked: %s", stdout)
 	}
+	if _, stdout, _ := c.status("--config", c.conf, "--json"); fieldOf(t, stdout, "experiments", "last_asked_at") != "null" {
+		t.Errorf("status of an experiment that was only adopted\n%s", stdout)
+	}
 	if code, stdout, _ := c.recheck("ena:prjeb0001"); code != verifier.ExitOK || stdout != asked+nothingChanged+"  exit 0\n" {
 		t.Errorf("named: exit %d\n%s", code, stdout)
 	}
@@ -313,6 +317,35 @@ func TestAnInterruptedRecheckKeepsWhatTheSourcesAlreadySaid(t *testing.T) {
 	}
 	_, stdout, _ = c.status("--config", c.conf)
 	contains(t, stdout, "; 1 run the source no longer lists: SRR0000001\n", "ena:SRR0000003  complete: 1 file ")
+}
+
+func TestStatusSaysThatASourceWasAskedTooLongAgoUntilItAnswersAgain(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	asked := time.Now().Add(-45 * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
+	c.edit(`UPDATE experiments SET fetched_at = ?`, asked)
+	inReach := c.net
+	c.whenAskedFor("PRJEB0001", outOfReach)
+	c.recheck()
+	code, stdout, _ := c.status("--config", c.conf)
+	if code != verifier.ExitOK {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, stdout, "  SRR0000001  2 → 2 → 2\n  ! the last answer of its source was 45d ago, beyond the window of 30d; colligo recheck --upstream asks it again\ncustody: ", "✓ COMPLETE AND VERIFIED")
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if at, due := fieldOf(t, stdout, "experiments", "last_asked_at"), fieldOf(t, stdout, "experiments", "recheck_due"); at != `"`+asked+`"` || due != `"thelastanswerofitssourcewas45dago,beyondthewindowof30d"` {
+		t.Errorf("last asked at %s, due %s", at, due)
+	}
+	longer := c.put("longer.toml", []byte(publicENA+"\n[upstream]\nrecheck_window = \"60d\"\n"))
+	if _, stdout, _ := c.status("--config", longer); strings.Contains(stdout, "the last answer") {
+		t.Errorf("within a window of 60 days\n%s", stdout)
+	}
+	c.net = inReach
+	c.recheck()
+	_, stdout, _ = c.status("--config", c.conf, "--json")
+	if at, due := fieldOf(t, stdout, "experiments", "last_asked_at"), fieldOf(t, stdout, "experiments", "recheck_due"); at == `"`+asked+`"` || due != "" {
+		t.Errorf("after the recheck: last asked at %s, due %s", at, due)
+	}
 }
 
 func TestARecheckGoesWithoutWhatTheConfigurationLeavesOut(t *testing.T) {
