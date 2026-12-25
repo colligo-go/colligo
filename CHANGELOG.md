@@ -16,6 +16,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `[results]` in the configuration names the table that Scribo writes and the fields that every sample must have in it, and `status` then goes one step further than the files: `→ 23 of 24 samples processed`. A sample without a value, or with one made from a file that was swapped, damaged or withdrawn since, is named with what it lacks, and `--require-complete` exits 3. JSON: `processed` of each experiment and sample, `null` when nothing is expected. The section was accepted and did nothing; now one without `table` or without `fields` is refused.
 - `colligo verify --scrub` begins with the files that more results were made from, as Scribo recorded them in the database that both tools share, and still reads every file in time.
 - An accession with no record says whether the archive withdrew it or the number may be mistyped, and the diagnosis `source_accession_unlisted` says it in a report.
+- The weekly drift job asks the archives about five known runs, since the list that says which runs were withdrawn is documented nowhere. An archive that is out of reach no longer hides the drift of another.
 
 ### Changed
 
