@@ -14,7 +14,7 @@ Adapters are pure: they do not receive a `Store`, do not receive a disk path, do
 
 ### Running `sourcetest`
 
-`sourcetest.Run(t, sourcetest.Case{...})` goes in a test of your adapter's package. `Case.New` builds the adapter over the transport the suite gives, `Found` and `FoundBody` are an accession and a recorded answer with at least one sample, `NotFound` and `NotFoundBody` an accession and an answer without any row, and `ContentType` the media type your source answers with. `source/ena/ena_test.go` and `source/gencode/gencode_test.go` are the examples:
+`sourcetest.Run(t, sourcetest.Case{...})` goes in a test of your adapter's package. `Case.New` builds the adapter over the transport the suite gives, `Found` and `FoundBody` are an accession and a recorded answer that lists at least one file, `NotFound` and `NotFoundBody` an accession and an answer without any row, or a nil body when your source answers 404 for what it does not have, and `ContentType` the media type your source answers with. The test cannot be a parallel one, since the suite changes the environment of the process while it runs. `source/ena/ena_test.go` and `source/gencode/gencode_test.go` are the examples:
 
 ```go
 func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
@@ -29,7 +29,14 @@ func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {
 }
 ```
 
-Then `go test -race -run Conformance ./source/<your-source>`. The suite checks that the adapter reaches the source through the transport alone, that its requests and the files it lists are on the hosts it declares (`Hosts`: Colligo contacts no other, not even when a server redirects to one), and that it declares the samples of `Found` with the response in `Raw`; that `Fetch` is a function of what the transport answers, four concurrent calls and a second adapter giving the same result (`-race` catches shared state); that an answer without a row is `model.NotFoundError`; that an HTML page in place of the metadata is an error with that page in `Raw`; that a failed transport is a `model.SourceError` with no sample; and that no URL with its query appears in what it returns, printed with `%v`, `%+v`, `%#v` or `%s`, since a query may carry a credential (a `secret.Endpoint` prints a URL without it).
+Then `go test -race -run Conformance ./source/<your-source>`. The suite checks every row of `TESTING.md` §1. The ones that adapters break most:
+
+- The adapter reaches the source through the transport alone, and its requests and the files it lists are on the hosts it declares (`Hosts`: Colligo contacts no other, not even when a server redirects to one).
+- `Fetch` is a function of what the transport answers: four concurrent calls and a second adapter give the same result (`-race` catches shared state), and nothing is left on disk or running.
+- An accession that the source does not have is `model.NotFoundError`, and a failed transport is a `model.SourceError` that keeps the error of the transport inside, so a refused key is still told from a busy server.
+- An HTML page in place of the metadata is an error, with that page in `Raw`.
+- A strange file name in the answer does not make the adapter panic, and the name it gives leads to no other folder.
+- No URL with its query appears in what it returns, printed with `%v`, `%+v`, `%#v` or `%s`, since a query may carry a credential (a `secret.Endpoint` prints a URL without it).
 
 If the source takes an API key, give the adapter a `Key() source.Key` too: the host and the header the key goes in, and how many requests a second the source allows with it. The adapter never sees the key: the configuration says where it is (`CONFIDENTIALITY.md` §5.4), and `transport` sends it.
 

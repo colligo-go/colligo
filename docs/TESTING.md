@@ -23,27 +23,28 @@ func TestConformance(t *testing.T) {
 }
 ```
 
-What `sourcetest.Run` asserts today, without the contributor being able to turn it off: the adapter reaches its source only through the transport it is given; the same answers give the same result, from the same adapter called at the same time and from another one; an answer without a row is `model.NotFoundError`, and a transport that fails is `model.SourceError`; the response is in `Raw`, also when it cannot be parsed; and nothing the adapter returns prints the query of an address.
-
-The table is the whole contract; the rows the paragraph above does not name arrive with the adapters of Slice 5:
+`sourcetest.Run` asserts the table below, and the contributor cannot turn any of it off. Two rows wait for what they check: the roles for `Profile`, and the sentinel for the first restricted source (Slice 6).
 
 | Invariant                      | Verification                                                              |
 | ------------------------------ | ------------------------------------------------------------------------- |
-| Cancellation respected         | ctx cancelled before the call → `ctx.Err()`, zero effects                 |
-| Determinism                    | same fixture 2× → byte-identical output after serialisation               |
-| No global HTTP client          | injected `RoundTripper`; real dial → `t.Fatal`                            |
-| Rate limit honoured            | fake clock; N calls with a 1/s limit take ≥ N−1s                          |
+| One way to the source          | no answer without a request to the transport given; `http.DefaultTransport` replaced by one that fails the test |
+| Declared hosts                 | every request and every file listed is on a host of `Hosts()`             |
+| Cancellation respected         | ctx cancelled before the call → `context.Canceled`, no sample, no request |
+| Determinism                    | the same answers → the same value, from four calls at the same time and from a second adapter |
+| Rate limit honoured            | not the adapter's: `transport` spaces the requests of every source, under a fake clock in its own tests |
 | Valid roles                    | every `Sample.Role` ∈ `Profile.ValidRoles()` (with `Profile`, `BACKLOG.md`) |
-| Safe name                      | hostile fixtures (see §2) → rejected or sanitised under the root          |
-| Correct typed errors           | 404/401/429/503/412 → `errors.As` matches; 429 honours `Retry-After`      |
+| Safe name                      | each hostile name below, in the place of the one of a file in the recorded answer → no panic, and no name that leads to another folder; what is left the core refuses (`fsaccess.CheckFileName`) |
+| Correct typed errors           | 401, a 429 above the cap and a 503 after every retry → still reachable with `errors.As`; any failure of the transport → `model.SourceError`; an accession that the source does not have, in an empty answer or as a 404 → `model.NotFoundError` |
 | Raw persisted before the parse | a parse that fails still leaves an audit trail                            |
-| No goroutine leak              | `goleak` at the end of each subtest                                       |
-| No disk write                  | instrumented FS; any `open` for writing → `t.Fatal`                       |
+| No goroutine leak              | `goleak` at the end of each rule                                          |
+| No disk write                  | the working folder, `HOME`, `TMPDIR` and the XDG folders moved to an empty one, which stays empty |
 | No access to `Store`           | guaranteed by the signature; the adapter does not receive a `Store`       |
-| Sentinel does not leak         | sentinel value in the fixtures; grep over the whole adapter output        |
+| No query printed               | nothing the adapter returns prints the query of an address, which may carry a credential |
+| Sentinel does not leak         | sentinel value in the fixtures; grep over the whole adapter output (Slice 6) |
 | Declared format is known       | `Artifact.Format` ∈ the `internal/format/` registry                                |
 | Declared counts coherent       | `ReadCount`, `BaseCount` ≥ 0; `BaseCount` ≥ `ReadCount` when both present |
-| Metadata without download      | `Fetch` and `Resolve` never request the body of a data file               |
+| Metadata without download      | `Fetch` never asks for the address of a file that it lists                |
+| `Resolve` agrees with `Fetch`  | the files of each sample are the ones that `Fetch` declared for it        |
 
 `storetest` and `profiletest` will follow the same pattern; neither exists yet. `storetest` comes with the second implementation of `Store`, which has to pass it.
 
@@ -51,7 +52,7 @@ The table is the whole contract; the rows the paragraph above does not name arri
 
 ### Hostile fixtures, always included
 
-Every adapter is tested against responses containing:
+Every adapter is tested against its own recorded answer with each of these in the place of the name of a file:
 
 ```
 ../../etc/passwd
@@ -294,7 +295,7 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `internal/config/config_test.go` reads the TOML block of SPEC §14 and requires it to load, covers every construct outside the subset with the line of its error, a credential key in any section (the message holds the key and the line and never the value), a decoy in 20 wrong places that no message shows, a source without classification, the seven types and the eight chemistries an experiment takes and no other, the precedence of defaults, TOML, environment and flags, and a hash that ignores the order of keys and what is about this machine, and changes with each setting that changes the data. `FuzzParse` requires every error to be one of the four types and to carry its line, and every accepted source to be `public` or `restricted`.
 
-`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
+`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. `sourcetest/sourcetest_test.go` breaks an adapter in one way for each rule, in a process of its own, and requires the message of that rule. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
 
 ## 6.7 `colligo fetch` end to end
 

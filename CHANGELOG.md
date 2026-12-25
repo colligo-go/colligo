@@ -24,6 +24,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `colligo adopt --md5sum md5sum.txt` takes the MD5 of the files from the same list, so they end `done` and not `adopted`. A file that the list does not name is refused.
 - The certificate of a FASTQ has the fact `barcode`: how many reads have T right after where the UMI of a 10x library ends, for a UMI of 10 bases and for one of 12. `tools/verify_cert.py` recomputes it.
 - Library: `model.Sample` has `GEOSample`, the `GSM` of a run, and `LibraryStrategy` and `LibrarySource`, what the source says was sequenced.
+- Library: `sourcetest` checks all that `docs/TESTING.md` §1 asks of an adapter, so one that passed may fail now: a cancelled `Fetch` ends with `context.Canceled`, the error of the transport stays reachable, `Resolve` gives the files that `Fetch` declared, the formats are ones Colligo knows, no file is asked for or written, no goroutine is left, and a strange file name neither makes the adapter panic nor leads to another folder. `Found` has to list a file, and a nil `NotFoundBody` stands for a 404. `secret.Endpoint` has `Base`, the name that the source gives a file.
 - The weekly drift job asks the archives about five known runs, since the list that says which runs were withdrawn is documented nowhere. An archive that is out of reach no longer hides the drift of another.
 
 ### Changed

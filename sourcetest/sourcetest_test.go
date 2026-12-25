@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,10 +47,39 @@ func (l *lines) Key() source.Key {
 	return source.Key{Host: "lines.example", Header: "X-Api-Key", Rate: 10}
 }
 
-func (l *lines) Resolve(context.Context, model.Sample) ([]model.Artifact, error) { return nil, nil }
+func (l *lines) Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error) {
+	fetched, err := l.Fetch(ctx, "ACC1")
+	if err != nil || l.broken == "resolves no file" {
+		return nil, err
+	}
+	for _, listed := range fetched.Samples {
+		if listed.Accession == s.Accession {
+			return listed.Artifacts, nil
+		}
+	}
+	return nil, &model.NotFoundError{Source: "lines", Accession: s.Accession}
+}
 
 func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
 	out := source.Fetched{Experiment: model.Experiment{ID: accession, Source: "lines"}}
+	switch l.broken {
+	case "goes on when it is cancelled":
+		ctx = context.WithoutCancel(ctx)
+	case "reaches the network by itself":
+		if resp, err := http.Get("https://lines.example/ACC1"); err == nil {
+			resp.Body.Close()
+		}
+	case "writes in the working folder":
+		if err := os.WriteFile("answer.cache", nil, 0o600); err != nil {
+			return out, err
+		}
+	case "writes in the temporary folder":
+		if _, err := os.CreateTemp("", "answer"); err != nil {
+			return out, err
+		}
+	case "leaves a goroutine":
+		go func() { select {} }()
+	}
 	host := "lines.example"
 	if l.broken == "asks a host it does not declare" {
 		host = "elsewhere.example"
@@ -58,17 +89,27 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 		return out, err
 	}
 	if l.broken == "asks no transport" {
-		out.Samples = []model.Sample{{Accession: "S1"}}
-		out.Raw = []model.RawResponse{{Source: "lines", URL: endpoint, Body: []byte("S1\nS2\n")}}
+		listed, err := l.file("S1.fastq.gz")
+		if err != nil {
+			return out, err
+		}
+		out.Samples = []model.Sample{{Accession: "S1", Artifacts: []model.Artifact{listed}}}
+		out.Raw = []model.RawResponse{{Source: "lines", URL: endpoint, Body: []byte("S1\tS1.fastq.gz\nS2\tS2.fastq.gz\n")}}
 		return out, nil
 	}
 	resp, err := l.net.Get(ctx, endpoint, nil)
+	var missing *transport.NotFoundError
+	if errors.As(err, &missing) && l.broken == "answers 404" {
+		return out, &model.NotFoundError{Source: "lines", Accession: accession}
+	}
 	if err != nil {
 		switch l.broken {
 		case "ignores a failed transport":
 			return out, nil
 		case "returns the transport error as it is":
 			return out, err
+		case "hides why the transport failed":
+			return out, &model.SourceError{Source: "lines", Kind: model.SourceUnavailable, Detail: "the transport failed"}
 		case "declares samples without a response":
 			out.Samples = []model.Sample{{Accession: "S1"}}
 		}
@@ -98,16 +139,37 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 	if l.broken != "drops the response" {
 		out.Raw = append(out.Raw, raw)
 	}
-	for _, line := range strings.Fields(string(body)) {
-		out.Samples = append(out.Samples, model.Sample{Accession: line})
+	for _, line := range strings.Split(strings.TrimRight(string(body), "\n"), "\n") {
+		run, file, _ := strings.Cut(line, "\t")
+		if l.broken == "panics at a strange name" && strings.HasPrefix(file, "-") {
+			panic("a flag")
+		}
+		listed, err := l.file(file)
+		if err != nil {
+			return out, &model.SourceError{Source: "lines", Kind: model.SourceNoUsableRuns, Detail: "a file has no usable name"}
+		}
+		out.Samples = append(out.Samples, model.Sample{Accession: run, Artifacts: []model.Artifact{listed}})
 	}
+	first := &out.Samples[0]
 	switch l.broken {
 	case "lists a file on a host it does not declare":
-		file, err := secret.NewEndpoint("https://elsewhere.example/S1.fastq.gz")
-		if err != nil {
+		if first.Artifacts[0].URL, err = secret.NewEndpoint("https://elsewhere.example/S1.fastq.gz"); err != nil {
 			return out, err
 		}
-		out.Samples[0].Artifacts = []model.Artifact{{URL: file}}
+	case "asks for a file it lists":
+		if _, err := l.net.Get(ctx, first.Artifacts[0].URL, nil); err != nil {
+			return out, err
+		}
+	case "lists a format that Colligo does not know":
+		first.Artifacts[0].Format = "docx"
+	case "declares a count below zero":
+		first.Declared.ReadCount = count(-1)
+	case "declares fewer bases than reads":
+		first.Declared = model.RunCounts{ReadCount: count(10), BaseCount: count(9)}
+	case "lists no file":
+		for i := range out.Samples {
+			out.Samples[i].Artifacts = nil
+		}
 	case "fails on a good answer":
 		return out, errors.New("broken")
 	case "declares no sample":
@@ -124,21 +186,44 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 	return out, nil
 }
 
+func (l *lines) file(listed string) (model.Artifact, error) {
+	endpoint, err := secret.NewEndpoint("https://lines.example/" + strings.ReplaceAll(listed, "%", "%25"))
+	if err != nil {
+		return model.Artifact{}, err
+	}
+	base := path.Base(listed)
+	if l.broken == "gives a name that leaves the folder" {
+		base = listed
+	}
+	return model.Artifact{URL: endpoint, Name: secret.NewName(base), Format: "fastq"}, nil
+}
+
+func count(n int64) *int64 { return &n }
+
 func linesCase(broken string) sourcetest.Case {
-	return sourcetest.Case{
+	body := []byte("S1\tS1.fastq.gz\nS2\tS2.fastq.gz\n")
+	c := sourcetest.Case{
 		New: func(net transport.Transport) source.Source {
 			return &lines{net: net, broken: broken, instance: instances.Add(1)}
 		},
 		Found:        "ACC1",
-		FoundBody:    []byte("S1\nS2\n"),
+		FoundBody:    body,
 		NotFound:     "ACC2",
 		NotFoundBody: []byte("\n"),
 		ContentType:  "text/plain",
 	}
+	if strings.Contains(broken, "404") {
+		c.NotFoundBody = nil
+	}
+	return c
 }
 
 func TestAConformingAdapterPassesTheSuite(t *testing.T) {
 	sourcetest.Run(t, linesCase(""))
+}
+
+func TestASourceThatAnswers404ForWhatItDoesNotHavePassesTheSuite(t *testing.T) {
+	sourcetest.Run(t, linesCase("answers 404"))
 }
 
 func TestBrokenAdapterChild(t *testing.T) {
@@ -159,7 +244,7 @@ func TestEachRuleFailsAnAdapterThatBreaksIt(t *testing.T) {
 		"prints a URL with its query":                 "a URL with its query appears",
 		"answers differently each call":               "the same responses gave another result",
 		"keeps state per adapter":                     "a second adapter gave another result",
-		"finds nothing without saying so":             "want model.NotFoundError",
+		"finds nothing without saying so":             "gave nothing, want model.NotFoundError",
 		"drops the answer that found nothing":         "the response that found nothing is not in Raw",
 		"accepts an HTML page":                        "an HTML page in place of the metadata was accepted",
 		"drops an HTML page":                          "the response that failed is not in Raw",
@@ -170,12 +255,33 @@ func TestEachRuleFailsAnAdapterThatBreaksIt(t *testing.T) {
 		"asks a host it does not declare":             "https://elsewhere.example/ACC1 is not on a host that the adapter declares",
 		"sends its key to a host it does not declare": `the key for "elsewhere.example" goes to a host that the client does not contact`,
 		"lists a file on a host it does not declare":  "https://elsewhere.example/S1.fastq.gz is not on a host that the adapter declares",
+		"goes on when it is cancelled":                "a cancelled Fetch gave",
+		"hides why the transport failed":              "the refusal of the transport is lost: *transport.AuthError",
+		"takes a 404 for a failure of the source":     "an accession that the source does not have gave",
+		"reaches the network by itself":               "asked lines.example by http.DefaultTransport",
+		"writes in the working folder":                "left answer.cache in the folder",
+		"writes in the temporary folder":              "in the folder",
+		"leaves a goroutine":                          "found unexpected goroutines",
+		"asks for a file it lists":                    "https://lines.example/S1.fastq.gz is a file, and Fetch asked for it",
+		"lists a format that Colligo does not know":   `S1.fastq.gz is of the format "docx"`,
+		"declares a count below zero":                 "S1 declares -1 reads",
+		"declares fewer bases than reads":             "S1 declares 10 reads and 9 bases",
+		"resolves no file":                            "Resolve(S1) gave",
+		"lists no file":                               "declared no file",
+		"panics at a strange name":                    `made the adapter panic: a flag`,
+		"gives a name that leaves the folder":         `the file name "../../etc/passwd" is one in another folder`,
+	}
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
 	for broken, want := range rules {
 		t.Run(broken, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command(os.Args[0], "-test.run=^TestBrokenAdapterChild$", "-test.count=1")
-			cmd.Env = append(os.Environ(), "SOURCETEST_BROKEN="+broken)
+			folder := t.TempDir()
+			cmd := exec.Command(program, "-test.run=^TestBrokenAdapterChild$", "-test.count=1")
+			cmd.Dir = folder
+			cmd.Env = append(os.Environ(), "SOURCETEST_BROKEN="+broken, "TMPDIR="+folder)
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) {

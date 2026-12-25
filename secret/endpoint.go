@@ -3,6 +3,8 @@ package secret
 import (
 	"encoding/json"
 	"net/url"
+	"path"
+	"strings"
 )
 
 // Endpoint wraps a URL. The query string never appears in String, GoString
@@ -47,6 +49,18 @@ func (e Endpoint) Host() string {
 		return ""
 	}
 	return e.u.Hostname()
+}
+
+// Base names the file that the path of the URL ends in, as its source calls it.
+// It is empty when the path ends in none, and restricted when e is.
+func (e Endpoint) Base() Name {
+	if e.u == nil || e.u.Path == "" || strings.HasSuffix(e.u.Path, "/") {
+		return Name{}
+	}
+	if e.restricted {
+		return RestrictedName(path.Base(e.u.Path), "[REDACTED]")
+	}
+	return NewName(path.Base(e.u.Path))
 }
 
 // HasQuery reports whether the URL carries a query, user information or a

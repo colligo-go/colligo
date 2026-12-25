@@ -6,19 +6,24 @@ package sourcetest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"go.uber.org/goleak"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
@@ -26,8 +31,8 @@ import (
 )
 
 // Case describes an adapter to Run, which gives New its only way to the
-// network. Found is an accession with at least one sample and NotFound one
-// whose answer has no row, each with its recorded body.
+// network. Found is an accession that lists a file and NotFound one whose answer
+// has no row, each with its recorded body. A nil NotFoundBody is a 404.
 type Case struct {
 	New          func(t transport.Transport) source.Source
 	Found        string
@@ -51,7 +56,10 @@ type Recorder struct {
 
 var _ transport.Transport = (*Recorder)(nil)
 
-func (r *Recorder) Get(_ context.Context, endpoint secret.Endpoint, _ *transport.ByteRange) (*transport.Response, error) {
+func (r *Recorder) Get(ctx context.Context, endpoint secret.Endpoint, _ *transport.ByteRange) (*transport.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	r.endpoints = append(r.endpoints, endpoint)
 	r.mu.Unlock()
@@ -77,10 +85,23 @@ func (r *Recorder) Requests() int {
 	return len(r.endpoints)
 }
 
+func (r *Recorder) asked(endpoint secret.Endpoint) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.endpoints, func(e secret.Endpoint) bool { return reflect.DeepEqual(e, endpoint) })
+}
+
 type noContent struct{}
 
 func (noContent) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+}
+
+type forbidden struct{ t *testing.T }
+
+func (f forbidden) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.t.Errorf("the adapter asked %s by http.DefaultTransport: it must reach the source through the transport it is given", r.URL.Host)
+	return nil, errors.New("no network here")
 }
 
 func withoutTimes(f source.Fetched) source.Fetched {
@@ -116,8 +137,80 @@ func checkPrinted(t *testing.T, fetched source.Fetched, err error) {
 	}
 }
 
+func rule(t *testing.T, title string, check func(t *testing.T)) {
+	t.Helper()
+	t.Run(title, func(t *testing.T) {
+		defer goleak.VerifyNone(t, goleak.IgnoreCurrent())
+		check(t)
+	})
+}
+
+var hostileNames = []string{
+	"../../etc/passwd",
+	`..\..\windows\system32`,
+	"name\x00null",
+	"name/with/separator",
+	strings.Repeat("n", 256),
+	"\u0430rquivo.fastq.gz",
+	"CON", "NUL", "PRN",
+	" file .fastq.gz ",
+	"-rf",
+}
+
+func firstFile(fetched source.Fetched) (atSource secret.Name, listed bool) {
+	for _, s := range fetched.Samples {
+		for _, a := range s.Artifacts {
+			return a.URL.Base(), true
+		}
+	}
+	return secret.Name{}, false
+}
+
+func (c Case) with(t *testing.T, listed secret.Name, hostile string) []byte {
+	t.Helper()
+	written := []byte(hostile)
+	if strings.Contains(c.ContentType, "json") {
+		quoted, err := json.Marshal(hostile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		written = quoted[1 : len(quoted)-1]
+	}
+	body := bytes.ReplaceAll(c.FoundBody, []byte(listed.String()), written)
+	if bytes.Equal(body, c.FoundBody) {
+		t.Fatalf("the answer for %s does not have the name %s of a file it lists", c.Found, listed)
+	}
+	return body
+}
+
+func fetchAnswer(t *testing.T, c Case, body []byte, hostile string) (fetched source.Fetched) {
+	t.Helper()
+	defer func() {
+		if stopped := recover(); stopped != nil {
+			t.Fatalf("the file name %q made the adapter panic: %v", hostile, stopped)
+		}
+	}()
+	fetched, _ = c.New(&Recorder{Body: body, ContentType: c.ContentType}).Fetch(context.Background(), c.Found)
+	return fetched
+}
+
+func checkCounts(t *testing.T, s model.Sample) {
+	t.Helper()
+	reads, bases := s.Declared.ReadCount, s.Declared.BaseCount
+	switch {
+	case reads != nil && *reads < 0:
+		t.Errorf("%s declares %d reads", s.Accession, *reads)
+	case bases != nil && *bases < 0:
+		t.Errorf("%s declares %d bases", s.Accession, *bases)
+	case reads != nil && bases != nil && *bases < *reads:
+		t.Errorf("%s declares %d reads and %d bases: a read has at least one", s.Accession, *reads, *bases)
+	}
+}
+
+// Run holds an adapter to every rule of docs/TESTING.md §1. It changes the
+// environment of the process while it runs, so a parallel test cannot call it.
 func Run(t *testing.T, c Case) {
-	t.Run("found", func(t *testing.T) {
+	rule(t, "found", func(t *testing.T) {
 		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
 		fetched, err := c.New(r).Fetch(context.Background(), c.Found)
 		if err != nil {
@@ -125,6 +218,9 @@ func Run(t *testing.T, c Case) {
 		}
 		if len(fetched.Samples) == 0 {
 			t.Fatalf("Fetch(%s) declared no sample", c.Found)
+		}
+		if _, listed := firstFile(fetched); !listed {
+			t.Fatalf("Fetch(%s) declared no file: the suite needs an accession that lists one", c.Found)
 		}
 		if len(fetched.Raw) == 0 || !bytes.Equal(fetched.Raw[len(fetched.Raw)-1].Body, c.FoundBody) {
 			t.Fatal("the response read is not in Raw")
@@ -138,7 +234,7 @@ func Run(t *testing.T, c Case) {
 		checkPrinted(t, fetched, err)
 	})
 
-	t.Run("hosts", func(t *testing.T) {
+	rule(t, "hosts", func(t *testing.T) {
 		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
 		adapter := c.New(r)
 		if len(adapter.Hosts()) == 0 {
@@ -174,7 +270,7 @@ func Run(t *testing.T, c Case) {
 		}
 	})
 
-	t.Run("pure", func(t *testing.T) {
+	rule(t, "pure", func(t *testing.T) {
 		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
 		adapter := c.New(r)
 		first, err := adapter.Fetch(context.Background(), c.Found)
@@ -205,12 +301,94 @@ func Run(t *testing.T, c Case) {
 		}
 	})
 
-	t.Run("not found", func(t *testing.T) {
+	rule(t, "declared", func(t *testing.T) {
+		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
+		adapter := c.New(r)
+		fetched, err := adapter.Fetch(context.Background(), c.Found)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range fetched.Samples {
+			checkCounts(t, s)
+			resolved, err := adapter.Resolve(context.Background(), s)
+			if err != nil || !reflect.DeepEqual(resolved, s.Artifacts) {
+				t.Errorf("Resolve(%s) gave %d files (%v), and Fetch declared %d", s.Accession, len(resolved), err, len(s.Artifacts))
+			}
+			for _, a := range s.Artifacts {
+				if !format.Known(a.Format) {
+					t.Errorf("%s is of the format %q, which Colligo does not know", a.Name, a.Format)
+				}
+				if r.asked(a.URL) {
+					t.Errorf("%s is a file, and Fetch asked for it: the metadata comes without any content", a.URL)
+				}
+			}
+		}
+	})
+
+	rule(t, "by itself", func(t *testing.T) {
+		folder := t.TempDir()
+		t.Chdir(folder)
+		for _, variable := range []string{"HOME", "TMPDIR", "TMP", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+			t.Setenv(variable, folder)
+		}
+		network := http.DefaultTransport
+		http.DefaultTransport = forbidden{t}
+		t.Cleanup(func() { http.DefaultTransport = network })
+		if _, err := c.New(&Recorder{Body: c.FoundBody, ContentType: c.ContentType}).Fetch(context.Background(), c.Found); err != nil {
+			t.Fatal(err)
+		}
+		left, err := os.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range left {
+			t.Errorf("the adapter left %s in the folder: it keeps nothing on disk", entry.Name())
+		}
+	})
+
+	rule(t, "cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := &Recorder{Body: c.FoundBody, ContentType: c.ContentType}
+		fetched, err := c.New(r).Fetch(ctx, c.Found)
+		if !errors.Is(err, context.Canceled) || len(fetched.Samples) > 0 || r.Requests() > 0 {
+			t.Fatalf("a cancelled Fetch gave %v, %d samples and %d requests, want context.Canceled and nothing else", err, len(fetched.Samples), r.Requests())
+		}
+	})
+
+	rule(t, "hostile names", func(t *testing.T) {
+		fetched, err := c.New(&Recorder{Body: c.FoundBody, ContentType: c.ContentType}).Fetch(context.Background(), c.Found)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, listed := firstFile(fetched)
+		if !listed {
+			t.Skip("found says that no file is listed")
+		}
+		for _, hostile := range hostileNames {
+			for _, s := range fetchAnswer(t, c, c.with(t, file, hostile), hostile).Samples {
+				for _, a := range s.Artifacts {
+					if a.Name != a.Name.Base() {
+						t.Errorf("the file name %q is one in another folder: an adapter gives a name without any", a.Name.String())
+					}
+				}
+			}
+		}
+	})
+
+	rule(t, "not found", func(t *testing.T) {
 		r := &Recorder{Body: c.NotFoundBody, ContentType: c.ContentType}
+		if c.NotFoundBody == nil {
+			r.Err = &transport.NotFoundError{Status: http.StatusNotFound}
+		}
 		fetched, err := c.New(r).Fetch(context.Background(), c.NotFound)
 		var nf *model.NotFoundError
 		if !errors.As(err, &nf) {
-			t.Fatalf("an answer with no row gave %v, want model.NotFoundError", err)
+			t.Fatalf("an accession that the source does not have gave %v, want model.NotFoundError", err)
+		}
+		if c.NotFoundBody == nil {
+			checkPrinted(t, fetched, err)
+			return
 		}
 		if len(fetched.Raw) == 0 || !bytes.Equal(fetched.Raw[len(fetched.Raw)-1].Body, c.NotFoundBody) {
 			t.Fatal("the response that found nothing is not in Raw")
@@ -218,7 +396,7 @@ func Run(t *testing.T, c Case) {
 		checkPrinted(t, fetched, err)
 	})
 
-	t.Run("raw on error", func(t *testing.T) {
+	rule(t, "raw on error", func(t *testing.T) {
 		html := []byte("<!DOCTYPE html>\n<html><body><h1>500 Internal Server Error</h1></body></html>\n")
 		r := &Recorder{Body: html, ContentType: "text/html"}
 		fetched, err := c.New(r).Fetch(context.Background(), c.Found)
@@ -231,7 +409,20 @@ func Run(t *testing.T, c Case) {
 		checkPrinted(t, fetched, err)
 	})
 
-	t.Run("transport failure", func(t *testing.T) {
+	rule(t, "refused", func(t *testing.T) {
+		for _, refusal := range []error{
+			&transport.AuthError{Status: http.StatusUnauthorized},
+			&transport.RetryAfterError{After: time.Hour, Cap: time.Minute},
+			&transport.RetryExhaustedError{Attempts: 5, Err: &transport.StatusError{Status: http.StatusServiceUnavailable}},
+		} {
+			_, err := c.New(&Recorder{Err: refusal}).Fetch(context.Background(), c.Found)
+			if !errors.Is(err, refusal) {
+				t.Errorf("the refusal of the transport is lost: %T became %v, and nothing tells it to wait or to look at the key", refusal, err)
+			}
+		}
+	})
+
+	rule(t, "transport failure", func(t *testing.T) {
 		r := &Recorder{Err: errors.New("connection refused")}
 		fetched, err := c.New(r).Fetch(context.Background(), c.Found)
 		if err == nil {
