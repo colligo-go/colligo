@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/klauspost/compress/zstd"
@@ -113,9 +114,17 @@ type Discrepancy struct {
 	Severity   model.Severity
 }
 
-func (r *Run) SaveDiscrepancy(ctx context.Context, d Discrepancy) error {
+// SaveSwaps keeps one open blocking discrepancy for each value that the source
+// declares now and a done file does not have (RELIABILITY.md M2), and resolves
+// every other one of the files judged. A file not judged keeps its own.
+func (r *Run) SaveSwaps(ctx context.Context, experiment string, judged []FileID, swapped []Discrepancy) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
-		return insertDiscrepancy(ctx, tx, run, d, r.s.timestamp())
+		open, err := openRows(ctx, tx, experiment, "swapped_size", "swapped_md5", "swapped_sha256")
+		if err != nil {
+			return err
+		}
+		maps.DeleteFunc(open, func(d Discrepancy, _ []int64) bool { return !slices.Contains(judged, d.File) })
+		return r.keepOpen(ctx, tx, run, open, swapped)
 	})
 }
 

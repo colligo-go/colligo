@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestASupersededRowKeepsItsPlaceAndTheNewOneStandsForTheURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if re.Recorded.ID() != next.ID() || re.Recorded.Name.String() != next.Name.String() || re.Recorded.MD5 != next.MD5 || re.Done {
+	if re.Recorded.ID() != next.ID() || re.Recorded.Name.String() != next.Name.String() || re.Recorded.MD5 != next.MD5 || re.Status != model.StatusPending || re.Root != "" {
 		t.Fatalf("SaveFile found %+v: the row that stands for the sample and URL is the one no row superseded", re.Recorded)
 	}
 	if err := run.Supersede(ctx, next, "again"); err == nil {
@@ -172,5 +173,51 @@ func TestASupersedingFileAtTheOldPathStopsTheRunAndKeepsTheOldRow(t *testing.T) 
 	}
 	if n, statuses := fileRows(t, s); n != 1 || statuses != "done" {
 		t.Fatalf("%d rows (%s): the old row must stay done when the new one cannot be recorded", n, statuses)
+	}
+}
+
+func TestASwapIsOpenOnceUntilAFileJudgedHasWhatTheSourceDeclares(t *testing.T) {
+	d := newDeclaring(t)
+	d.hold("done", "SRR1", "SRR2")
+	ctx := context.Background()
+	const elsewhere = "source_status public suppressed"
+	if err := d.run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: d.file("SRR1").ID(), Field: "source_status", Declared: "public", Observed: "suppressed", Severity: model.Blocking}); err != nil {
+		t.Fatal(err)
+	}
+	swap := func(run, field, declared string) Discrepancy {
+		return Discrepancy{Experiment: "PRJ1", File: d.file(run).ID(), Field: field, Declared: declared, Observed: run, Severity: model.Blocking}
+	}
+	rows := func() (n int) {
+		if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	first := []Discrepancy{swap("SRR1", "swapped_size", "43"), swap("SRR1", "swapped_md5", "b"), swap("SRR1", "swapped_sha256", "c"), swap("SRR2", "swapped_md5", "b")}
+	opened := []string{elsewhere, "swapped_size 43 SRR1", "swapped_md5 b SRR1", "swapped_sha256 c SRR1", "swapped_md5 b SRR2"}
+	for _, c := range []struct {
+		when    string
+		judged  []string
+		swapped []Discrepancy
+		open    []string
+		rows    int
+	}{
+		{"the source swapped both", []string{"SRR1", "SRR2"}, first, opened, 5},
+		{"it still declares the same", []string{"SRR1", "SRR2"}, first, opened, 5},
+		{"it swapped one again", []string{"SRR1"}, []Discrepancy{swap("SRR1", "swapped_md5", "d")}, []string{elsewhere, "swapped_md5 b SRR2", "swapped_md5 d SRR1"}, 6},
+		{"no file was judged", nil, nil, []string{elsewhere, "swapped_md5 b SRR2", "swapped_md5 d SRR1"}, 6},
+		{"it went back on one", []string{"SRR1"}, nil, []string{elsewhere, "swapped_md5 b SRR2"}, 6},
+		{"and on the other", []string{"SRR1", "SRR2"}, nil, []string{elsewhere}, 6},
+	} {
+		var judged []FileID
+		for _, run := range c.judged {
+			judged = append(judged, d.file(run).ID())
+		}
+		if err := d.run.SaveSwaps(ctx, "PRJ1", judged, c.swapped); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.open(); !slices.Equal(got, c.open) || rows() != c.rows {
+			t.Errorf("%s: %d rows, open %q, want %d and %q", c.when, rows(), got, c.rows, c.open)
+		}
 	}
 }

@@ -62,7 +62,7 @@ func TestAFetchReplacesOnlyWhatAFetchFoundInTheFilesItJudged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := run.SaveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: f.ID(), Field: "redeclared_md5", Severity: model.Advisory}); err != nil {
+	if err := run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: f.ID(), Field: "redeclared_md5", Severity: model.Advisory}); err != nil {
 		t.Fatal(err)
 	}
 	failed := []model.Assertion{{ID: "count_mismatch", Declared: "2400", Observed: "2000", Severity: model.Blocking}, {ID: "pair_count", Declared: "20", Observed: "19", Severity: model.Blocking}}
@@ -81,6 +81,14 @@ func TestAFetchReplacesOnlyWhatAFetchFoundInTheFilesItJudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	end(verify, 2)
+	recheck, err := s.BeginRun(ctx, RunMeta{Step: "recheck", ArgvShape: "recheck --upstream"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recheck.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: f.ID(), Field: "source_status", Declared: "public", Observed: "suppressed", Severity: model.Blocking}); err != nil {
+		t.Fatal(err)
+	}
+	end(recheck, 3)
 	next, err := s.BeginRun(ctx, RunMeta{Step: "fetch", ArgvShape: "fetch <arg>"})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +96,7 @@ func TestAFetchReplacesOnlyWhatAFetchFoundInTheFilesItJudged(t *testing.T) {
 	if err := next.SaveChecks(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
-	open("a fetch that judged another file", "fetch count_mismatch 2400 2000", "fetch pair_count 20 19", "fetch redeclared_md5", "verify checksum_mismatch")
+	open("a fetch that judged another file", "fetch count_mismatch 2400 2000", "fetch pair_count 20 19", "fetch redeclared_md5", "recheck source_status public suppressed", "verify checksum_mismatch")
 	if err := next.SaveChecks(ctx, map[FileID][]model.Assertion{f.ID(): nil}); err != nil {
 		t.Fatal(err)
 	}

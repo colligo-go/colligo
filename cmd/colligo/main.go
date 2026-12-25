@@ -48,6 +48,8 @@ commands:
              study; each one is read once, where it is
   verify     read the files of a study again and check them against what
              was verified; a stat is never taken for a read
+  recheck    ask the sources of a study again what they declare: a run that
+             was withdrawn, a set of files that changed, a file swapped
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
   manifest   export what a study holds, for who receives a copy of its files

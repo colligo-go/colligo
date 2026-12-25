@@ -37,7 +37,7 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "status", "lock", "manifest"}
+var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest"}
 
 func Run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
@@ -45,6 +45,8 @@ func Run(command string, args []string, stdout, stderr io.Writer) int {
 		return Adopt(args, stdout, stderr)
 	case "verify":
 		return Verify(args, stdout, stderr)
+	case "recheck":
+		return Recheck(args, stdout, stderr, nil)
 	case "status":
 		return Status(args, stdout, stderr)
 	case "lock":
@@ -152,12 +154,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
-	var sources []source.Source
-	for _, t := range targets {
-		if !slices.ContainsFunc(sources, func(s source.Source) bool { return s.ID() == t.source }) {
-			sources = append(sources, adapter(t.source, nil, cfg))
-		}
-	}
+	sources := sourcesOf(targets, adapter, cfg)
 	keys, err := keysOf(sources, cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
@@ -183,11 +180,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
-		req := fetch.Request{Source: adapter(t.source, net, cfg), Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
-		for _, l := range cfg.Experiments[t.accession].LeftOut {
-			req.LeftOut = append(req.LeftOut, store.LeftOut(l))
-		}
-		res, err := fetch.Fetch(ctx, run, net, req, opts)
+		res, err := fetch.Fetch(ctx, run, net, t.request(adapter(t.source, net, cfg), cfg), opts)
 		o := outcome{target: t, result: res, err: err}
 		results = append(results, o)
 		code = worse(code, o.code(s.permissive))
@@ -354,6 +347,24 @@ func targetsOf(args []string, cfg config.Config) ([]target, error) {
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+func sourcesOf(targets []target, adapter func(string, transport.Transport, config.Config) source.Source, cfg config.Config) []source.Source {
+	var out []source.Source
+	for _, t := range targets {
+		if !slices.ContainsFunc(out, func(s source.Source) bool { return s.ID() == t.source }) {
+			out = append(out, adapter(t.source, nil, cfg))
+		}
+	}
+	return out
+}
+
+func (t target) request(from source.Source, cfg config.Config) fetch.Request {
+	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
+	for _, l := range cfg.Experiments[t.accession].LeftOut {
+		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
+	}
+	return req
 }
 
 func classified(id string, cfg config.Config) error {
@@ -701,9 +712,6 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		}
 		done, held, inferred := 0, 0, 0
 		var failures, problems []string
-		for _, f := range e.Failed {
-			failures = append(failures, fmt.Sprintf("  ✗ %s  %s", f.Run, f.line()))
-		}
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
 				held++
@@ -742,26 +750,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			empty = true
 		case inferred > 0:
 			unconfirmed = true
-		case len(failures) > 0:
+		case len(e.Failed)+len(failures) > 0:
 			failed = true
 		case !e.Complete:
 			moves = true
 		}
 		left = append(left, e.LeftOut...)
 		lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut)))
-		for _, run := range e.Empty {
-			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
-		}
-		for _, r := range e.Rejected {
-			lines = append(lines, fmt.Sprintf("  ✗ %s  the source returned a record that could not be used: %s; colligo status lists it", r.Subject, r.Reason))
-		}
-		for _, r := range e.Unlisted {
-			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", r.Run, r.Reason))
-		}
-		for _, name := range e.Undeclared {
-			lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its run and no longer declares this file; colligo status lists it", name))
-		}
-		lines = append(lines, failures...)
+		lines = append(append(lines, sourceLines(e)...), failures...)
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
@@ -780,6 +776,26 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		last += leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
+}
+
+func sourceLines(e experimentDoc) []string {
+	var lines []string
+	for _, run := range e.Empty {
+		lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", run, acquire.NoFileListed))
+	}
+	for _, r := range e.Rejected {
+		lines = append(lines, fmt.Sprintf("  ✗ %s  the source returned a record that could not be used: %s; colligo status lists it", r.Subject, r.Reason))
+	}
+	for _, r := range e.Unlisted {
+		lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", r.Run, r.Reason))
+	}
+	for _, name := range e.Undeclared {
+		lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its run and no longer declares this file; colligo status lists it", name))
+	}
+	for _, f := range e.Failed {
+		lines = append(lines, fmt.Sprintf("  ✗ %s  %s", f.Run, f.line()))
+	}
+	return lines
 }
 
 func without(left []manifest.LeftOut) string {

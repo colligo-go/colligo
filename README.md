@@ -28,7 +28,7 @@ find . -name '*.fastq.gz' | colligo check --files-from -
 colligo identify genome.fa.gz
 ```
 
-To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify` and `status` record every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
+To download, `colligo get` writes the files of an ENA accession, checks each one as it arrives against what ENA declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify`, `recheck` and `status` keep every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:
 
 ```
 colligo get --dir reads PRJEB12345
@@ -36,6 +36,7 @@ colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44
 colligo adopt --config colligo.toml --source ega --experiment EGAD00001000001 --manifest files.csv
 colligo verify --config colligo.toml                   # reads what changed since its last read; --deep reads everything
 colligo verify --config colligo.toml --scrub           # for every night: the files left unread the longest, up to a ceiling
+colligo recheck --config colligo.toml --upstream       # asks the sources again: a run withdrawn, a file swapped; downloads nothing
 colligo status --config colligo.toml                   # declared, downloaded and verified, per sample
 ```
 

@@ -157,9 +157,10 @@ func (f File) InPlaceOf(old FileID) File {
 
 // Redeclaration is how a file already recorded differs from what its source
 // declares now (RELIABILITY.md M2). Recorded is the row that stands for its
-// sample and URL, as it was before this fetch.
+// sample and URL, as it was before, with its Status and the Root of its content.
 type Redeclaration struct {
-	Done     bool
+	Status   model.Status
+	Root     string
 	Changes  []Change
 	Recorded File
 }
@@ -189,14 +190,14 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	}
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
-		out = Redeclaration{Recorded: f}
+		out = Redeclaration{Status: model.StatusPending, Recorded: f}
 		head, found, err := currentRow(ctx, tx, r.s.root, f.Sample, f.URL)
 		switch {
 		case err != nil:
 			return err
 		case !found:
 			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source")
-		case head.status == string(model.StatusSuperseded):
+		case head.status == model.StatusSuperseded:
 			f = f.InPlaceOf(head.id)
 			out.Recorded = f
 			rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
@@ -212,10 +213,9 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 		if recorded.ID() != head.id {
 			return fmt.Errorf("file %s: its id is not the one its sample, URL and supersedes give (%s)", head.id, recorded.ID())
 		}
-		out.Done = head.status == string(model.StatusDone)
-		out.Recorded = recorded
-		out.Changes = declarationChanges(recorded, f, out.Done)
-		if len(out.Changes) == 0 || out.Done {
+		done := head.status == model.StatusDone
+		out = Redeclaration{Status: head.status, Root: head.root.String, Changes: declarationChanges(recorded, f, done), Recorded: recorded}
+		if len(out.Changes) == 0 || done {
 			return nil
 		}
 		at := r.s.timestamp()
@@ -236,16 +236,16 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 }
 
 type row struct {
-	id          FileID
-	status      string
-	name        secret.Name
-	supersedes  FileID
-	size        sql.NullInt64
-	md5, sha256 sql.NullString
+	id                FileID
+	status            model.Status
+	name              secret.Name
+	supersedes        FileID
+	size              sql.NullInt64
+	md5, sha256, root sql.NullString
 }
 
 func currentRow(ctx context.Context, tx *sql.Tx, root secret.Name, sample SampleID, url secret.Endpoint) (row, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected
+	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected, blake3_root
 		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), url.String())
 	if err != nil {
 		return row{}, false, err
@@ -255,7 +255,7 @@ func currentRow(ctx context.Context, tx *sql.Tx, root secret.Name, sample Sample
 	for rows.Next() {
 		var h row
 		var rel string
-		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256); err != nil {
+		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256, &h.root); err != nil {
 			return row{}, false, err
 		}
 		h.name = root.Join(secret.NewName(rel))

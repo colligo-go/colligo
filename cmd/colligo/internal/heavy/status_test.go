@@ -164,7 +164,7 @@ func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testin
 	c.fetched()
 	c.ena.RemoveRun("PRJEB0001", "SRR0000002")
 	code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
-	if code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ PRJEB0001: the source set changed since the last fetch: no longer declared ena/PRJEB0001/SRR0000002.fastq.gz") {
+	if code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ PRJEB0001: the source set changed since the last fetch or recheck: no longer declared ena/PRJEB0001/SRR0000002.fastq.gz") {
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ = c.status("--config", c.conf)

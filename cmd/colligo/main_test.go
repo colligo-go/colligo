@@ -261,7 +261,7 @@ func fastqOfLength(prefix string, reads, length int) []byte {
 }
 
 func TestTheHeavyCommandsAreDispatchedFromRun(t *testing.T) {
-	for _, command := range []string{"fetch", "adopt", "verify", "status"} {
+	for _, command := range []string{"fetch", "adopt", "verify", "recheck", "status"} {
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{command, "-h"}, &stdout, &stderr); code != verifier.ExitOK || !strings.Contains(stderr.String(), "usage: colligo "+command+" ") {
 			t.Fatalf("%s: exit %d: %s", command, code, stderr.String())

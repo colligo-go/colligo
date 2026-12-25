@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/diagnoses"
@@ -70,9 +71,9 @@ type SampleSummary struct {
 	Verified   int
 }
 
-// ExperimentSummary is the funnel of an experiment and of its samples.
-// ExpectedFileCount is -1 when no fetch recorded it, Adopted counts the files no
-// source declared, and Outside holds the files recorded of what is LeftOut.
+// ExperimentSummary is the funnel of an experiment. ExpectedFileCount is -1 when
+// no fetch recorded it, Adopted counts the files no source declared, Swapped are
+// the ones it declares anew, and Outside the ones recorded of what is LeftOut.
 type ExperimentSummary struct {
 	Source            string
 	ID                string
@@ -87,6 +88,7 @@ type ExperimentSummary struct {
 	Empty             []string
 	Rejected          []string
 	Unlisted          []string
+	Swapped           []secret.Name
 	LeftOut           []manifest.LeftOut
 	Outside           []secret.Name
 }
@@ -268,7 +270,7 @@ func findings(open []store.OpenDiscrepancy) map[store.FileID][]store.OpenDiscrep
 }
 
 func failedCheck(d store.OpenDiscrepancy) bool {
-	if d.Step != "fetch" {
+	if d.Step != "fetch" && d.Step != "recheck" {
 		return true
 	}
 	_, check := diagnoses.Lookup(d.Field)
@@ -365,6 +367,10 @@ func sampleKey(experiment, sample string) string { return experiment + "\x00" + 
 
 func summarize(experiments []store.ExperimentRecord, files []FileCustody, holding map[string]bool, outside map[string][]secret.Name, open []store.OpenDiscrepancy) []ExperimentSummary {
 	rejected, unlisted := declaredOf(diagnoses.SourceRowRejected, open), declaredOf(diagnoses.SourceAccessionUnlisted, open)
+	swapped := map[store.FileID]bool{}
+	for _, d := range open {
+		swapped[d.File] = swapped[d.File] || strings.HasPrefix(d.Field, "swapped_")
+	}
 	out := make([]ExperimentSummary, 0, len(experiments))
 	for _, e := range experiments {
 		s := ExperimentSummary{Source: e.Source, ID: e.ID, Type: e.Type, ExpectedFileCount: e.ExpectedFileCount, Rejected: rejected[e.ID], Unlisted: unlisted[e.ID], Outside: outside[e.ID]}
@@ -400,6 +406,9 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 				sample.Verified++
 				s.Verified++
 			}
+			if swapped[f.ID] {
+				s.Swapped = append(s.Swapped, f.Path)
+			}
 		}
 		for _, accession := range e.Samples {
 			if _, ok := samples[accession]; ok || holding[sampleKey(e.ID, accession)] || runsOut[accession] {
@@ -409,7 +418,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			s.Samples = append(s.Samples, SampleSummary{Accession: accession})
 			s.Empty = append(s.Empty, accession)
 		}
-		s.Complete = s.Declared+len(runsOut) > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0 && len(s.Unlisted) == 0
+		s.Complete = s.Declared+len(runsOut) > 0 && s.Declared-s.Adopted == s.ExpectedFileCount && s.Downloaded == s.Declared && len(s.Empty) == 0 && len(s.Rejected) == 0 && len(s.Unlisted) == 0 && len(s.Swapped) == 0
 		out = append(out, s)
 	}
 	return out

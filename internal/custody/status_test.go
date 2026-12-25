@@ -144,7 +144,7 @@ func TestACheckTheLastVerifyFailedMakesTheFileInvalid(t *testing.T) {
 	}
 }
 
-func TestOnlyACheckAFetchFailedMakesTheFileInvalid(t *testing.T) {
+func TestOnlyACheckThatFailedAgainstTheSourceMakesTheFileInvalid(t *testing.T) {
 	const found = `INSERT INTO discrepancies (run_id, file_id, field, severity, created_at)
 		SELECT (SELECT max(id) FROM tool_runs WHERE step = 'fetch'), id, ?, ?, '2026-12-24T00:00:00.000Z' FROM files WHERE path = ?`
 	for _, c := range []struct {
@@ -157,12 +157,36 @@ func TestOnlyACheckAFetchFailedMakesTheFileInvalid(t *testing.T) {
 		{"groups_diverged", "fatal", CustodyInvalid},
 		{"release_unconfirmed", "blocking", CustodyVerified},
 		{"swapped_md5", "blocking", CustodyVerified},
+		{"source_status", "blocking", CustodyInvalid},
 	} {
 		s := fetched(t)
 		s.exec(found, c.field, c.severity, mateOne)
-		if f := custodyByPath(s.status(StatusOptions{}))[mateOne]; f.Custody != c.want {
-			t.Errorf("%s %s: custody %s (%s), want %s", c.field, c.severity, f.Custody, f.Reason, c.want)
+		for _, step := range []string{"fetch", "recheck"} {
+			s.exec(`UPDATE tool_runs SET step = ? WHERE step = 'fetch'`, step)
+			if f := custodyByPath(s.status(StatusOptions{}))[mateOne]; f.Custody != c.want {
+				t.Errorf("%s %s of a %s: custody %s (%s), want %s", c.field, c.severity, step, f.Custody, f.Reason, c.want)
+			}
 		}
+	}
+}
+
+func TestAnExperimentWithAFileTheSourceSwappedIsIncomplete(t *testing.T) {
+	s := fetched(t)
+	for _, field := range []string{"redeclared_md5", "swapped_size", "swapped_md5"} {
+		s.exec(`INSERT INTO discrepancies (run_id, file_id, experiment_id, field, severity, created_at)
+			SELECT (SELECT max(id) FROM tool_runs), id, 'PRJEB0001', ?, 'blocking', '2026-12-24T00:00:00.000Z' FROM files WHERE path = ?`, field, mateOne)
+		if field == "redeclared_md5" {
+			if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Swapped) != 0 {
+				t.Fatalf("experiment %+v: the file was not swapped", e)
+			}
+		}
+	}
+	if e := s.status(StatusOptions{}).Experiments[0]; e.Complete || len(e.Swapped) != 1 || e.Swapped[0].String() != mateOne || e.Downloaded != 3 || e.Verified != 3 {
+		t.Fatalf("experiment %+v", e)
+	}
+	s.exec(`UPDATE discrepancies SET resolved = 1`)
+	if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Swapped) != 0 {
+		t.Fatalf("experiment %+v once the source declares the file again", e)
 	}
 }
 

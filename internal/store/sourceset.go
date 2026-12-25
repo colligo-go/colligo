@@ -52,8 +52,8 @@ func SetHash(ids []FileID) string {
 }
 
 // SetChange is how the files a source declares differ from the ones the study
-// holds: Added and Removed since the last fetch, Undeclared whenever it began.
-// Changed is false on the first fetch, when no set was recorded.
+// holds: Added and Removed since the last fetch or recheck, Undeclared whenever
+// it began. Changed is false on the first fetch, when no set was recorded.
 type SetChange struct {
 	Changed    bool
 	Previous   string

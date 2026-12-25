@@ -856,7 +856,7 @@ func TestAFileDeclaredAgainAfterItWasDroppedIsAChangeOfTheSet(t *testing.T) {
 	s.ena.AddRun("PRJEB0001", "SRR0000002", "SINGLE",
 		enafake.File{Base: single, Data: enafake.Gzip(t, enafake.FASTQ("SRR0000002", 30, 70, 'G'))})
 	res, err := s.run(s.enaRequest("PRJEB0001"))
-	if err != nil || res.SetChanged == nil || len(res.SetChanged.Added)+len(res.SetChanged.Removed) != 0 || !strings.Contains(res.SetChanged.Error(), "declared again") {
+	if err != nil || res.Complete || res.SetChanged == nil || len(res.SetChanged.Added)+len(res.SetChanged.Removed) != 0 || !strings.Contains(res.SetChanged.Error(), "declared again") {
 		t.Fatalf("set %+v (%v)", res.SetChanged, err)
 	}
 	if got := s.openRows(); len(got) != 1 || !strings.HasPrefix(got[0], "source_set_changed ") {

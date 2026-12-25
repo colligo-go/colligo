@@ -180,10 +180,10 @@ func (r *Run) SaveFinding(ctx context.Context, id FileID, f Finding, severity mo
 }
 
 // SaveChecks records the checks each file given failed when a fetch judged it
-// with its pair and its run, in place of every blocking finding of a fetch that
-// is open on the file. A file that failed none keeps none open.
+// with its pair and its run, in place of every blocking finding of a fetch or a
+// recheck open on the file. A file that failed none keeps none open.
 func (r *Run) SaveChecks(ctx context.Context, failed map[FileID][]model.Assertion) error {
-	return r.replaceFindings(ctx, failed, `severity <> 'advisory' AND run_id IN (SELECT id FROM tool_runs WHERE step = 'fetch')`)
+	return r.replaceFindings(ctx, failed, `severity <> 'advisory' AND run_id IN (SELECT id FROM tool_runs WHERE step IN ('fetch', 'recheck'))`)
 }
 
 // ExperimentRecord is an experiment as the store holds it. ExpectedFileCount

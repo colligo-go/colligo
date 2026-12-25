@@ -61,10 +61,10 @@ func TestAReferenceAssetKeepsItsLastConfidence(t *testing.T) {
 	if err := run.SaveReferenceAsset(ctx, asset); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.SaveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: f.ID(), Field: "release_unconfirmed", Declared: "GENCODE 44", Observed: strings.Repeat("b", 32), Severity: model.Blocking}); err != nil {
+	if err := run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", File: f.ID(), Field: "release_unconfirmed", Declared: "GENCODE 44", Observed: strings.Repeat("b", 32), Severity: model.Blocking}); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.SaveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", Field: "file_count", Severity: model.Advisory}); err != nil {
+	if err := run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", Field: "file_count", Severity: model.Advisory}); err != nil {
 		t.Fatal(err)
 	}
 	if err := run.End(0); err != nil {

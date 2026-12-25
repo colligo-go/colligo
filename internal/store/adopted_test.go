@@ -390,6 +390,29 @@ func TestAClockBehindTheLastEventStopsARunBeforeItWrites(t *testing.T) {
 	}
 }
 
+func TestTheClockIsComparedWithEveryStepThatRecordsWhatAStudyHolds(t *testing.T) {
+	for _, step := range []string{"fetch", "recheck", "verify", "adopt"} {
+		now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+		s, err := openLocal(t, freshName(t), WithClock(func() time.Time { return now }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		run, err := s.BeginRun(context.Background(), RunMeta{Step: step})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.End(0); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(-time.Hour)
+		var behind *ClockError
+		if _, err := s.BeginRun(context.Background(), RunMeta{Step: "fetch"}); !errors.As(err, &behind) {
+			t.Errorf("a clock behind the last %s: got %v", step, err)
+		}
+	}
+}
+
 func TestTheClockIsComparedWithTheLastEventOfARunThatWasKilled(t *testing.T) {
 	name := freshName(t)
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)

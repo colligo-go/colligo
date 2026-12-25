@@ -44,7 +44,7 @@ func TestARunWithdrawnAfterTheDownloadIsSaidByEveryFetchAndByStatus(t *testing.T
 	c.ena.Withdraw("SRR0000002", "suppressed")
 	for i := range 3 {
 		code, stdout, _ := c.fetch("--config", c.conf, "ena:PRJEB0001")
-		if code != verifier.ExitIncomplete || !strings.HasSuffix(stdout, goneForGood) || strings.Contains(stdout, "the source set changed since the last fetch") != (i == 0) {
+		if code != verifier.ExitIncomplete || !strings.HasSuffix(stdout, goneForGood) || strings.Contains(stdout, "the source set changed since the last fetch or recheck") != (i == 0) {
 			t.Fatalf("fetch %d: exit %d\n%s", i, code, stdout)
 		}
 		contains(t, stdout, "(PRJEB0001): 2 of 2 files done\n", "  ✗ SRR0000002  the source no longer lists it: the archive withdrew it (suppressed); colligo status lists it\n")

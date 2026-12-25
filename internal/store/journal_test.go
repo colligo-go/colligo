@@ -171,8 +171,8 @@ func TestARedeclaredFileThatIsNotDoneTakesTheNewDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Change{{Field: "size", Recorded: "42", Declared: "43"}, {Field: "md5", Recorded: strings.Repeat("a", 32), Declared: strings.Repeat("b", 32)}}
-	if re.Done || !reflect.DeepEqual(re.Changes, want) {
-		t.Fatalf("redeclaration %+v, want not done with %+v", re, want)
+	if re.Status != model.StatusPending || !reflect.DeepEqual(re.Changes, want) {
+		t.Fatalf("redeclaration %+v, want pending with %+v", re, want)
 	}
 	var size int64
 	var md5 string
@@ -204,7 +204,7 @@ func TestARedeclaredDoneFileIsNeverWritten(t *testing.T) {
 	s, run := runOn(t, freshName(t))
 	f := declaredFile(t, s, run)
 	ctx := context.Background()
-	if _, err := s.db.Exec(`UPDATE files SET status = 'done' WHERE id = ?`, string(f.ID())); err != nil {
+	if _, err := s.db.Exec(`UPDATE files SET status = 'done', blake3_root = 'r1' WHERE id = ?`, string(f.ID())); err != nil {
 		t.Fatal(err)
 	}
 	swapped := f
@@ -213,7 +213,7 @@ func TestARedeclaredDoneFileIsNeverWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !re.Done || len(re.Changes) != 3 || re.Recorded.Size != 42 || re.Recorded.MD5 != f.MD5 || re.Recorded.SHA256 != "" {
+	if re.Status != model.StatusDone || re.Root != "r1" || len(re.Changes) != 3 || re.Recorded.Size != 42 || re.Recorded.MD5 != f.MD5 || re.Recorded.SHA256 != "" {
 		t.Fatalf("redeclaration %+v: a done file reports every new or different value and what was recorded", re)
 	}
 	var size int64

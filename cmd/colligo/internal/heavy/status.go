@@ -41,10 +41,10 @@ Custody (RELIABILITY.md §3) is derived, never stored:
   invalid     its groups diverged, or a check failed
 
 An experiment is complete when every file is done or adopted, the source
-declared as many files as fetch holds, and it still lists every run that fetch
-recorded, but for what the configuration leaves out, which is named with its
-reason. Nobody declared how many files an experiment only adopted has, so that
-one is never said to be complete.
+declared as many files as fetch holds and swapped none of them, and it still
+lists every run that fetch recorded, but for what the configuration leaves
+out, which is named with its reason. Nobody declared how many files an
+experiment only adopted has, so that one is never said to be complete.
 
 status never creates a database.
 
@@ -158,6 +158,7 @@ type experimentStatusDoc struct {
 	Empty      []string           `json:"samples_without_files"`
 	Rejected   []string           `json:"records_rejected"`
 	Unlisted   []string           `json:"runs_not_listed"`
+	Swapped    []secret.Name      `json:"files_swapped"`
 	LeftOut    []manifest.LeftOut `json:"left_out"`
 	Outside    []secret.Name      `json:"files_left_out"`
 }
@@ -244,7 +245,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...), LeftOut: append([]manifest.LeftOut{}, e.LeftOut...), Outside: append([]secret.Name{}, e.Outside...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...), Swapped: append([]secret.Name{}, e.Swapped...), LeftOut: append([]manifest.LeftOut{}, e.LeftOut...), Outside: append([]secret.Name{}, e.Outside...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -304,6 +305,9 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		if n := len(e.Unlisted); n > 0 {
 			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, "run", "runs"), strings.Join(e.Unlisted, ", "))
 		}
+		if n := len(e.Swapped); n > 0 {
+			line += fmt.Sprintf("; %d %s the source has swapped: %s", n, plural(n, "file", "files"), joined(e.Swapped))
+		}
 		lines = append(lines, line)
 		for _, sm := range e.Samples {
 			lines = append(lines, fmt.Sprintf("  %s  %d → %d → %d", sm.Accession, sm.Declared, sm.Downloaded, sm.Verified))
@@ -361,6 +365,14 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 	return text.Write(w, theme.NoColor(), lines)
 }
 
+func joined(names []secret.Name) string {
+	parts := make([]string, len(names))
+	for i, n := range names {
+		parts[i] = n.String()
+	}
+	return strings.Join(parts, ", ")
+}
+
 func doubtedLines(files []custody.FileCustody) []string {
 	var lines []string
 	for _, mark := range []struct {
@@ -414,6 +426,8 @@ func incompleteWhy(r custody.Report) string {
 			why = "a sample has no file the source lists to download"
 		case len(e.Rejected) > 0 && e.Downloaded == e.Declared:
 			why = "the source returned a record that could not be used"
+		case len(e.Swapped) > 0 && e.Downloaded == e.Declared:
+			why = "the source has swapped a file of the study, and colligo fetch downloads the new one beside it"
 		case e.ExpectedFileCount >= 0 && e.Declared-e.Adopted > e.ExpectedFileCount && e.Downloaded == e.Declared:
 			why = "the study holds a file that the source does not declare"
 		case e.Adopted < e.Declared:

@@ -40,6 +40,9 @@ func TestWhileAFetchRunsNoOtherOneStartsAndStatusSaysSo(t *testing.T) {
 	if code, out, stderr := c.verify("--config", c.conf); code != verifier.ExitUsage || out != "" || !strings.Contains(stderr, "another colligo process is working on this study") || !strings.Contains(stderr, "nothing was read") {
 		t.Errorf("a verify: exit %d\n%s%s", code, out, stderr)
 	}
+	if code, out, stderr := c.recheck(); code != verifier.ExitUsage || out != "" || !strings.Contains(stderr, "another colligo process is working on this study") || !strings.Contains(stderr, "nothing was asked") {
+		t.Errorf("a recheck: exit %d\n%s%s", code, out, stderr)
+	}
 	code, out, _ := c.status("--config", c.conf)
 	if code != verifier.ExitOK || !strings.Contains(out, "is still running") || strings.Contains(out, "killed") || strings.Contains(out, "to resume") {
 		t.Errorf("status: exit %d\n%s", code, out)
