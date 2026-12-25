@@ -225,15 +225,16 @@ func TestAnInterruptedFetchIsReportedWithTheCommandThatResumesIt(t *testing.T) {
 	must(run.End(verifier.ExitInterrupted))
 	must(st.Close())
 
+	resume := " was interrupted; 1 file is not done (gencode:44)\n  to resume: colligo fetch --config " + c.conf + " gencode:44\n"
+	_, stdout, _ := c.status("--config", c.conf)
+	contains(t, stdout, resume)
 	_, _, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001")
-	if !strings.Contains(stderr, "was interrupted; 1 file is not done (gencode:44)") || !strings.Contains(stderr, "to resume: colligo fetch --config "+c.conf+" gencode:44") {
-		t.Fatalf("stderr:\n%s", stderr)
-	}
+	contains(t, stderr, resume)
 }
 
 func TestTheResumeCommandQuotesWhatTheShellWouldSplit(t *testing.T) {
 	in := &store.Interruption{Step: "fetch", StartedAt: "2026-12-06T10:00:00Z", NotDone: 3, Experiments: []store.ExperimentRef{{Source: "ena", ID: "PRJEB1"}, {Source: "gencode", ID: "GENCODE M33"}}}
-	got := interruption(in, &fetchSettings{configFile: "my study/colligo.toml", db: "it's.db"})
+	got := strings.Join(interruption(in, &fetchSettings{configFile: "my study/colligo.toml", db: "it's.db"}), "\n")
 	want := `to resume: colligo fetch --config 'my study/colligo.toml' --db 'it'\''s.db' ena:PRJEB1 gencode:M33`
 	if !strings.Contains(got, want) || !strings.Contains(got, "was killed before it ended; 3 files are not done") {
 		t.Fatalf("got %s", got)

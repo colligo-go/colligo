@@ -229,7 +229,7 @@ func announce(st *store.Store, s *fetchSettings, stderr io.Writer) {
 		fmt.Fprintf(stderr, "colligo: %s\n", w)
 	}
 	if in := st.Interrupted(); in != nil {
-		fmt.Fprintln(stderr, interruption(in, s))
+		fmt.Fprintln(stderr, strings.Join(interruption(in, s), "\n"))
 	}
 }
 
@@ -468,9 +468,9 @@ func resumeToken(e store.ExperimentRef) string {
 	return e.Source + ":" + e.ID
 }
 
-func interruption(in *store.Interruption, s *fetchSettings) string {
+func interruption(in *store.Interruption, s *fetchSettings) []string {
 	if in.Running {
-		return fmt.Sprintf("colligo: the %s started at %s is still running; this is what it has recorded so far", in.Step, in.StartedAt)
+		return []string{fmt.Sprintf("colligo: the %s started at %s is still running; this is what it has recorded so far", in.Step, in.StartedAt)}
 	}
 	how := "was killed before it ended"
 	if in.Cancelled {
@@ -510,14 +510,14 @@ func interruption(in *store.Interruption, s *fetchSettings) string {
 		left = append(left, fmt.Sprintf("%d %s stale: verify found %s no longer matching what was verified, and no command repairs %s; each stays where it is, and removing it lets colligo fetch download it again, unless it was adopted",
 			in.Stale, plural(in.Stale, "file is", "files are"), plural(in.Stale, "it", "them"), plural(in.Stale, "it", "them")))
 	}
-	msg := strings.Join(append([]string{fmt.Sprintf("colligo: the %s started at %s %s", in.Step, in.StartedAt, how)}, left...), "; ")
+	lines := []string{strings.Join(append([]string{fmt.Sprintf("colligo: the %s started at %s %s", in.Step, in.StartedAt, how)}, left...), "; ")}
 	switch {
 	case in.Step == "adopt":
-		msg += "\n  to resume, run the same colligo adopt again: the files already read are not read again"
+		lines = append(lines, "  to resume, run the same colligo adopt again: the files already read are not read again")
 	case (in.Step == "fetch" && in.NotDone > 0) || (in.Step == "verify" && in.NotVerified > 0):
-		msg += "\n  to resume: " + command
+		lines = append(lines, "  to resume: "+command)
 	}
-	return msg
+	return lines
 }
 
 func plural(n int, one, many string) string {

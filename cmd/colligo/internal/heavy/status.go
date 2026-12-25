@@ -416,7 +416,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		lines = append(lines, fmt.Sprintf("  %s  %s  %s: %s", o.Severity, o.Field, subject, strings.TrimSpace(cmp.Or(o.Observed, o.Declared))))
 	}
 	if r.Interrupted != nil {
-		lines = append(lines, interruption(r.Interrupted, s))
+		lines = append(lines, interruption(r.Interrupted, s)...)
 	}
 	lines = append(lines, statusVerdict(r, code))
 	return text.Write(w, theme.NoColor(), lines)

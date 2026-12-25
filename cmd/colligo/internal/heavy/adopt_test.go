@@ -336,11 +336,11 @@ func TestAnAdoptStoppedBeforeItsFirstReadSaysSo(t *testing.T) {
 
 func TestAnInterruptedAdoptIsReportedWithHowToGoOn(t *testing.T) {
 	in := &store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", NotAdopted: 3}
-	got := interruption(in, &fetchSettings{configFile: "colligo.toml"})
+	got := strings.Join(interruption(in, &fetchSettings{configFile: "colligo.toml"}), "\n")
 	if want := "colligo: the adopt started at 2026-12-24T10:00:00Z was killed before it ended; 3 files are not adopted yet\n  to resume, run the same colligo adopt again: the files already read are not read again"; got != want {
 		t.Fatalf("got %s", got)
 	}
-	if got := interruption(&store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", Cancelled: true}, &fetchSettings{}); !strings.HasPrefix(got, "colligo: the adopt started at 2026-12-24T10:00:00Z was interrupted\n  to resume, run") {
+	if got := strings.Join(interruption(&store.Interruption{Step: "adopt", StartedAt: "2026-12-24T10:00:00Z", Cancelled: true}, &fetchSettings{}), "\n"); !strings.HasPrefix(got, "colligo: the adopt started at 2026-12-24T10:00:00Z was interrupted\n  to resume, run") {
 		t.Fatalf("got %s", got)
 	}
 }
