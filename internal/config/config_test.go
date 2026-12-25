@@ -127,6 +127,19 @@ func TestAResultsSectionNamesATableAndItsFields(t *testing.T) {
 	}
 }
 
+func TestASectionOfAnExperimentIsFoundInAnyLetterCase(t *testing.T) {
+	cfg := parse(t, "[experiments.gse1]\ntype = \"rnaseq\"\n[experiments.GSE12]\ntype = \"chipseq\"\n")
+	for id, typ := range map[string]string{"GSE1": "rnaseq", "gse1": "rnaseq", "GSE12": "chipseq", "gse12": "chipseq", "GSE2": "", "GSE": "", "": ""} {
+		if got := cfg.Experiment(id).Type; got != typ {
+			t.Errorf("%q has the type %q, want %q", id, got, typ)
+		}
+	}
+	_, err := Parse([]byte("[experiments.GSE1]\n\n[experiments.gse1]\ntype = \"rnaseq\"\n"), base)
+	if err == nil || err.Error() != "configuration line 3: [experiments.GSE1] and [experiments.gse1] are the same experiment: keep one of them" {
+		t.Errorf("two sections of one experiment: %v", err)
+	}
+}
+
 func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
 	declaring := func(typ string) (Config, error) {
 		return Parse([]byte("[experiments.PRJEB1]\ntype = \""+typ+"\"\n"), base)

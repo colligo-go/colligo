@@ -375,7 +375,7 @@ func sourcesOf(targets []target, adapter func(string, transport.Transport, confi
 }
 
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
-	declared := cfg.Experiments[t.accession]
+	declared := cfg.Experiment(t.accession)
 	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry}
 	for _, l := range declared.LeftOut {
 		req.LeftOut = append(req.LeftOut, store.LeftOut(l))

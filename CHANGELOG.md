@@ -45,6 +45,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 ### Fixed
 
 - `[experiments.44]` holds for `gencode:v44` and `gencode:GENCODE 44` as it does for `gencode:44`.
+- `[experiments.gse12345]` holds for the experiment `GSE12345`, as the accession does on the command line. The section was accepted and then ignored without a word. Two sections that differ only in letter case are refused, with the line of the second.
 - A study with a run that was withdrawn after the download is incomplete at every `fetch`, not only at the first one after it. The second said "every file is done and verified", exit 0, and when it was the only run of the accession `status` said `COMPLETE AND VERIFIED`. `fetch` now asks the archives what became of each run that the source no longer lists, says it, and exits 3 while the run is not listed; `status` names the run, its files are `invalid`, `lock` does not pin them, and `samples.source_status` has the word of the archive. The same goes for a file that its run no longer declares. JSON: `runs_not_listed` in `fetch` and `status`, `files_not_declared` in `fetch`.
 - `status` names the file of an open `source_set_added`, and for a read older than the window it advises `colligo verify --deep`, since `colligo verify` alone reads only the files whose `stat` changed.
 - With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.

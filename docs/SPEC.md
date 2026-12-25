@@ -981,6 +981,7 @@ chemistry = "SC3Pv3"
 - `credential_file` or `credential_env` of a source says where its API key is (`CONFIDENTIALITY.md` §5.4). `fetch` refuses them for a source that takes no key, which today is every one.
 - `[sources.ena] rate_limit` is the ceiling of metadata requests per second (§12). For another source it is refused, since only the ENA is asked for metadata.
 
+- `[experiments.<accession>]` holds for its experiment in any letter case, as an accession does on the command line, so `[experiments.gse12345]` is the section of `GSE12345`. Two sections that differ only in that are refused, with the line of the second (`config.Config.Experiment`).
 - `[experiments.<accession>] type` is what the experiment is made of: `rnaseq`, `singlecell`, `chipseq`, `tabular`, `reference`, `structure`, or `generic`, which fits anything (`DESIGN.md` §4). `fetch` and `recheck` compare it with the library that the source declares for each run (§16, "The type of an experiment").
 - `[experiments.<accession>] chemistry` is the kit of 10x that made the experiment, by the name that Cell Ranger gives it: `SC3Pv2`, `SC5P-PE` or `SC5P-R2`, whose UMI has 10 bases, or `SC3Pv3`, `SC3Pv4`, `SC5P-PE-v3`, `SC5P-R2-v3` or `ARC-v1`, whose UMI has 12. `fetch` and `recheck` compare it with the reads of each run (§16, "The chemistry of an experiment").
 - `[experiments.<accession>] left_out` is what the study goes without, and why: each entry is a run or the name of a file, a colon, a space and the reason. `fetch` applies it (§16, "What the study goes without").

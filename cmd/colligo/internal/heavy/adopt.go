@@ -113,7 +113,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	if err := classified(req.Source, cfg); err != nil {
 		return refuse(err)
 	}
-	req.Classification, req.Type = cfg.Sources[req.Source].Classification, cfg.Experiments[req.Experiment].Type
+	req.Classification, req.Type = cfg.Sources[req.Source].Classification, cfg.Experiment(req.Experiment).Type
 	if req.Type == "" {
 		req.Type = "unknown"
 	}

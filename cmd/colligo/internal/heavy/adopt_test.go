@@ -154,6 +154,23 @@ func TestAdoptTakesAListAndEveryCommandAgreesOnIt(t *testing.T) {
 	}
 }
 
+func TestAdoptFindsTheTypeOfItsExperimentInAnyLetterCase(t *testing.T) {
+	c := newCLI(t, strings.Replace(publicEGA, "EGAD1", "egad1", 1))
+	name := c.put("a.fastq.gz", enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A')))
+	if code, stdout, stderr := c.adopt("--config", c.conf, "--source", "ega", "--experiment", "EGAD1", "--sample", "S1", name); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(c.dir, "study.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var id, kind string
+	if err := db.QueryRow(`SELECT id, type FROM experiments`).Scan(&id, &kind); err != nil || id != "EGAD1" || kind != "rnaseq" {
+		t.Errorf("%s is recorded with the type %q (%v)", id, kind, err)
+	}
+}
+
 func TestAdoptOfFilesGivenOneByOne(t *testing.T) {
 	c := newCLI(t, publicEGA)
 	data := enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A'))

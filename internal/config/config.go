@@ -424,6 +424,11 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 			return &KeyError{Line: t.line, Entry: "[results]", Reason: "needs both table and fields, the columns of it that every sample must have a value in"}
 		}
 	case "experiments":
+		for other := range cfg.Experiments {
+			if strings.EqualFold(other, id) {
+				return &SyntaxError{Line: t.line, Reason: fmt.Sprintf("[experiments.%s] and [experiments.%s] are the same experiment: keep one of them", other, id)}
+			}
+		}
 		var e Experiment
 		text("type", &e.Type)
 		text("chemistry", &e.Chemistry)
@@ -587,6 +592,17 @@ type canonical struct {
 	Results     Results                    `json:"results"`
 	Experiments map[string]Experiment      `json:"experiments"`
 	JournalMode string                     `json:"journal_mode"`
+}
+
+// Experiment is what [experiments.<id>] declares, whatever the letter case of
+// either name, and the zero value when there is no such section.
+func (c Config) Experiment(id string) Experiment {
+	for section, e := range c.Experiments {
+		if strings.EqualFold(section, id) {
+			return e
+		}
+	}
+	return Experiment{}
 }
 
 // Hash is the config_hash of tool_runs (RELIABILITY.md M8): the BLAKE3 of

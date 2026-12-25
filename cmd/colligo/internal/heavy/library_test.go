@@ -59,6 +59,20 @@ func TestFetchSaysThatARunIsNotOfTheTypeAndDownloadsNothing(t *testing.T) {
 	}
 }
 
+func TestTheSectionOfAnExperimentHoldsInAnyLetterCase(t *testing.T) {
+	c := mixedSeries(t)
+	c.typed("gse100", "type = \"rnaseq\"\n")
+	for _, asked := range []string{"GSE100", "gse100"} {
+		if code, stdout, stderr := c.fetch("--config", c.conf, asked); code != verifier.ExitIncomplete || !strings.Contains(stdout, notOfItsType) {
+			t.Errorf("fetch %s: exit %d\n%s%s", asked, code, stdout, stderr)
+		}
+	}
+	c.typed("Gse100", "left_out = [\"SRR0000012: ATAC-seq\"]\n")
+	if code, stdout, stderr := c.fetch("--config", c.conf, "GSE100"); code != verifier.ExitOK || !strings.Contains(stdout, "1 of 1 files done, without SRR0000012\n") {
+		t.Errorf("without the run: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 func TestAPermissiveFetchDownloadsARunThatIsNotOfTheTypeAndSaysIt(t *testing.T) {
 	c := mixedSeries(t)
 	code, stdout, stderr := c.fetch("--config", c.conf, "--permissive", "GSE100")
