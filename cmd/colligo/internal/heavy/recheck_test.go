@@ -284,6 +284,15 @@ func TestASourceThatIsNoLongerClassifiedIsNotAsked(t *testing.T) {
 	}
 }
 
+func TestARecheckWithAKeyThatTheSourceDoesNotTakeAsksNothing(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.fetched()
+	c.put("colligo.toml", []byte(publicENA+"credential_env = \"PATH\"\n"))
+	if code, stdout, stderr := c.recheck(); code != verifier.ExitUsage || stdout != "" || stderr != "colligo recheck: [sources.ena] the source takes no key: remove credential_file or credential_env\nnothing was asked\n" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 func TestASourceThatCannotBeReadDoesNotStopTheOthers(t *testing.T) {
 	c := newCLI(t, publicENA)
 	c.twoExperiments()
