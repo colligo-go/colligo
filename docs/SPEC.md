@@ -884,7 +884,7 @@ The repository keeps a reference verifier in `tools/verify_cert.py`: Python with
 
 It also recomputes `read_ends`, `read_order`, the bytes allowed in a sequence and a quality line, and `final_newline_missing`.
 
-The certificate of a restricted study follows the table of `CONFIDENTIALITY.md` §5.7: opaque name, no URL.
+The certificate of a restricted file holds no name of its content: `read_ends` and `seq_names` stay out, and an assertion says `[REDACTED]` where it would quote one (`CONFIDENTIALITY.md` §5.7). The verifier judges it as any other, with the facts it has.
 
 ### Lockfile
 

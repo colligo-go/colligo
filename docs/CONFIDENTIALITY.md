@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), and what is created with it is for its owner alone (§5.2). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -226,6 +226,8 @@ A restricted study's manifest carries `"classification": "restricted"` and `"red
 
 A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive.
 
+A read name tells the instrument, the run and the flow cell, and a sequence name may tell a sample. So the certificate of a restricted file (`SPEC.md` §13) keeps the facts made of hashes, counts and fixed texts (`digests`, `structure`, `records`, `read_order`) and leaves out the ones that hold names (`read_ends`, `seq_names`); a new kind of fact stays out until it is added to that list. The database keeps them all, as it keeps the real paths, for its owner alone (§5.2). A message about a restricted file says `[REDACTED]` where it would quote a read or a sequence.
+
 ### 5.8 Tabular export
 
 TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest. The `.custody.json` sidecar follows the same table.
@@ -285,6 +287,7 @@ Every line of this table is a test. If any fails, the build fails.
 | A restricted name changes the text, not the work | the same files under both classes; analyzer §3.1       |
 | No host other than the configured ones           | the transport refuses it; instrumented dialer          |
 | What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
+| Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |

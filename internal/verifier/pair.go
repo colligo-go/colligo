@@ -51,6 +51,10 @@ type mate struct {
 	sample  readSample
 }
 
+func (m mate) readNames() string {
+	return fmt.Sprintf("first=%s last=%s", quoted(m.report.Name, m.ends.First), quoted(m.report.Name, m.ends.Last))
+}
+
 func pairable(r *FileReport) (mate, bool) {
 	if r.Content != format.ContentFastq || r.Status == StatusUnreadable || failedAtOrAbove(r.Assertions, model.Blocking) != "" {
 		return mate{}, false
@@ -124,8 +128,7 @@ func comparePair(m1, m2 mate, where1, where2 string) []model.Assertion {
 		return out
 	}
 	out = append(out, newAssertion(diagnoses.PairIDs, m1.ends == m2.ends, diagnoses.Values{
-		Declared: fmt.Sprintf("first=%s last=%s%s", m1.ends.First, m1.ends.Last, where1),
-		Observed: fmt.Sprintf("first=%s last=%s%s", m2.ends.First, m2.ends.Last, where2)}))
+		Declared: m1.readNames() + where1, Observed: m2.readNames() + where2}))
 	if m1.ends != m2.ends {
 		return out
 	}

@@ -5,6 +5,7 @@ package manifest
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/colligo-go/colligo/internal/buildinfo"
 	"github.com/colligo-go/colligo/internal/facts"
@@ -35,6 +36,19 @@ type Certificate struct {
 	Assertions    []model.Assertion `json:"assertions"`
 }
 
+var factsWithoutNames = []string{"digests", "structure", "records", "read_order"}
+
+func factsToShow(f *verifier.FileReport) []model.Fact {
+	if !f.Name.Restricted() {
+		return f.Result.Facts
+	}
+	return slices.DeleteFunc(slices.Clone(f.Result.Facts), func(fact model.Fact) bool {
+		return !slices.Contains(factsWithoutNames, fact.Kind)
+	})
+}
+
+// FromReport is the certificate of a file read in full. The one of a
+// restricted file leaves out the facts that hold names of its content.
 func FromReport(f *verifier.FileReport) Certificate {
 	return Certificate{
 		SchemaVersion: CertificateSchemaVersion,
@@ -44,7 +58,7 @@ func FromReport(f *verifier.FileReport) Certificate {
 		GroupSize:     facts.GroupSize,
 		MD5:           f.MD5,
 		SHA256:        f.SHA256,
-		Facts:         f.Result.Facts,
+		Facts:         factsToShow(f),
 		Assertions:    f.Assertions,
 	}
 }

@@ -143,6 +143,56 @@ func TestIndependentVerifierAgreesOnTheWholeCorpus(t *testing.T) {
 	}
 }
 
+const canary = "COLLIGO_CANARY_7f3a9c"
+
+func certifyRestricted(t *testing.T, base string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), canary+base)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := verifier.CheckFile(context.Background(), secret.RestrictedName(path, "file-7"), verifier.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(report); err != nil {
+		t.Fatal(err)
+	}
+	return path + CertificateSuffix
+}
+
+func restrictedCorpus() map[string][]byte {
+	return map[string][]byte{
+		"reads.fastq":  fastq(canary, 20, 1),
+		"reads.fq.gz":  gz(fastq(canary, 20, 2)),
+		"cut.fastq":    fastq(canary, 20, 3)[:200],
+		"repeated.fa":  []byte(">" + canary + "\nACGT\n>" + canary + "\nACGT\n"),
+		"features.gtf": []byte(canary + "\tsrc\tgene\t1\t10\t.\t+\t.\tgene_id \"g\";\n"),
+	}
+}
+
+func TestTheCertificateOfARestrictedFileHoldsNoNameOfItsContent(t *testing.T) {
+	for base, data := range restrictedCorpus() {
+		text, err := os.ReadFile(certifyRestricted(t, base, data))
+		if err != nil || strings.Contains(string(text), canary) {
+			t.Errorf("%s: the certificate shows a name (%v):\n%s", base, err, text)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(text, &doc); err != nil || factValue(doc, "digests") == nil || factValue(doc, "structure") == nil {
+			t.Errorf("%s: the certificate lost a fact that names nothing (%v):\n%s", base, err, text)
+		}
+	}
+}
+
+func TestIndependentVerifierAgreesOnTheCertificateOfARestrictedFile(t *testing.T) {
+	exe := exttool.Python(t)
+	for base, data := range restrictedCorpus() {
+		if code, out := verify(t, exe, certifyRestricted(t, base, data)); code != 0 {
+			t.Errorf("%s: verifier exit %d\n%s", base, code, out)
+		}
+	}
+}
+
 func mutate(t *testing.T, cert string, edit func(map[string]any)) string {
 	t.Helper()
 	raw, err := os.ReadFile(cert)
