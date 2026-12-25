@@ -172,12 +172,25 @@ func TestAnExperimentWithARecordThatCouldNotBeUsedIsIncomplete(t *testing.T) {
 		s.exec(`INSERT INTO discrepancies (run_id, experiment_id, field, declared, observed, severity, created_at)
 			SELECT max(id), 'PRJEB0001', 'source_row_rejected', 'SRR0000009', ?, 'blocking', '2026-12-24T00:00:00.000Z' FROM tool_runs`, defect)
 	}
-	if e := s.status(StatusOptions{}).Experiments[0]; e.Complete || len(e.Rejected) != 1 || e.Rejected[0] != "SRR0000009" || e.Downloaded != 3 {
+	if e := s.status(StatusOptions{}).Experiments[0]; e.Complete || len(e.Rejected) != 1 || e.Rejected[0] != "SRR0000009" || len(e.Unlisted) != 0 || e.Downloaded != 3 {
 		t.Fatalf("experiment %+v: one record with two defects", e)
 	}
 	s.exec(`UPDATE discrepancies SET resolved = 1`)
 	if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Rejected) != 0 {
 		t.Fatalf("experiment %+v once the record can be used", e)
+	}
+}
+
+func TestAnExperimentWithARunTheSourceListsNoMoreIsIncomplete(t *testing.T) {
+	s := fetched(t)
+	s.exec(`INSERT INTO discrepancies (run_id, experiment_id, field, declared, observed, severity, created_at)
+		SELECT max(id), 'PRJEB0001', 'source_accession_unlisted', 'SRR0000009', 'SRR0000009: withdrawn', 'blocking', '2026-12-24T00:00:00.000Z' FROM tool_runs`)
+	if e := s.status(StatusOptions{}).Experiments[0]; e.Complete || len(e.Unlisted) != 1 || e.Unlisted[0] != "SRR0000009" || len(e.Rejected) != 0 || e.Downloaded != 3 {
+		t.Fatalf("experiment %+v", e)
+	}
+	s.exec(`UPDATE discrepancies SET resolved = 1`)
+	if e := s.status(StatusOptions{}).Experiments[0]; !e.Complete || len(e.Unlisted) != 0 {
+		t.Fatalf("experiment %+v once the source lists the run", e)
 	}
 }
 

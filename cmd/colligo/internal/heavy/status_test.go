@@ -168,7 +168,7 @@ func TestAChangedSourceSetIsBlockingInFetchAndLeavesTheStudyIncomplete(t *testin
 		t.Fatalf("exit %d\n%s", code, stdout)
 	}
 	code, stdout, _ = c.status("--config", c.conf)
-	for _, want := range []string{"ena:PRJEB0001  incomplete: 3 files (2 declared by the source) → 3 downloaded → 3 verified", "blocking  source_set_removed  ena/PRJEB0001/SRR0000002.fastq.gz", "INCOMPLETE"} {
+	for _, want := range []string{"ena:PRJEB0001  incomplete: 3 files (2 declared by the source) → 3 downloaded → 3 verified; 1 run the source no longer lists: SRR0000002\n", "blocking  source_set_removed  ena/PRJEB0001/SRR0000002.fastq.gz", "SRR0000002: the source no longer lists it: no archive says that it withdrew the run\n", "INCOMPLETE  the source no longer lists a run of the study"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("exit %d, no %q in\n%s", code, want, stdout)
 		}

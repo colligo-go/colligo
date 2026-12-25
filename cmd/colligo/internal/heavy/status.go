@@ -39,9 +39,10 @@ Custody (RELIABILITY.md §3) is derived, never stored:
   unverified  never read by content, or not downloaded
   invalid     its groups diverged, or a check failed
 
-An experiment is complete when every file is done or adopted and the source
-declared as many files as fetch holds. Nobody declared how many files an
-experiment only adopted has, so that one is never said to be complete.
+An experiment is complete when every file is done or adopted, the source
+declared as many files as fetch holds, and it still lists every run that fetch
+recorded. Nobody declared how many files an experiment only adopted has, so
+that one is never said to be complete.
 
 status never creates a database.
 
@@ -154,6 +155,7 @@ type experimentStatusDoc struct {
 	Samples    []sampleStatusDoc `json:"samples"`
 	Empty      []string          `json:"samples_without_files"`
 	Rejected   []string          `json:"records_rejected"`
+	Unlisted   []string          `json:"runs_not_listed"`
 }
 
 type custodyDoc struct {
@@ -238,7 +240,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 		doc.Superseded = append(doc.Superseded, d)
 	}
 	for _, e := range r.Experiments {
-		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...)}
+		d := experimentStatusDoc{Experiment: experimentToken(e.Source, e.ID), Source: e.Source, ID: e.ID, Adopted: e.Adopted, Declared: e.Declared, Downloaded: e.Downloaded, Verified: e.Verified, Complete: e.Complete, Samples: []sampleStatusDoc{}, Empty: append([]string{}, e.Empty...), Rejected: append([]string{}, e.Rejected...), Unlisted: append([]string{}, e.Unlisted...)}
 		if e.ExpectedFileCount >= 0 {
 			n := e.ExpectedFileCount
 			d.Expected = &n
@@ -294,6 +296,9 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		}
 		if n := len(e.Rejected); n > 0 {
 			line += fmt.Sprintf("; %d %s of the source that could not be used: %s", n, plural(n, "record", "records"), strings.Join(e.Rejected, ", "))
+		}
+		if n := len(e.Unlisted); n > 0 {
+			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, "run", "runs"), strings.Join(e.Unlisted, ", "))
 		}
 		lines = append(lines, line)
 		for _, sm := range e.Samples {
@@ -392,10 +397,14 @@ func incompleteWhy(r custody.Report) string {
 	for _, e := range r.Experiments {
 		switch {
 		case e.Complete:
+		case len(e.Unlisted) > 0 && e.Downloaded == e.Declared:
+			why = "the source no longer lists a run of the study"
 		case len(e.Empty) > 0:
 			why = "a sample has no file the source lists to download"
 		case len(e.Rejected) > 0 && e.Downloaded == e.Declared:
 			why = "the source returned a record that could not be used"
+		case e.ExpectedFileCount >= 0 && e.Declared-e.Adopted > e.ExpectedFileCount && e.Downloaded == e.Declared:
+			why = "the study holds a file that the source does not declare"
 		case e.Adopted < e.Declared:
 			return "not every declared file is downloaded"
 		case e.Downloaded < e.Declared:

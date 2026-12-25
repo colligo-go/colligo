@@ -87,8 +87,9 @@ exit codes:
   1  usage or configuration error, or another colligo process is working on
      the study: nothing was attempted
   2  fatal: a file, the disk or the database failed
-  3  blocking: a file is not done, a check failed, a record of the source
-     could not be used, or a release is not confirmed
+  3  blocking: a file is not done, a check failed, the source no longer lists
+     a run or a file of the study, a record of the source could not be used,
+     or a release is not confirmed
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -583,6 +584,8 @@ type experimentDoc struct {
 	Failed     []failedRunDoc `json:"failed,omitempty"`
 	Empty      []string       `json:"runs_without_files,omitempty"`
 	Rejected   []rejectedDoc  `json:"records_rejected,omitempty"`
+	Unlisted   []unlistedDoc  `json:"runs_not_listed,omitempty"`
+	Undeclared []secret.Name  `json:"files_not_declared,omitempty"`
 	Assets     []assetDoc     `json:"assets,omitempty"`
 	SourceSet  *setDoc        `json:"source_set_changed,omitempty"`
 }
@@ -595,6 +598,12 @@ type failedRunDoc struct {
 type rejectedDoc struct {
 	Subject string `json:"subject"`
 	Reason  string `json:"reason"`
+}
+
+type unlistedDoc struct {
+	Run    string `json:"run"`
+	Status string `json:"source_status,omitempty"`
+	Reason string `json:"reason"`
 }
 
 type setDoc struct {
@@ -640,6 +649,10 @@ func document(results []outcome, code int) fetchDoc {
 		for _, r := range o.result.Rejected {
 			e.Rejected = append(e.Rejected, rejectedDoc{Subject: r.Subject, Reason: r.Message})
 		}
+		for _, r := range o.result.Unlisted {
+			e.Unlisted = append(e.Unlisted, unlistedDoc{Run: r.Accession, Status: r.Status, Reason: r.Reason})
+		}
+		e.Undeclared = o.result.Undeclared
 		for _, a := range o.result.Assets {
 			e.Assets = append(e.Assets, assetDoc{Name: a.Name, Kind: a.Kind, Assembly: a.Assembly, Release: a.Release, Confidence: a.Confidence})
 		}
@@ -659,7 +672,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		return enc.Encode(doc)
 	}
 	var lines []string
-	empty, unconfirmed, failed, moves := false, false, false, false
+	gone, empty, unconfirmed, failed, moves := false, false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
@@ -697,12 +710,14 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			problems = append(problems, fmt.Sprintf("  ✗ %s  %s", f.Name, problem))
 		}
 		switch {
-		case len(e.Files) == 0 && len(e.Rejected) == 0:
+		case len(e.Files)+len(e.Rejected)+len(e.Unlisted)+len(e.Undeclared) == 0:
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
 		case done < held:
 			moves = true
+		case len(e.Unlisted)+len(e.Undeclared) > 0:
+			gone = true
 		case len(e.Empty) > 0:
 			empty = true
 		case inferred > 0:
@@ -719,6 +734,12 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		for _, r := range e.Rejected {
 			lines = append(lines, fmt.Sprintf("  ✗ %s  the source returned a record that could not be used: %s; colligo status lists it", r.Subject, r.Reason))
 		}
+		for _, r := range e.Unlisted {
+			lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", r.Run, r.Reason))
+		}
+		for _, name := range e.Undeclared {
+			lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its run and no longer declares this file; colligo status lists it", name))
+		}
 		lines = append(lines, failures...)
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
@@ -733,7 +754,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	if code == verifier.ExitOK && slices.ContainsFunc(doc.Experiments, func(e experimentDoc) bool { return !e.Complete }) {
 		code = verifier.ExitIncomplete
 	}
-	lines = append(lines, verdict(code, stuck(empty, unconfirmed, failed, moves)))
+	lines = append(lines, verdict(code, stuck(gone, empty, unconfirmed, failed, moves)))
 	return text.Write(w, theme.NoColor(), lines)
 }
 
@@ -744,10 +765,12 @@ func nothingListed(source string) string {
 	return "file"
 }
 
-func stuck(empty, unconfirmed, failed, moves bool) string {
+func stuck(gone, empty, unconfirmed, failed, moves bool) string {
 	switch {
 	case moves:
 		return ""
+	case gone:
+		return "the source no longer lists a run or a file above"
 	case empty:
 		return "the source lists nothing to download for a run above"
 	case unconfirmed:

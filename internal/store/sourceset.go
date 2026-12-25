@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"lukechampine.com/blake3"
 )
@@ -35,20 +36,27 @@ func SetHash(ids []FileID) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// SetChange is how the files a source declares differ from the ones recorded
-// at the last fetch. Changed is false on the first fetch, when none was
-// recorded.
+// SetChange is how the files a source declares differ from the ones the study
+// holds: Added and Removed since the last fetch, Undeclared whenever it began.
+// Changed is false on the first fetch, when no set was recorded.
 type SetChange struct {
-	Changed  bool
-	Previous string
-	Current  string
-	Added    []secret.Name
-	Removed  []secret.Name
+	Changed    bool
+	Previous   string
+	Current    string
+	Added      []secret.Name
+	Removed    []secret.Name
+	Undeclared []HeldFile
+}
+
+// HeldFile is a fetched file of the study that no other supersedes.
+type HeldFile struct {
+	Sample SampleID
+	Path   secret.Name
 }
 
 // SaveSourceSet compares the files the source declares now with the ones the
-// study holds, and records each difference as a blocking discrepancy
-// (RELIABILITY.md M6). It must run before the files of this fetch are saved.
+// study holds, and keeps a blocking discrepancy open for each difference while
+// it lasts (RELIABILITY.md M6). It must run before this fetch saves its files.
 func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []SetMember) (SetChange, error) {
 	ids := make([]FileID, len(members))
 	for i, m := range members {
@@ -65,44 +73,44 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 		if _, err := tx.ExecContext(ctx, `UPDATE experiments SET expected_set_hash = ? WHERE id = ?`, out.Current, experiment); err != nil {
 			return err
 		}
-		if !previous.Valid || previous.String == out.Current {
-			return nil
-		}
-		out.Changed = true
 		held, err := r.s.heldFiles(ctx, tx, experiment)
 		if err != nil {
 			return err
 		}
-		declared := map[FileID]bool{}
-		at := r.s.timestamp()
-		insert := func(file sql.NullString, field, declared, observed string) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO discrepancies (run_id, experiment_id, file_id, field, declared, observed, severity, created_at) VALUES (?, ?, ?, ?, ?, ?, 'blocking', ?)`,
-				run, experiment, file, field, nullable(declared), nullable(observed), at)
+		open, err := openRows(ctx, tx, experiment, "source_set_added", "source_set_removed", "source_set_changed")
+		if err != nil {
 			return err
 		}
+		out.Changed = previous.Valid && previous.String != out.Current
+		difference := func(field string, file FileID, declared, observed string) Discrepancy {
+			return Discrepancy{Experiment: experiment, File: file, Field: field, Declared: declared, Observed: observed, Severity: model.Blocking}
+		}
+		var differences []Discrepancy
+		declared := map[FileID]bool{}
 		for _, m := range members {
 			declared[m.Identity] = true
-			if _, ok := held[m.Identity]; ok {
-				continue
-			}
-			out.Added = append(out.Added, m.Label)
-			if err := insert(sql.NullString{}, "source_set_added", m.Label.String(), ""); err != nil {
-				return err
+			added := difference("source_set_added", "", m.Label.String(), "")
+			if _, ok := held[m.Identity]; !ok && (out.Changed || len(open[added]) > 0) {
+				out.Added = append(out.Added, m.Label)
+				differences = append(differences, added)
 			}
 		}
 		for _, h := range heldOrder(held) {
 			if declared[h.identity] {
 				continue
 			}
-			out.Removed = append(out.Removed, h.path)
-			if err := insert(sql.NullString{String: string(h.id), Valid: true}, "source_set_removed", "", h.path.String()); err != nil {
-				return err
+			removed := difference("source_set_removed", h.id, "", h.path.String())
+			if len(open[removed]) == 0 {
+				out.Removed = append(out.Removed, h.path)
 			}
+			out.Undeclared = append(out.Undeclared, HeldFile{Sample: h.sample, Path: h.path})
+			differences = append(differences, removed)
 		}
-		if len(out.Added) == 0 && len(out.Removed) == 0 {
-			return insert(sql.NullString{}, "source_set_changed", out.Current, out.Previous)
+		if out.Changed && len(out.Added) == 0 && len(out.Removed) == 0 {
+			differences = append(differences, difference("source_set_changed", "", out.Current, out.Previous))
 		}
-		return nil
+		out.Changed = out.Changed || len(out.Added) > 0
+		return r.keepOpen(ctx, tx, run, open, differences)
 	})
 	return out, err
 }
@@ -110,6 +118,7 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 type heldFile struct {
 	id       FileID
 	identity FileID
+	sample   SampleID
 	path     secret.Name
 }
 
@@ -130,7 +139,7 @@ func (s *Store) heldFiles(ctx context.Context, tx *sql.Tx, experiment string) (m
 		if _, h.path, err = s.named(path); err != nil {
 			return nil, fmt.Errorf("file %s: %w", h.id, err)
 		}
-		h.identity = FileID(idOf(sample, url, ""))
+		h.identity, h.sample = FileID(idOf(sample, url, "")), SampleID(sample)
 		out[h.identity] = h
 	}
 	return out, rows.Err()

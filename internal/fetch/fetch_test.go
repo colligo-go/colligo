@@ -60,6 +60,7 @@ func client(t *testing.T, hc *http.Client) *transport.Client {
 		transport.WithHTTPClient(hc),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),
+		transport.WithRate("ncbi.nlm.nih.gov", 1000),
 		transport.WithMaxAttempts(1),
 		transport.WithJitter(func(time.Duration) time.Duration { return 0 }),
 	)
@@ -829,13 +830,16 @@ func TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff(t *testing.T) {
 	if err := s.query(`SELECT expected_set_hash, expected_file_count FROM experiments`).Scan(&second, &count); err != nil || second == first || count != 3 {
 		t.Fatalf("set hash %s count %d (%v)", second, count, err)
 	}
-	got := discrepancies(t, s)
-	want := []string{"source_set_added SRR0000004/SRR0000004.fastq.gz  blocking", "source_set_removed  ena/PRJEB0001/" + single + " blocking"}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("discrepancies %q, want %q", got, want)
+	added := "source_set_added SRR0000004/SRR0000004.fastq.gz blocking"
+	gone := []string{"source_set_removed  ena/PRJEB0001/" + single + " blocking", "source_accession_unlisted SRR0000002 SRR0000002: the source no longer lists it: no archive says that it withdrew the run blocking"}
+	if got := s.openRows(); !slices.Equal(got, append([]string{added}, gone...)) {
+		t.Fatalf("open %q", got)
 	}
-	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || res.SetChanged != nil || !res.Complete {
-		t.Fatalf("the next fetch: set %+v complete %v (%v): the set is the one recorded, and every file it declares is done", res.SetChanged, res.Complete, err)
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || res.SetChanged != nil || res.Complete || len(res.Unlisted) != 1 {
+		t.Fatalf("the next fetch: set %+v complete %v unlisted %+v (%v): the set is the one recorded, and the study still holds a run the source does not list", res.SetChanged, res.Complete, res.Unlisted, err)
+	}
+	if got := s.openRows(); !slices.Equal(got, gone) {
+		t.Fatalf("open %q once the study holds the run that was added", got)
 	}
 }
 
@@ -855,8 +859,10 @@ func TestAFileDeclaredAgainAfterItWasDroppedIsAChangeOfTheSet(t *testing.T) {
 	if err != nil || res.SetChanged == nil || len(res.SetChanged.Added)+len(res.SetChanged.Removed) != 0 || !strings.Contains(res.SetChanged.Error(), "declared again") {
 		t.Fatalf("set %+v (%v)", res.SetChanged, err)
 	}
-	var n int
-	if err := s.query(`SELECT count(*) FROM discrepancies WHERE field = 'source_set_changed' AND severity = 'blocking'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("%d source_set_changed (%v)", n, err)
+	if got := s.openRows(); len(got) != 1 || !strings.HasPrefix(got[0], "source_set_changed ") {
+		t.Fatalf("open %q", got)
+	}
+	if res, err := s.run(s.enaRequest("PRJEB0001")); err != nil || !res.Complete || len(s.openRows()) != 0 {
+		t.Fatalf("the next fetch: complete %v open %q (%v)", res.Complete, s.openRows(), err)
 	}
 }

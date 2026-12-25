@@ -24,6 +24,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- A study with a run that was withdrawn after the download is incomplete at every `fetch`, not only at the first one after it. The second said "every file is done and verified", exit 0, and when it was the only run of the accession `status` said `COMPLETE AND VERIFIED`. `fetch` now asks the archives what became of each run that the source no longer lists, says it, and exits 3 while the run is not listed; `status` names the run, its files are `invalid`, `lock` does not pin them, and `samples.source_status` has the word of the archive. The same goes for a file that its run no longer declares. JSON: `runs_not_listed` in `fetch` and `status`, `files_not_declared` in `fetch`.
 - With `check --source`, the files of a suppressed run for which the ENA lists no file were `verified`, and so was a second copy of a file of any suppressed run, although the check exited 3.
 - The temporary file through which colligo writes a certificate, a checksum list, a lock, a manifest, a samplesheet or the state of a download is always a new file. One left behind by a killed run was written again, and gave its permissions to the file that took its place.
 

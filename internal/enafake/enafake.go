@@ -108,9 +108,9 @@ func Large(t *testing.T, accession string, groups int) []byte {
 	return gzipped(t, FASTQ(accession, reads, length, 'A'), gzip.NoCompression)
 }
 
-// AddRun publishes a run of the study with its files. The declared
-// read_count is the reads of the first file, as ENA declares for a pair;
-// base_count is the bases of every file.
+// AddRun publishes a run of the study with its files, or publishes it again
+// after RemoveRun or Withdraw. The declared read_count is the reads of the first
+// file, as ENA declares for a pair; base_count is the bases of every file.
 func (s *Server) AddRun(study, accession, layout string, files ...File) {
 	s.t.Helper()
 	r := &run{accession: accession, layout: layout, status: "public", files: files}
@@ -127,9 +127,10 @@ func (s *Server) AddRun(study, accession, layout string, files ...File) {
 	r.readCount, r.baseCount = fmt.Sprint(reads), fmt.Sprint(bases)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.runs = append(s.runs, r)
+	s.runs = append(slices.DeleteFunc(s.runs, func(before *run) bool { return before.accession == accession }), r)
 	s.groups[study] = append(s.groups[study], accession)
 	s.groups[accession] = []string{accession}
+	delete(s.withdrawn, accession)
 }
 
 // Publish gives a declared run the files it lists from now on, as a source

@@ -49,13 +49,13 @@ func (e *NotListedError) reason() string {
 	accession := e.Err.Accession
 	switch {
 	case e.Status != "":
-		return "the archive withdrew it (" + e.Status + ")"
+		return Why(e.Status, nil)
 	case e.Unconfirmed != nil:
 		return fmt.Sprintf("the number may be mistyped, or withdrawn by the archive, which could not be asked: %v", e.Unconfirmed)
 	case len(accession) < 3 || accession[1:3] != "RR":
 		return "the number may be mistyped, or the archive withdrew every run of it; the number of one of its runs tells which"
 	}
-	return "the number may be mistyped; no archive says that it withdrew the run"
+	return "the number may be mistyped; " + Why("", nil)
 }
 
 // Fetch asks the source for an accession, and its archive about the runs held
@@ -99,6 +99,19 @@ func Fetch(ctx context.Context, src source.Source, accession string, held []stri
 	return answer, nil
 }
 
+// Why says what is known of a run that the source no longer lists: the word of
+// the archive that withdrew it, the error that kept the archive from being
+// asked, or that it says no such thing.
+func Why(word string, unconfirmed error) string {
+	switch {
+	case word != "":
+		return "the archive withdrew it (" + word + ")"
+	case unconfirmed != nil:
+		return fmt.Sprintf("the archive may have withdrawn it, and could not be asked: %v", unconfirmed)
+	}
+	return "no archive says that it withdrew the run"
+}
+
 // Declared returns the samples and the issues of the source with what the
 // archive says beside them: each withdrawn run is a sample without files under
 // its word, and what is not listed with no word for it is an advisory issue.
@@ -113,7 +126,7 @@ func (a Answer) Declared() ([]model.Sample, []model.ValidationIssue) {
 	if a.Unconfirmed != nil {
 		unknown := slices.DeleteFunc(slices.Clone(a.Missing), func(run string) bool { return a.Withdrawn[run] != "" })
 		if len(unknown) > 0 {
-			issues = append(issues, unlisted(strings.Join(unknown, ", "), fmt.Sprintf("the archive may have withdrawn it, and could not be asked: %v", a.Unconfirmed)))
+			issues = append(issues, unlisted(strings.Join(unknown, ", "), Why("", a.Unconfirmed)))
 		}
 	}
 	return samples, issues

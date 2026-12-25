@@ -18,6 +18,7 @@ import (
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/identity"
 	"github.com/colligo-go/colligo/internal/store"
+	"github.com/colligo-go/colligo/internal/upstream"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -56,9 +57,9 @@ type Asset struct {
 	Confidence string
 }
 
-// Result of a fetch: the files as acquire judged them, the runs the source
-// declares without any file and the records of it that could not be used (each
-// blocking, RELIABILITY.md M6), and the assets of a reference.
+// Result of a fetch: the files as acquire judged them, and what keeps the study
+// from being complete (RELIABILITY.md M6): runs without files, records not
+// usable, and runs and files of the study that the source lists no more.
 type Result struct {
 	Source     string
 	Experiment string
@@ -66,6 +67,8 @@ type Result struct {
 	Files      []acquire.File
 	Empty      []string
 	Rejected   []model.ValidationIssue
+	Unlisted   []store.UnlistedRun
+	Undeclared []secret.Name
 	Report     verifier.Report
 	Assets     []Asset
 	SetChanged *SourceSetError
@@ -240,22 +243,27 @@ func (e *SourceFailedError) Unwrap() error { return e.Err }
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
 	id := req.Source.ID()
 	res := Result{Source: id}
-	fetched, err := req.Source.Fetch(ctx, req.Accession)
+	held, err := run.RunsHeld(ctx, req.Accession)
+	if err != nil {
+		return res, err
+	}
+	answer, err := upstream.Fetch(ctx, req.Source, req.Accession, accessions(held))
 	if errors.Is(err, context.Canceled) {
 		return res, err
 	}
 	if err := run.SaveSource(ctx, store.Source{ID: id, Classification: req.Classification}); err != nil {
 		return res, err
 	}
-	for _, raw := range fetched.Raw {
+	for _, raw := range answer.Raw {
 		if err := run.SaveRawResponse(ctx, req.Accession, raw); err != nil {
 			return res, err
 		}
 	}
-	if err != nil {
+	if err != nil && (answer.Absent == nil || len(held) == 0) {
 		return res, &SourceFailedError{Source: id, Accession: req.Accession, Err: err}
 	}
-	res.Experiment = fetched.Experiment.ID
+	fetched := answer.Fetched
+	res.Experiment, res.Unlisted = fetched.Experiment.ID, unlisted(answer, held)
 	dir, err := experimentDir(opts.Root, id, res.Experiment)
 	if err != nil {
 		return res, err
@@ -269,15 +277,18 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	defer release()
-	declared, err := declare(ctx, run, req, fetched, dir)
+	declared, err := declare(ctx, run, req, fetched, res.Unlisted, dir)
 	if err != nil {
 		return res, err
 	}
 	decl := verifier.Declaration{Source: id, Accession: req.Accession, Samples: declared.samples, Issues: fetched.Issues}
 	got, err := acquire.Download(ctx, net, decl, declared.options(ctx, opts, run))
 	res.Files, res.Empty, res.Rejected, res.Report, res.Complete = got.Files, got.Empty, declared.rejected, got.Report, got.Complete
+	res.Undeclared = declared.undeclared
 	if declared.set.Changed {
 		res.SetChanged = &SourceSetError{Experiment: res.Experiment, Added: declared.set.Added, Removed: declared.set.Removed}
+	}
+	if declared.set.Changed || len(res.Unlisted)+len(res.Undeclared) > 0 {
 		res.Complete = false
 	}
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
@@ -291,6 +302,34 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	return res, declared.saveChecks(ctx, run, res)
+}
+
+func accessions(runs []store.Sample) []string {
+	out := make([]string, len(runs))
+	for i, r := range runs {
+		out[i] = r.Accession
+	}
+	return out
+}
+
+func unlisted(answer upstream.Answer, held []store.Sample) []store.UnlistedRun {
+	missing := map[string]bool{}
+	for _, run := range answer.Missing {
+		missing[run] = true
+	}
+	var out []store.UnlistedRun
+	for _, r := range held {
+		if !missing[r.Accession] {
+			continue
+		}
+		word := answer.Withdrawn[r.Accession]
+		unconfirmed := word == "" && answer.Unconfirmed != nil
+		if unconfirmed && !strings.EqualFold(r.SourceStatus, "public") {
+			word = r.SourceStatus
+		}
+		out = append(out, store.UnlistedRun{Accession: r.Accession, Status: word, Reason: "the source no longer lists it: " + upstream.Why(word, answer.Unconfirmed), Unconfirmed: unconfirmed})
+	}
+	return out
 }
 
 func (d *declaration) markChanged(ctx context.Context, run *store.Run, files []acquire.File) error {
@@ -517,10 +556,11 @@ type declaration struct {
 	samples    []model.Sample
 	current    []model.Sample
 	rejected   []model.ValidationIssue
+	undeclared []secret.Name
 	set        store.SetChange
 }
 
-func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, dir secret.Name) (*declaration, error) {
+func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, unlisted []store.UnlistedRun, dir secret.Name) (*declaration, error) {
 	exp := fetched.Experiment
 	out := &declaration{experiment: exp.ID, accession: req.Accession, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
@@ -589,7 +629,16 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		}
 		out.samples = append(out.samples, s)
 	}
-	return out, nil
+	gone := map[store.SampleID]bool{}
+	for _, u := range unlisted {
+		gone[store.SampleIDFor(exp.ID, u.Accession)] = true
+	}
+	for _, f := range set.Undeclared {
+		if !gone[f.Sample] && req.Source.ID() != "gencode" {
+			out.undeclared = append(out.undeclared, f.Path)
+		}
+	}
+	return out, run.SaveUnlistedRuns(ctx, exp.ID, unlisted)
 }
 
 func recordSwap(ctx context.Context, run *store.Run, experiment string, file store.File, f *acquire.File, re store.Redeclaration) error {
