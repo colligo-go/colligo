@@ -84,8 +84,9 @@ type Results struct {
 }
 
 type Experiment struct {
-	Type    string
-	LeftOut []LeftOut `json:",omitempty"`
+	Type      string
+	Chemistry string    `json:",omitempty"`
+	LeftOut   []LeftOut `json:",omitempty"`
 }
 
 // LeftOut is what the study goes without, and why: a Run, or a File that its
@@ -282,8 +283,9 @@ var schema = map[string]map[string]field{
 		"fields": {kindStrings, nil},
 	},
 	"experiments": {
-		"type":     {kindString, oneOf(library.Types()...)},
-		"left_out": {kindStrings, nil},
+		"type":      {kindString, oneOf(library.Types()...)},
+		"chemistry": {kindString, oneOf(library.Chemistries()...)},
+		"left_out":  {kindStrings, nil},
 	},
 }
 
@@ -424,6 +426,7 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 	case "experiments":
 		var e Experiment
 		text("type", &e.Type)
+		text("chemistry", &e.Chemistry)
 		left := k["left_out"]
 		for i, entry := range left.list {
 			if err := e.leaveOut(entry); err != nil {

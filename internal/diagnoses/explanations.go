@@ -261,6 +261,18 @@ var explanations = map[string]Explanation{
 		Do:      "Read the record of the run. If the type is wrong, correct it under [experiments.<accession>]. If the run is another kind of library, leave it out, with the reason, in left_out. If it is the label of the archive that is wrong, use type = \"generic\", which compares nothing.",
 		Confirm: "Open the run on the archive website and read its library strategy and library source. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession.",
 	},
+	BarcodeReadMissing: {
+		Means:   "The study says that the experiment was made with a kit of 10x. Such a run has two reads: read 1 names the cell and the molecule, and read 2 is the transcript. The source lists only one of them for this run, so nothing downloaded from it could say which cell a read came from.",
+		Why:     "When the run was deposited, one of its reads was marked as technical, or a BAM was given instead of FASTQ files, and the archive made a file only of the read it took for the biological one. The other read is usually still in the file that the NCBI distributes, or in the one deposited.",
+		Do:      "Write every read of the run from the file of the NCBI, with 'fasterq-dump --split-files --include-technical <run>', or look for the deposited files at the ENA. Keep them in the study with 'colligo adopt', and leave the run out of the download, with the reason, in left_out. If the experiment was not made with 10x, take chemistry off its section.",
+		Confirm: "Open the run on the archive website: it lists one FASTQ file where two are needed. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession, and the deposited files are in the column submitted_ftp.",
+	},
+	ChemistryMismatch: {
+		Means:   "Read 1 of the run does not fit the kit of 10x that the study declares. Read 1 begins with 16 bases that name the cell, and then with a UMI, which tells the copies of one molecule apart. The UMI has 10 bases in the kits 3' v2 and 5' v1 and v2, and 12 in the later ones. The files are intact; what the study says of them does not hold.",
+		Why:     "The text of a study can name the wrong kit, and a study can join runs of two kits. A pipeline that is told the wrong one cuts the UMI in the wrong place and looks for the cells in the wrong list. It ends without an error, and its counts are wrong. Colligo tells the kits apart by the length of read 1, and by where the T that follow the UMI begin.",
+		Do:      "Declare the chemistry that the reads show, and give the same one to the pipeline. When the study joins two kits, fetch each sample or run by its own number, each with its own section [experiments.<accession>]. If you are sure of the kit, take chemistry off, and nothing compares it.",
+		Confirm: "Look at the bases after the UMI of 10: 'zcat <run>_1.fastq.gz | head -400000 | awk 'NR%4==2' | cut -c27-31 | sort | uniq -c | sort -rn | head'. No bases at all, or many lines that begin with TT, mean a UMI of 10. Two bases of any kind, and then nothing or TTT, mean one of 12.",
+	},
 	SourceRunFailed: {
 		Means:   "This file belongs to a run that failed against the source. The file may be fine on its own, but none of the files of the run can be trusted alone.",
 		Why:     "A run is judged as a whole. The failure is in the totals or the status of the run, not in one file.",

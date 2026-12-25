@@ -145,6 +145,34 @@ func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
 	}
 }
 
+func TestAnExperimentTakesOnlyTheChemistriesThatAreTold(t *testing.T) {
+	declaring := func(chemistry string) (Config, error) {
+		return Parse([]byte("[experiments.GSE1]\ntype = \"singlecell\"\nchemistry = \""+chemistry+"\"\n"), base)
+	}
+	hashes := map[string]bool{}
+	for _, chemistry := range library.Chemistries() {
+		cfg, err := declaring(chemistry)
+		if err != nil || cfg.Experiments["GSE1"].Chemistry != chemistry {
+			t.Errorf("%s: %+v (%v)", chemistry, cfg.Experiments, err)
+		}
+		hash, err := cfg.Hash()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes[hash] = true
+	}
+	if len(hashes) != len(library.Chemistries()) {
+		t.Errorf("%d hashes of %d configurations: a chemistry changes what is verified", len(hashes), len(library.Chemistries()))
+	}
+	for _, chemistry := range []string{"v3", "SC3PV3", "SC3Pv1", ""} {
+		_, err := declaring(chemistry)
+		var key *KeyError
+		if !errors.As(err, &key) || key.Line != 3 || key.Entry != "chemistry" || key.Reason != "must be one of SC3Pv2, SC5P-PE, SC5P-R2, SC3Pv3, SC3Pv4, SC5P-PE-v3, SC5P-R2-v3, ARC-v1" {
+			t.Errorf("%q: %v", chemistry, err)
+		}
+	}
+}
+
 func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 	cases := map[string]struct {
 		src  string

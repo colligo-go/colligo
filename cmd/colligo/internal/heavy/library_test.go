@@ -10,7 +10,7 @@ import (
 
 const (
 	notOfItsType = "  ✗ SRR0000012  library_mismatch: The source calls the library of run SRR0000012 ATAC-seq (GENOMIC), but the study declares the type rnaseq.\n"
-	wayOutOfType = "the source calls a run above another kind of library than the type of its experiment; correct type in [experiments.<accession>], or name the run in left_out, as colligo fetch -h shows"
+	misfit       = "a run above does not fit what the study declares; correct type or chemistry in [experiments.<accession>], or name the run in left_out, as colligo fetch -h shows"
 )
 
 func (c *cli) typed(experiment, lines string) {
@@ -34,7 +34,7 @@ func TestFetchSaysThatARunIsNotOfTheTypeAndDownloadsNothing(t *testing.T) {
 	c := mixedSeries(t)
 	for _, args := range [][]string{{"GSE100"}, {"--quiet", "GSE100"}} {
 		code, stdout, stderr := c.fetch(append([]string{"--config", c.conf}, args...)...)
-		if want := "colligo fetch ena:GSE100 (GSE100): 0 of 2 files done, and nothing was downloaded\n" + notOfItsType + "the study is incomplete: " + wayOutOfType + "\n"; code != verifier.ExitIncomplete || stdout != want {
+		if want := "colligo fetch ena:GSE100 (GSE100): 0 of 2 files done, and nothing was downloaded\n" + notOfItsType + "the study is incomplete: " + misfit + "\n"; code != verifier.ExitIncomplete || stdout != want {
 			t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 		}
 	}
@@ -48,7 +48,7 @@ func TestFetchSaysThatARunIsNotOfTheTypeAndDownloadsNothing(t *testing.T) {
 	_, stdout, _ = c.status("--config", c.conf)
 	contains(t, stdout,
 		"  blocking  library_mismatch  ena:GSE100: SRR0000012: ATAC-seq (GENOMIC), and the study declares rnaseq\n",
-		"INCOMPLETE  a run of the study is not of the type that its experiment declares  exit 0")
+		"INCOMPLETE  a run of the study does not fit the type or the chemistry that its experiment declares  exit 0")
 
 	c.typed("GSE100", "type = \"rnaseq\"\nleft_out = [\"SRR0000012: ATAC-seq\"]\n")
 	if code, stdout, _ := c.fetch("--config", c.conf, "GSE100"); code != verifier.ExitOK || !strings.Contains(stdout, "1 of 1 files done, without SRR0000012\n") {
@@ -62,7 +62,7 @@ func TestFetchSaysThatARunIsNotOfTheTypeAndDownloadsNothing(t *testing.T) {
 func TestAPermissiveFetchDownloadsARunThatIsNotOfTheTypeAndSaysIt(t *testing.T) {
 	c := mixedSeries(t)
 	code, stdout, stderr := c.fetch("--config", c.conf, "--permissive", "GSE100")
-	if want := "colligo fetch ena:GSE100 (GSE100): 2 of 2 files done\n" + notOfItsType + "the study is incomplete: " + wayOutOfType + "\n"; code != verifier.ExitOK || stdout != want {
+	if want := "colligo fetch ena:GSE100 (GSE100): 2 of 2 files done\n" + notOfItsType + "the study is incomplete: " + misfit + "\n"; code != verifier.ExitOK || stdout != want {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	c.ena.Fail("SRR0000011", "SRR0000011.fastq.gz", 404)
@@ -82,7 +82,7 @@ func TestRecheckSaysThatARunIsNotOfTheTypeDeclaredNow(t *testing.T) {
 	}
 	c.typed("GSE100", "type = \"rnaseq\"\n")
 	code, stdout, _ := c.recheck()
-	if want := "colligo recheck ena:GSE100 (GSE100): 2 of 2 files as the source declares them now\n" + notOfItsType + "✗ NOT OF THE TYPE DECLARED  " + wayOutOfType + "  exit 3\n"; code != verifier.ExitIncomplete || stdout != want {
+	if want := "colligo recheck ena:GSE100 (GSE100): 2 of 2 files as the source declares them now\n" + notOfItsType + "✗ NOT AS DECLARED  " + misfit + "  exit 3\n"; code != verifier.ExitIncomplete || stdout != want {
 		t.Errorf("exit %d\n%s", code, stdout)
 	}
 	c.ena.Withdraw("SRR0000011", "suppressed")

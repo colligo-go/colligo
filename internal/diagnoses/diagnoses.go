@@ -55,6 +55,8 @@ const (
 	SourceFieldEmpty        = "source_field_empty"
 	SourceRunFailed         = "source_run_failed"
 	LibraryMismatch         = "library_mismatch"
+	BarcodeReadMissing      = "barcode_read_missing"
+	ChemistryMismatch       = "chemistry_mismatch"
 )
 
 type Entry struct {
@@ -332,11 +334,30 @@ var catalogue = []Entry{
 		Action:      "Correct type in [experiments.<accession>], or leave the run out with left_out. If it is the label at the source that is wrong, the type generic compares nothing.",
 	},
 	{
+		ID: BarcodeReadMissing, Mode: "M17", Severity: model.Blocking,
+		Observation: "The chemistry {declared} needs the read with the cell barcodes and the one with the transcript, but for run {detail} the source lists {observed}.",
+		Cause:       "The archive made a FASTQ file of only one of the two reads; the other is in the file as it was deposited, or was never deposited.",
+		Action:      "Take both reads from the file that the NCBI distributes, or from the one deposited, and keep them with colligo adopt; and leave the run out with left_out. If the study is not of 10x, take chemistry off.",
+	},
+	{
+		ID: ChemistryMismatch, Mode: "M17", Severity: model.Blocking,
+		Observation: "The read 1 of run {detail} has {observed}, but the study declares the chemistry {declared}.",
+		Cause:       "The chemistry in the configuration is wrong, as the text of a study can be, or the study holds runs of more than one kit.",
+		Action:      "Correct chemistry in [experiments.<accession>], and give the same one to the pipeline. A run of another kit is left out with left_out, or fetched by its own number, with a section of its own.",
+	},
+	{
 		ID: SourceFieldEmpty, Mode: "M15", Severity: model.Advisory,
 		Observation: "The source record for {detail} is incomplete: {observed}.",
 		Cause:       "The archive left a field of the run empty; the comparison that needs it is skipped, not failed.",
 		Action:      "No action is needed for the data; the report says which comparison was not made.",
 	},
+}
+
+// Misdeclared reports whether id says that a run is not what the study declares
+// it to be (RELIABILITY.md M17). It is no fault of the files of the run.
+func Misdeclared(id string) bool {
+	e, _ := Lookup(id)
+	return e.Mode == "M17"
 }
 
 func Lookup(id string) (Entry, bool) {

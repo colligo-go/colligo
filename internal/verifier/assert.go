@@ -40,6 +40,7 @@ func AssertionIDs() []string {
 		diagnoses.LockMismatch, diagnoses.LockFieldMismatch,
 		diagnoses.SourceStatus, diagnoses.SourceAccessionUnlisted, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 		diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed, diagnoses.LibraryMismatch,
+		diagnoses.BarcodeReadMissing, diagnoses.ChemistryMismatch,
 	}
 }
 
@@ -333,8 +334,10 @@ func formatStage(res facts.Result, declared string) []model.Assertion {
 }
 
 type recordsFact struct {
-	Records int64 `json:"records"`
-	Bases   int64 `json:"bases"`
+	Records  int64         `json:"records"`
+	Bases    int64         `json:"bases"`
+	Lengths  map[int]int64 `json:"length_histogram"`
+	Overflow int64         `json:"length_overflow"`
 }
 
 func recordsOf(res facts.Result) (recordsFact, bool) {

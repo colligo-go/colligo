@@ -266,7 +266,7 @@ The tool the community adopts works with one command and shows up where the user
 
 The same principle holds for study metadata:
 
-- **Single-cell chemistry:** R1 length and barcodes against whitelists reveal the chemistry; a divergence from the declared one stops before alignment.
+- **Single-cell chemistry:** the length of read 1, and where the T after the UMI begin, reveal how long the UMI is; a divergence from the declared kit stops before alignment. The barcode whitelists would tell more kits apart and are not used: they come with Cell Ranger, hold millions of barcodes and change with each kit, while the UMI is what a pipeline cuts wrong.
 - **GEO supplementary matrix:** columns against the list of GSMs, gene ID namespace against the declared genome.
 - **Duplicate across accessions:** identical content shows up for free because facts are indexed by root.
 
@@ -371,6 +371,8 @@ Pluggable profiles over an agnostic core, plus `generic` as a fallback without a
 | `generic`    | Unknown                                             | Any                           | No              |
 
 The type is held to what the source declares before anything is downloaded (session 5.12): a run whose library strategy, or whose material, is of another type stops the whole experiment (SPEC §16, "The type of an experiment"). The type is asked for and never deduced from the source, because its labels are wrong often enough: a guess would be as wrong as they are, and nothing would be left to compare with it. The comparison is strict in what the source names and silent in what it does not, since `OTHER` is what a depositor chooses when no name fits. The whole experiment stops, and not the one run, because the two mistakes look the same from here: a run of another kind in the study, or a wrong type for the study. Only the user can tell them apart, and has written neither down yet.
+
+The chemistry of a 10x experiment is asked for in the same way (session 5.12), and compared with the reads and not with the protocol of the study, since the protocol is what names the wrong kit. It is a key of its own and not a type for each kit: only the length of the UMI differs between them, and a study that knows no kit is still `singlecell`.
 
 `atacseq`, `methylation` and `wgs` left v1 for `BACKLOG.md`. Not because they are hard — the pattern is the same — but because no active project uses them, and a type built speculatively is a type not tested against reality.
 

@@ -24,6 +24,28 @@ func Types() []string {
 	return []string{rnaSeq, singleCell, tabular, reference, structure, chipSeq, generic}
 }
 
+var (
+	umi10 = []string{"SC3Pv2", "SC5P-PE", "SC5P-R2"}
+	umi12 = []string{"SC3Pv3", "SC3Pv4", "SC5P-PE-v3", "SC5P-R2-v3", "ARC-v1"}
+)
+
+// Chemistries are the kits of 10x that a study may declare, by the names of Cell
+// Ranger. Read 1 of each begins with a cell barcode of 16 bases and a UMI.
+func Chemistries() []string { return slices.Concat(umi10, umi12) }
+
+// UMI is how many bases the UMI of a chemistry has.
+func UMI(chemistry string) int {
+	if slices.Contains(umi10, chemistry) {
+		return 10
+	}
+	return 12
+}
+
+// WithUMI are the chemistries whose UMI has that many bases.
+func WithUMI(bases int) []string {
+	return slices.DeleteFunc(Chemistries(), func(c string) bool { return UMI(c) != bases })
+}
+
 // Contradicts reports whether the source of run calls it another kind of library
 // than typ. A strategy that is OTHER, or not declared, names nothing, and only
 // the material tells then.

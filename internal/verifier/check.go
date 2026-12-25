@@ -115,6 +115,7 @@ func evaluatedIDs() []string {
 			diagnoses.LockMismatch, diagnoses.LockFieldMismatch,
 			diagnoses.SourceStatus, diagnoses.SourceAccessionUnlisted, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 			diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed, diagnoses.LibraryMismatch,
+			diagnoses.BarcodeReadMissing, diagnoses.ChemistryMismatch,
 			diagnoses.InputPartial, diagnoses.InputSRA, diagnoses.InputAlignment, diagnoses.InputArchive:
 		default:
 			ids = append(ids, id)

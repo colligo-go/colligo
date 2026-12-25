@@ -79,20 +79,21 @@ func TestAnExperimentTakesTheTypeThatIsDeclaredAndKeepsItWhenNoneIs(t *testing.T
 	}
 }
 
-func TestAMistypedRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
+func TestAMisdeclaredRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
 	d := newDeclaring(t)
 	ctx := context.Background()
 	if err := d.run.saveDiscrepancy(ctx, Discrepancy{Experiment: "PRJ1", Field: "source_row_rejected", Declared: "SRR9", Severity: model.Blocking}); err != nil {
 		t.Fatal(err)
 	}
-	for _, runs := range [][]string{{"SRR1", "SRR2"}, {"SRR2", "SRR3"}, nil} {
-		var found []Discrepancy
+	hic := Discrepancy{Experiment: "PRJ1", Field: "library_mismatch", Declared: "SRR1", Observed: "Hi-C", Severity: model.Blocking}
+	alone := Discrepancy{Experiment: "PRJ1", Field: "barcode_read_missing", Declared: "SRR2", Observed: "only SRR2.fastq.gz", Severity: model.Blocking}
+	short := Discrepancy{Experiment: "PRJ1", Field: "chemistry_mismatch", Declared: "SRR3", Observed: "26 bases", Severity: model.Blocking}
+	for _, found := range [][]Discrepancy{{hic, alone, short}, {alone, short}, {short, hic}, nil} {
 		want := []string{"source_row_rejected SRR9"}
-		for _, run := range runs {
-			found = append(found, Discrepancy{Experiment: "PRJ1", Field: "library_mismatch", Declared: run, Observed: "Hi-C", Severity: model.Blocking})
-			want = append(want, "library_mismatch "+run+" Hi-C")
+		for _, f := range found {
+			want = append(want, f.Field+" "+f.Declared+" "+f.Observed)
 		}
-		if err := d.run.SaveMistypedRuns(ctx, "PRJ1", found); err != nil {
+		if err := d.run.SaveMisdeclaredRuns(ctx, "PRJ1", found); err != nil {
 			t.Fatal(err)
 		}
 		if got := d.open(); !slices.Equal(got, want) {
@@ -100,7 +101,7 @@ func TestAMistypedRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
 		}
 	}
 	var rows int
-	if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies WHERE field = 'library_mismatch'`).Scan(&rows); err != nil || rows != 3 {
+	if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies WHERE field <> 'source_row_rejected'`).Scan(&rows); err != nil || rows != 4 {
 		t.Errorf("%d rows (%v): a run found again keeps the row it has", rows, err)
 	}
 }

@@ -29,10 +29,11 @@ import (
 const recheckHelp = `usage: colligo recheck --upstream [flags] [<source>:<accession>...]
 
 Asks the source of each experiment again what it declares, and compares that
-with what the study holds: whether it still lists every run, calls it public
-and of the type that the configuration declares, the set of files, and the size
-and the checksum of each one. It downloads nothing and reads no file, so it
-costs little to run every week; colligo verify is what reads the files again.
+with what the study holds: whether it still lists every run and calls it public,
+whether each one fits the type and the chemistry that the configuration declares,
+the set of files, and the size and the checksum of each one. It downloads nothing
+and reads no file, so it costs little to run every week; colligo verify is what
+reads the files again.
 
 Without an accession, every experiment that colligo fetch recorded is asked.
 What a recheck finds stays open in the study, and colligo status lists it,
@@ -49,9 +50,9 @@ exit codes:
      fetch recorded in the study, or another colligo process is working on it
   2  fatal: a source could not be read, or the database failed
   3  blocking: a source withdrew or no longer lists a run, or declares other
-     files or another content; a run is not of the type declared; a file that
-     the source declares is not downloaded; nothing could be asked; or the
-     clock is behind the last event of the study
+     files or another content; a run does not fit the type or the chemistry
+     declared; a file that the source declares is not downloaded; nothing could
+     be asked; or the clock is behind the last event of the study
   4  interrupted: what the sources already asked said is recorded
 
 flags:
@@ -155,7 +156,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	code := verifier.ExitOK
 	var results []outcome
 	for _, t := range targets {
-		res, err := fetch.Recheck(ctx, st, run, t.request(adapter(t.source, net, cfg), cfg), cfg.Study.DB.Dir())
+		res, err := fetch.Recheck(ctx, run, t.request(adapter(t.source, net, cfg), cfg), cfg.Study.DB.Dir())
 		o := outcome{target: t, result: res, err: err}
 		results = append(results, o)
 		code = worse(code, o.code(s.permissive))
@@ -227,7 +228,7 @@ func emitRecheck(w io.Writer, results []outcome, notAsked []string, code int, s 
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message)
 		}
-		lines = append(append(lines, others...), leftOutLines(e.LeftOut)...)
+		lines = slices.Concat(lines, others, untoldLines(e.Untold), leftOutLines(e.LeftOut))
 	}
 	if !s.quiet {
 		for _, token := range notAsked {
@@ -253,12 +254,12 @@ func recheckVerdict(doc recheckDoc, permissive bool) string {
 		exit += " (--permissive)"
 	}
 	var left []manifest.LeftOut
-	failed, gone, mistyped, changed, incomplete := false, false, false, false, false
+	failed, gone, misdeclared, changed, incomplete := false, false, false, false, false
 	for _, e := range doc.Experiments {
 		left = append(left, e.LeftOut...)
 		failed = failed || e.Error != ""
 		gone = gone || len(e.Unlisted)+len(e.Undeclared) > 0 || slices.ContainsFunc(e.Failed, func(f failedRunDoc) bool { return f.ID == diagnoses.SourceStatus })
-		mistyped = mistyped || e.mistyped()
+		misdeclared = misdeclared || e.misdeclared()
 		changed = changed || e.SourceSet != nil || slices.ContainsFunc(e.Files, func(f fileDoc) bool { return f.Status == model.StatusDone && f.Error != "" })
 		incomplete = incomplete || !e.Complete
 	}
@@ -271,8 +272,8 @@ func recheckVerdict(doc recheckDoc, permissive bool) string {
 		return "✗ NOTHING ASKED  no experiment of the study came from colligo fetch  " + exit
 	case gone:
 		return "✗ CHANGED  a source withdrew, or no longer lists, part of what the study holds; to go on without it, name it in left_out, as colligo fetch -h shows  " + exit
-	case mistyped:
-		return "✗ NOT OF THE TYPE DECLARED  " + correctType + "  " + exit
+	case misdeclared:
+		return "✗ NOT AS DECLARED  " + correctDeclaration + "  " + exit
 	case changed:
 		return "✗ CHANGED  a source declares other files, or another content, than it did; colligo fetch downloads what is new  " + exit
 	case incomplete:

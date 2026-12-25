@@ -47,6 +47,22 @@ func TestATypeIsContradictedOnlyByWhatTheSourceNames(t *testing.T) {
 	}
 }
 
+func TestAChemistrySaysHowLongItsUMIIs(t *testing.T) {
+	kits := map[string]int{"SC3Pv2": 10, "SC5P-PE": 10, "SC5P-R2": 10, "SC3Pv3": 12, "SC3Pv4": 12, "SC5P-PE-v3": 12, "SC5P-R2-v3": 12, "ARC-v1": 12}
+	if got := Chemistries(); len(got) != len(kits) {
+		t.Errorf("chemistries %v", got)
+	}
+	for _, kit := range Chemistries() {
+		length := UMI(kit)
+		if length != kits[kit] {
+			t.Errorf("%s has a UMI of %d, want %d", kit, length, kits[kit])
+		}
+		if !slices.Contains(WithUMI(length), kit) || slices.Contains(WithUMI(22-length), kit) {
+			t.Errorf("%s: with a UMI of %d %v, with the other %v", kit, length, WithUMI(length), WithUMI(22-length))
+		}
+	}
+}
+
 func TestTheTypesAreTheOnesOfTheDesign(t *testing.T) {
 	if got, want := Types(), []string{"rnaseq", "singlecell", "tabular", "reference", "structure", "chipseq", "generic"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)

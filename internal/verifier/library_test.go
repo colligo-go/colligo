@@ -54,7 +54,7 @@ func TestWhatASourceDeclaresOfARunIsJudgedWithoutItsFiles(t *testing.T) {
 	bad := sample("SRR2", "SINGLE", "suppressed", nil, nil)
 	bad.LibraryStrategy = "Hi-C"
 	decl := Declaration{Source: "ena", Accession: "PRJ1", Type: "rnaseq", Samples: []model.Sample{good, bad}}
-	rep, full := CheckRuns(decl), against(t, decl)
+	rep, full := CheckRuns(decl, nil), against(t, decl)
 	if len(rep.Files) != 0 || rep.Source.ID != "ena" || rep.Source.Accession != "PRJ1" || len(rep.Source.Runs) != 2 {
 		t.Fatalf("%+v", rep)
 	}
@@ -63,7 +63,7 @@ func TestWhatASourceDeclaresOfARunIsJudgedWithoutItsFiles(t *testing.T) {
 			t.Errorf("%s: %+v, and with its files %+v", run.Accession, run.Assertions, full.Source.Runs[i].Assertions)
 		}
 	}
-	if CheckRuns(Declaration{Type: "rnaseq", Samples: []model.Sample{good}}).ExitCode(false) != ExitOK || rep.ExitCode(false) != ExitIncomplete {
+	if CheckRuns(Declaration{Type: "rnaseq", Samples: []model.Sample{good}}, nil).ExitCode(false) != ExitOK || rep.ExitCode(false) != ExitIncomplete {
 		t.Errorf("exit %d", rep.ExitCode(false))
 	}
 }

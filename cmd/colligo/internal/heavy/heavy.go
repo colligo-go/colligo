@@ -93,13 +93,17 @@ the configuration says that the study goes without it, and why:
   left_out = ["ERR0000002: suppressed by the archive"]
 
 An experiment may declare its type: rnaseq, singlecell, chipseq, tabular,
-reference, structure or generic, which fits any run. When the source calls a run
-another kind of library, nothing of the experiment is downloaded until the type
-is corrected or the run is left out:
+reference, structure or generic, which fits any run. One made with a kit of 10x
+may declare its chemistry, by the name that Cell Ranger gives it: SC3Pv2, SC3Pv3,
+SC3Pv4, SC5P-PE, SC5P-R2, SC5P-PE-v3, SC5P-R2-v3 or ARC-v1. While the source
+calls a run another kind of library, or lists no read with its cell barcodes, or
+a read 1 that arrived shows another UMI, nothing more of the experiment is
+downloaded: correct what is declared, or leave the run out:
 
   [experiments.GSE12345]
-  type     = "rnaseq"
-  left_out = ["SRR0000002: ATAC-seq"]
+  type      = "singlecell"
+  chemistry = "SC3Pv3"
+  left_out  = ["SRR0000002: ATAC-seq"]
 
 exit codes:
   0  every file is done and nothing blocking is pending
@@ -109,7 +113,8 @@ exit codes:
   2  fatal: a file, the disk or the database failed
   3  blocking: a file is not done, a check failed, the source no longer lists
      a run or a file of the study, a record of the source could not be used,
-     a run is not of the type declared, or a release is not confirmed
+     a run does not fit the type or the chemistry declared, or a release is
+     not confirmed
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -132,7 +137,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.debug, "debug", false, "log each request and each step of each download to standard error; never a response body")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
-	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures, and download the runs that are not of the type declared too; the study is still incomplete")
+	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures, and download the runs that do not fit the type or the chemistry declared too; the study is still incomplete")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	accessions, err := doors.Parse(fs, args)
@@ -370,8 +375,9 @@ func sourcesOf(targets []target, adapter func(string, transport.Transport, confi
 }
 
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
-	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: cfg.Experiments[t.accession].Type}
-	for _, l := range cfg.Experiments[t.accession].LeftOut {
+	declared := cfg.Experiments[t.accession]
+	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry}
+	for _, l := range declared.LeftOut {
 		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
 	}
 	return req
@@ -622,9 +628,11 @@ type experimentDoc struct {
 	Rejected   []rejectedDoc      `json:"records_rejected,omitempty"`
 	Unlisted   []unlistedDoc      `json:"runs_not_listed,omitempty"`
 	Undeclared []secret.Name      `json:"files_not_declared,omitempty"`
+	Untold     []untoldDoc        `json:"chemistry_not_confirmed,omitempty"`
 	LeftOut    []manifest.LeftOut `json:"left_out"`
 	Assets     []assetDoc         `json:"assets,omitempty"`
 	SourceSet  *setDoc            `json:"source_set_changed,omitempty"`
+	heldBack   bool
 }
 
 type failedRunDoc struct {
@@ -643,6 +651,12 @@ type unlistedDoc struct {
 	Reason string `json:"reason"`
 }
 
+type untoldDoc struct {
+	Run       string `json:"run"`
+	Chemistry string `json:"chemistry"`
+	Reason    string `json:"reason"`
+}
+
 type setDoc struct {
 	Added   []secret.Name `json:"added"`
 	Removed []secret.Name `json:"removed"`
@@ -658,7 +672,7 @@ type fetchDoc struct {
 func document(results []outcome, code int) fetchDoc {
 	doc := fetchDoc{SchemaVersion: 1, ExitCode: code, Experiments: []experimentDoc{}}
 	for _, o := range results {
-		e := experimentDoc{Source: o.target.source, Accession: o.target.accession, Experiment: o.result.Experiment, Complete: o.err == nil && o.result.Complete, Files: []fileDoc{}, LeftOut: []manifest.LeftOut{}}
+		e := experimentDoc{Source: o.target.source, Accession: o.target.accession, Experiment: o.result.Experiment, Complete: o.err == nil && o.result.Complete, Files: []fileDoc{}, LeftOut: []manifest.LeftOut{}, heldBack: o.result.HeldBack}
 		if o.err != nil {
 			e.Error = o.err.Error()
 		}
@@ -689,7 +703,7 @@ func document(results []outcome, code int) fetchDoc {
 		for _, r := range o.result.Unlisted {
 			e.Unlisted = append(e.Unlisted, unlistedDoc{Run: r.Accession, Status: r.Status, Reason: r.Reason})
 		}
-		e.Undeclared = o.result.Undeclared
+		e.Undeclared, e.Untold = o.result.Undeclared, untold(o.result.Report.Source)
 		for _, l := range o.result.LeftOut {
 			e.LeftOut = append(e.LeftOut, manifest.LeftOut{Experiment: o.result.Experiment, Run: l.Run, File: l.File, Reason: l.Reason})
 		}
@@ -704,6 +718,35 @@ func document(results []outcome, code int) fetchDoc {
 	return doc
 }
 
+func untold(src *verifier.SourceReport) []untoldDoc {
+	if src == nil {
+		return nil
+	}
+	var out []untoldDoc
+	for _, run := range src.Runs {
+		for _, a := range run.Assertions {
+			if a.ID != diagnoses.ChemistryMismatch {
+				continue
+			}
+			switch a.SkippedBy {
+			case verifier.UMINotShown:
+				out = append(out, untoldDoc{run.Accession, a.Declared, "its read 1 does not show how long the UMI is"})
+			case verifier.NoBarcodeFact:
+				out = append(out, untoldDoc{run.Accession, a.Declared, "an older version of Colligo read its read 1, and colligo fetch reads it again"})
+			}
+		}
+	}
+	return out
+}
+
+func untoldLines(runs []untoldDoc) []string {
+	lines := make([]string, len(runs))
+	for i, r := range runs {
+		lines[i] = fmt.Sprintf("  ? %s  the chemistry %s is not confirmed: %s", r.Run, r.Chemistry, r.Reason)
+	}
+	return lines
+}
+
 func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	doc := document(results, code)
 	if s.jsonOut {
@@ -713,14 +756,13 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	var lines []string
 	var left []manifest.LeftOut
-	mistyped, gone, empty, unconfirmed, failed, moves := false, false, false, false, false, false
+	misdeclared, gone, empty, unconfirmed, failed, moves := false, false, false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			moves = true
 			continue
 		}
-		heldBack := e.mistyped() && !s.permissive
 		done, held, inferred := 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
@@ -734,7 +776,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 				}
 				continue
 			}
-			if heldBack && f.Error == "" {
+			if e.heldBack && f.Error == "" {
 				continue
 			}
 			problem := string(f.Status)
@@ -756,10 +798,10 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			empty = true
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s (%s): the source lists no %s to download", e.Source, e.Accession, e.Experiment, nothingListed(e.Source)))
 			continue
-		case done < held && !heldBack:
+		case done < held && (s.permissive || !e.misdeclared()):
 			moves = true
-		case e.mistyped():
-			mistyped = true
+		case e.misdeclared():
+			misdeclared = true
 		case len(e.Unlisted)+len(e.Undeclared) > 0:
 			gone = true
 		case len(e.Empty) > 0:
@@ -773,7 +815,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		}
 		left = append(left, e.LeftOut...)
 		line := fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut))
-		if heldBack {
+		if e.heldBack {
 			line += ", and nothing was downloaded"
 		}
 		lines = append(lines, line)
@@ -782,7 +824,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = append(append(lines, problems...), leftOutLines(e.LeftOut)...)
+			lines = slices.Concat(lines, problems, untoldLines(e.Untold), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
 				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
@@ -791,15 +833,15 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	if code == verifier.ExitOK && slices.ContainsFunc(doc.Experiments, func(e experimentDoc) bool { return !e.Complete }) {
 		code = verifier.ExitIncomplete
 	}
-	last := verdict(code, stuck(mistyped, gone, empty, unconfirmed, failed, moves))
+	last := verdict(code, stuck(misdeclared, gone, empty, unconfirmed, failed, moves))
 	if code == verifier.ExitOK {
 		last += leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
 }
 
-func (e experimentDoc) mistyped() bool {
-	return slices.ContainsFunc(e.Failed, func(f failedRunDoc) bool { return f.ID == diagnoses.LibraryMismatch })
+func (e experimentDoc) misdeclared() bool {
+	return slices.ContainsFunc(e.Failed, func(f failedRunDoc) bool { return diagnoses.Misdeclared(f.ID) })
 }
 
 func sourceLines(e experimentDoc) []string {
@@ -868,15 +910,15 @@ func nothingListed(source string) string {
 	return "file"
 }
 
-const correctType = "the source calls a run above another kind of library than the type of its experiment; correct type in [experiments.<accession>], or name the run in left_out, as colligo fetch -h shows"
+const correctDeclaration = "a run above does not fit what the study declares; correct type or chemistry in [experiments.<accession>], or name the run in left_out, as colligo fetch -h shows"
 
-func stuck(mistyped, gone, empty, unconfirmed, failed, moves bool) string {
+func stuck(misdeclared, gone, empty, unconfirmed, failed, moves bool) string {
 	const again, wayOut = ", and running colligo fetch again will not change that", "; to go on without it, name it in left_out, as colligo fetch -h shows"
 	switch {
 	case moves:
 		return ""
-	case mistyped:
-		return correctType
+	case misdeclared:
+		return correctDeclaration
 	case gone:
 		return "the source no longer lists a run or a file above" + again + wayOut
 	case empty:
