@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 5 — Watching the source, GEO, two-phase validation.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Nothing outside Slice 5 should be built yet.
+> **Current slice: 6 — Reference, `compat` and the first restricted source.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. The code of Slice 5 is complete, and it is released with Slice 6. Nothing outside Slice 6 should be built yet.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -144,7 +144,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation (current)
+## Slice 5 — Watching the source, GEO, two-phase validation (complete, not released)
 
 Scope:
 
@@ -164,9 +164,9 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ---
 
-## Slice 6 — Reference, `compat` and the first restricted source
+## Slice 6 — Reference, `compat` and the first restricted source (current)
 
-It begins before the release of Slice 5: the trial on real data of both and one release, `v0.6.0`, close them together.
+The trial on real data of slices 5 and 6 and one release, `v0.6.0`, close the two together.
 
 Scope:
 
