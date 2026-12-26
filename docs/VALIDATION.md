@@ -236,10 +236,31 @@ Before session 4.5 the second night ended with exit 0 and "every file under cust
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
 
+## ENCODE
+
+On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.
+
+| Experiment | Files | Command | Outcome |
+| --- | --- | --- | --- |
+| `ENCSR957EIW`, scRNA-seq | 2, not paired | `fetch`, killed and run again; `recheck --upstream`; `get --connections 4` | complete, nothing changed, exit 0 each time |
+| the same, as `type = "rnaseq"` | none | `fetch` | `library_mismatch`, since the portal calls it single cell; nothing downloaded, exit 3 |
+| `ENCSR196XJS`, RNA-seq | 1 pair | `get`, then `check` with `--source`, `--samplesheet` and `--lock` | the pair is one run with the number of its read 1, exit 0 each time |
+| `ENCSR548JRH`, snRNA-seq | 2, each with its index reads | `get` | 2 runs of 2 files, exit 0; no samplesheet, since a line of nf-core/rnaseq takes one file or one pair |
+| `ENCSR272VVI`, pooled clones | 1 pair with its index reads, of 10 runs | `check --source` | the three files are one run and match; exit 3 for the runs that are not there |
+| `ENCSR196VDE`, DNase-seq | 1 archived pair, of 6 runs | `check --source` | the two files are `verified`, with the advisory `source_archived`; exit 3 for the runs that are not there |
+| `ENCSR979ZJS`, DNase-seq | 1 revoked pair, of 3 runs | `check --source` | `source_status`, exit 3: the two files are `invalid`, though their MD5 is the published one |
+| `ENCSR472SEY` | 8 revoked files, 20 bytes and no read each | `check --source` | `source_status` too, and `format_unknown`, exit 3 |
+
+- **A download that is cut.** `fetch` was killed with SIGKILL after 10 s, with the first group of both files `verified`. The second run asked for `bytes=8388608-` of each, over an address that the portal signed anew, and ended with exit 0 in 17 s. `status` says `COMPLETE AND VERIFIED`, and `verify --deep` read both again.
+- **Several connections.** Each group is one request to the portal, which signs an address for it, and the first byte came after 0.4 to 0.9 s. So a download may take longer than the 36 hours that a signature lasts.
+- **A file replaced at the source.** The storage behind the portal answers a `Range` with the `ETag` of the file in `If-Range` with `206`, and with any other value with `200` and the whole file, which the transport treats as `superseded` (SPEC §11).
+- **The signature** is in none of the `--debug` logs of these runs.
+- **The recorded answers.** The 12 searches that the weekly job repeats were asked once by hand, and none had changed.
+
 ## MultiQC
 
 The plugin was run on the `--json` of real runs: verified with and without `--source`, a renamed file, the advisory (`ERR5060520`, and the collapsed mate without a source) and the blocking case with `--permissive`. Only verified reports show `verified`; the advisory and the failed ones show their own state, the failed one also when its exit code is 0. The MD5 check column reads `not compared` for the decompressed copies and never `matched`. Reads and Bases appear for each file.
 
 ## Not covered
 
-No run with a real index-read file was found in the ENA, so index reads are not measured. Nothing here ran on macOS, on Windows or on a network filesystem.
+No run with a real index-read file was found in the ENA, so the only index reads measured are the ones of ENCODE. Nothing here ran on macOS, on Windows or on a network filesystem.
