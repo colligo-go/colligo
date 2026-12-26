@@ -169,7 +169,7 @@ Unlocks when: there is real, recurring demand, and the user has `ascp` configure
 
 ## Content validation of BAM and CRAM
 
-Today a BAM or CRAM file is recognised and named (`input_alignment`), never verified, and `compat` (Slice 6) will read only its header, for the contig names. Checking the content — the records, their order, the reference a CRAM depends on — needs a full binary parser.
+Today a BAM or CRAM file is recognised and named (`input_alignment`), never verified, and `compat` reads only its header, for the contig names. Checking the content — the records, their order, the reference a CRAM depends on — needs a full binary parser.
 
 Unlocks when: `compat` or a real user shows that a whole aligned file has to be checked, not only its header.
 

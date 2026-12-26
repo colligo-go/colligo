@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 6 — Reference, `compat` and the first restricted source.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. The code of Slice 5 is complete, and it is released with Slice 6. Nothing outside Slice 6 should be built yet.
+> **Current slice: 7 — Breadth, minimal derivatives, benchmark and polish.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`, Slices 5 and 6 as `v0.6.0`. Nothing outside Slice 7 should be built yet.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -144,14 +144,14 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation (complete, not released)
+## Slice 5 — Watching the source, GEO, two-phase validation (closed, `v0.6.0`)
 
 Scope:
 
 - First, before any feature: only the packages that an adapter needs stay public (`model`, `secret`, `logf`, `transport`, `source/*` and `sourcetest`), and the others move to `internal/` (done in 5.1). A public package is an interface to keep, and version 0 is the time to take one back.
 - `colligo recheck --upstream`: re-runs the metadata part of the adapters and compares with what was stored. M16 of `RELIABILITY.md` (done in 5.11).
 - Credentials, before the first source that takes an API key (`CONFIDENTIALITY.md` §5.4, brought forward from Slice 6): the TOML says where the key is and never holds it; only `transport` opens it, for the hosts its source declares and over https; an end-to-end test looks for a canary key in every output; `gitleaks` in pre-commit; what to do when a key leaks, in `SECURITY.md`. Done: each source declares its hosts, and nothing is asked of another (5.4); no message repeats what came from outside (5.5); `transport` sends a key to its host alone (5.6); the TOML says where the key is, and a canary key is looked for in every output (5.7); each commit is searched for keys before it exists, and `SECURITY.md` says what to do when one leaks (5.8).
-- Restricted names, before the first restricted source (brought forward from Slice 6, done in 5.10): a name made from a restricted one is restricted too, and no decision reads what a name prints (`CONFIDENTIALITY.md` §3.1); what is created with it is `0600`, a folder `0700` (§5.2); messages and certificates quote no name of its content (§5.7). No restricted study can be opened yet.
+- Restricted names, before the first restricted source (brought forward from Slice 6, done in 5.10): a name made from a restricted one is restricted too, and no decision reads what a name prints (`CONFIDENTIALITY.md` §3.1); what is created with it is `0600`, a folder `0700` (§5.2); messages and certificates quote no name of its content (§5.7). A restricted study opens since Slice 6.
 - GEO series and samples, opened through the ENA in one request and not by an adapter of their own over the E-utilities (done in 5.12, `DESIGN.md` §3).
 - The type of an experiment held to the libraries that its source declares, before the download (done in 5.12). A path for small files, the `Profile` interface and the rules of `tabular` went to `BACKLOG.md`: nothing in this slice needs them.
 - The MD5 list that comes with a download, in `check` and in `adopt` (done in 5.12): what the GSA, which has no adapter, and a sequencing center say of the files they send.
@@ -164,9 +164,9 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ---
 
-## Slice 6 — Reference, `compat` and the first restricted source (current)
+## Slice 6 — Reference, `compat` and the first restricted source (closed, `v0.6.0`)
 
-The trial on real data of slices 5 and 6 and one release, `v0.6.0`, close the two together.
+The trial on real data of slices 5 and 6 (`VALIDATION.md`) and one release, `v0.6.0`, closed the two together.
 
 Scope:
 
@@ -180,7 +180,7 @@ Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatib
 
 ---
 
-## Slice 7 — Breadth, minimal derivatives, benchmark and polish
+## Slice 7 — Breadth, minimal derivatives, benchmark and polish (current)
 
 Scope: `source/cbioportal/`, `source/pdb/`, `source/dfam/`, `source/ensembl/`; `structure` profile; isolated FTP; `drs://`; minimal `derived_files`; `exporter/` with custody; parallel BGZF decompression; `doctor` and `redact-report`; complete silent-failure benchmark (`TESTING.md` §7); GoDoc; executable examples; README with a real study.
 
@@ -206,7 +206,7 @@ v1.0.0 — public interface frozen, strict semver
 
 It stays at v0 until the interface is stable and tested in real use. The light door can get its own v0 releases from Slice 1.
 
-**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`, Slice 4 → `v0.4.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
+**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`, Slice 4 → `v0.4.0`, Slices 5 and 6 → `v0.6.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
 
 Tag only from `main` with green CI, annotated, with the release notes taken from `CHANGELOG.md`.
 
