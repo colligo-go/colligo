@@ -4,8 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -46,20 +44,10 @@ func exportedDocs(file *ast.File) map[*ast.CommentGroup]bool {
 
 func TestTheOnlyCommentsAreShortGoDoc(t *testing.T) {
 	fset := token.NewFileSet()
-	root := filepath.Join("..", "..")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git") {
-			return filepath.SkipDir
-		}
-		if filepath.Ext(path) != ".go" {
-			return nil
-		}
+	for _, path := range goFiles(t) {
 		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		docs := exportedDocs(file)
 		for _, group := range file.Comments {
@@ -73,9 +61,5 @@ func TestTheOnlyCommentsAreShortGoDoc(t *testing.T) {
 				t.Errorf("%s:%d: a GoDoc of %d lines: at most %d, and the rest goes to docs/", at.Filename, at.Line, lines, longestGoDoc)
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
