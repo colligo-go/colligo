@@ -184,6 +184,17 @@ func TestEveryCatalogueEntryFiresFromAConstructedFile(t *testing.T) {
 		diagnoses.SourceRowRejected: func() Report {
 			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Blocking, Code: "bad_md5", Subject: "ERR7", Message: "fastq_md5 is malformed"}}})
 		},
+		diagnoses.SourceArchived: func() Report {
+			archived := sample("ERR13", "SINGLE", "public", nil, nil, "ERR13.fastq.gz")
+			archived.Artifacts[0].SourceStatus = "archived"
+			return CheckRuns(Declaration{Samples: []model.Sample{archived}}, nil)
+		},
+		diagnoses.SourceRunReplaced: func() Report {
+			return CheckRuns(Declaration{Samples: []model.Sample{{Accession: "ERR14", ReplacedBy: "ERR15"}, {Accession: "ERR15"}}}, nil)
+		},
+		diagnoses.SourceRunsSetAside: func() Report {
+			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Advisory, Code: diagnoses.SourceRunsSetAside, Subject: "ERP1", Message: "1 revoked (ERR16)"}}})
+		},
 		diagnoses.SourceAccessionUnlisted: func() Report {
 			return against(t, Declaration{Issues: []model.ValidationIssue{{Severity: model.Advisory, Code: diagnoses.SourceAccessionUnlisted, Subject: "ERR10", Message: "the archive did not answer"}}})
 		},

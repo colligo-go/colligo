@@ -46,6 +46,9 @@ const (
 
 	SourceStatus            = "source_status"
 	SourceAccessionUnlisted = "source_accession_unlisted"
+	SourceArchived          = "source_archived"
+	SourceRunReplaced       = "source_run_replaced"
+	SourceRunsSetAside      = "source_runs_set_aside"
 	SourceFileMissing       = "source_file_missing"
 	SourceFileUnlisted      = "source_file_unlisted"
 	SourceFileAmbiguous     = "source_file_ambiguous"
@@ -280,6 +283,24 @@ var catalogue = []Entry{
 		Action:      "Read the archive record of the run to learn why, and do not use the data until you know.",
 	},
 	{
+		ID: SourceArchived, Mode: "M16", Severity: model.Advisory,
+		Observation: "The source marks the files of run {detail} as {observed}.",
+		Cause:       "The source has a newer file, run or experiment, or finds this one superfluous. It says nothing against the data.",
+		Action:      "No action is needed for the data. A new analysis may take what the source has in its place.",
+	},
+	{
+		ID: SourceRunReplaced, Mode: "M19", Severity: model.Blocking,
+		Observation: "The source archived run {observed} and lists {declared} in its place, with the same reads.",
+		Cause:       "The source published the same reads again under another number. Nothing is wrong with either run, but the two together count every read twice.",
+		Action:      "Keep one of the two. A study names the other in left_out, in [experiments.<accession>].",
+	},
+	{
+		ID: SourceRunsSetAside, Mode: "M6", Severity: model.Advisory,
+		Observation: "The source lists runs of {detail} that a study does not take: {observed}.",
+		Cause:       "The source revoked or archived them, or they hold reads that the sequencer rejected or that were made from the reads of another run.",
+		Action:      "No action is needed. The page of the source shows them too, so it may list more files than Colligo does.",
+	},
+	{
 		ID: SourceAccessionUnlisted, Mode: "M16", Severity: model.Advisory,
 		Observation: "The source does not list {detail}: {observed}.",
 		Cause:       "The archive withdrew it after the download, or the number is not the one of the data: it was mistyped, or a file belongs to another study.",
@@ -306,7 +327,7 @@ var catalogue = []Entry{
 	{
 		ID: ReadCountUnexplained, Mode: "M15", Severity: model.Advisory,
 		Observation: "Run {detail} declares {declared} reads, which matches no known reading of the files ({observed}).",
-		Cause:       "The bases agree with the source, so the content is intact; the read_count field of the record means something not yet seen.",
+		Cause:       "The bases, or the MD5 of every file, agree with the source, so the content is intact; the read_count field of the record means something not yet seen.",
 		Action:      "No action is needed for the data. Report the accession so the reading can be added as a fixture.",
 	},
 	{

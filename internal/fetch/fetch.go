@@ -62,8 +62,8 @@ type Asset struct {
 }
 
 // Result of a fetch: the files as acquire judged them, and what keeps the study
-// from being complete (RELIABILITY.md M6). HeldBack says that no file was asked
-// for, since a run does not fit what the study declares (M17).
+// from being complete (RELIABILITY.md M6), which the runs SetAside by the source
+// do not. HeldBack says that no file was asked for until a run is left out.
 type Result struct {
 	Source     string
 	Experiment string
@@ -73,6 +73,7 @@ type Result struct {
 	Rejected   []model.ValidationIssue
 	Unlisted   []store.UnlistedRun
 	Undeclared []secret.Name
+	SetAside   []model.Sample
 	LeftOut    []store.LeftOut
 	Report     verifier.Report
 	Assets     []Asset
@@ -100,7 +101,7 @@ func (r Result) Failures() []Failure {
 				continue
 			}
 			failure := Failure{Run: run, Files: files, Check: a}
-			if diagnoses.Misdeclared(a.ID) {
+			if ofTheRun(a.ID) {
 				failure.Files = nil
 			}
 			out = append(out, failure)
@@ -127,6 +128,10 @@ func (r Result) Failures() []Failure {
 		}
 	}
 	return out
+}
+
+func ofTheRun(id string) bool {
+	return diagnoses.Misdeclared(id) || id == diagnoses.SourceRunReplaced
 }
 
 // SourceSetError is an experiment whose source declares another set of files
@@ -261,8 +266,8 @@ func (e *LeftOutError) Error() string {
 func (*LeftOutError) Severity() model.Severity { return model.Blocking }
 
 // Fetch records what req.Source declares for req.Accession, downloads the files
-// and keeps their facts, but for an experiment with a run that is not as declared
-// (M17). An error is only for what could not be judged; progress is always kept.
+// and keeps their facts, unless a run is not as declared (M17) or is there twice
+// (M19). An error is only for what could not be judged; progress is always kept.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
 	res, fetched, err := ask(ctx, run, req, opts.Root)
 	if err != nil {
@@ -284,8 +289,8 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 	if err := declared.judgeRuns(ctx, run, asRecorded, &res); err != nil {
 		return res, err
 	}
-	misdeclared := slices.ContainsFunc(res.Failures(), func(f Failure) bool { return diagnoses.Misdeclared(f.Check.ID) })
-	if res.HeldBack = misdeclared && !opts.Permissive; res.HeldBack {
+	undecided := slices.ContainsFunc(res.Failures(), func(f Failure) bool { return ofTheRun(f.Check.ID) })
+	if res.HeldBack = undecided && !opts.Permissive; res.HeldBack {
 		for _, r := range declared.recorded {
 			res.Files = append(res.Files, r.file())
 		}
@@ -397,9 +402,14 @@ func (d *declaration) barcodeReads(ctx context.Context, run *store.Run, held []r
 func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res Result) error {
 	var found []store.Discrepancy
 	for _, f := range res.Failures() {
-		if diagnoses.Misdeclared(f.Check.ID) {
-			found = append(found, store.Discrepancy{Experiment: d.experiment, Field: f.Check.ID, Declared: f.Run, Observed: fmt.Sprintf("%s: %s, and the study declares %s", f.Run, f.Check.Observed, f.Check.Declared), Severity: f.Check.Severity})
+		if !ofTheRun(f.Check.ID) {
+			continue
 		}
+		observed := fmt.Sprintf("%s: %s, and the study declares %s", f.Run, f.Check.Observed, f.Check.Declared)
+		if f.Check.ID == diagnoses.SourceRunReplaced {
+			observed = fmt.Sprintf("%s: the source archived it and lists %s in its place, with the same reads", f.Run, f.Check.Declared)
+		}
+		found = append(found, store.Discrepancy{Experiment: d.experiment, Field: f.Check.ID, Declared: f.Run, Observed: observed, Severity: f.Check.Severity})
 	}
 	return run.SaveMisdeclaredRuns(ctx, d.experiment, found)
 }
@@ -431,7 +441,7 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 	if err != nil {
 		return res, fetched, err
 	}
-	res.Experiment, res.Unlisted = fetched.Experiment.ID, unlisted(answer, held)
+	res.Experiment, res.Unlisted, res.SetAside = fetched.Experiment.ID, unlisted(answer, held), fetched.SetAside
 	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
 	return res, fetched, err
 }
@@ -447,7 +457,8 @@ func runsOf(left []store.LeftOut) []string {
 }
 
 func without(left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
-	fetched.Samples = slices.DeleteFunc(fetched.Samples, func(s model.Sample) bool { return slices.Contains(runs, s.Accession) })
+	named := func(s model.Sample) bool { return slices.Contains(runs, s.Accession) }
+	fetched.Samples, fetched.SetAside = slices.DeleteFunc(fetched.Samples, named), slices.DeleteFunc(fetched.SetAside, named)
 	fetched.Issues = slices.DeleteFunc(fetched.Issues, func(i model.ValidationIssue) bool { return slices.Contains(runs, i.Subject) })
 	files := map[fsaccess.Key]bool{}
 	for _, l := range left {
@@ -486,7 +497,11 @@ func unlisted(answer upstream.Answer, held []store.Sample) []store.UnlistedRun {
 		if unconfirmed && !strings.EqualFold(r.SourceStatus, "public") {
 			word = r.SourceStatus
 		}
-		out = append(out, store.UnlistedRun{Accession: r.Accession, Status: word, Reason: "the source no longer lists it: " + upstream.Why(word, answer.Unconfirmed), Unconfirmed: unconfirmed})
+		reason := "the source no longer lists it"
+		if answer.AskedArchive {
+			reason += ": " + upstream.Why(word, answer.Unconfirmed)
+		}
+		out = append(out, store.UnlistedRun{Accession: r.Accession, Status: word, Reason: reason, Unconfirmed: unconfirmed})
 	}
 	return out
 }

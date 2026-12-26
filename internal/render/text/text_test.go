@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -265,6 +266,21 @@ func TestSummaryTableHasOneRowPerRunWithTheDifferenceInPercent(t *testing.T) {
 	}
 }
 
+func TestARunJudgedByItsReadsIsNotSaidToBeJudgedByItsBases(t *testing.T) {
+	r := studyReport()
+	r.Source.ID = "encode"
+	for _, run := range r.Source.Runs {
+		run.Declared = model.RunCounts{ReadCount: int64p(10)}
+	}
+	out := render(t, r, options(3))
+	if !strings.Contains(out, "reads against what ENCODE declares: 1 of 2 runs pass") || strings.Contains(out, "bases against") {
+		t.Errorf("%s", out)
+	}
+	if out := render(t, studyReport(), options(3)); !strings.Contains(out, "bases against what ENA declares: 1 of 2 runs pass") {
+		t.Errorf("%s", out)
+	}
+}
+
 func TestOnlyTheRunsThatFailedGetDetails(t *testing.T) {
 	out := render(t, studyReport(), options(3))
 	if strings.Count(out, "Run SRR2") != 1 || strings.Contains(out, "Run SRR1") || strings.Contains(out, "Run SRR3") {
@@ -306,6 +322,42 @@ func TestWithoutASourceEnaNamesGetTheSuggestionAndOtherNamesDoNot(t *testing.T) 
 	withSource := studyReport()
 	if out := render(t, withSource, options(3)); strings.Contains(out, "comparison with a source: not made") {
 		t.Errorf("a report that has a source must not say it was not compared:\n%s", out)
+	}
+}
+
+func TestWithoutASourceNamesOfEncodeFilesAreToldWhatToAskFor(t *testing.T) {
+	file := func(base string) *verifier.FileReport {
+		return &verifier.FileReport{Name: secret.NewName("/data/" + base), Status: verifier.StatusVerified, Assertions: []model.Assertion{}}
+	}
+	for _, names := range [][]string{{"ENCFF001RED.fastq.gz"}, {"ENCFF001RED_1.fastq.gz", "ENCFF001RED_2.fastq.gz"}, {"ENCFF001RED.fastq.gz", "SRR2_1.fastq"}} {
+		var r verifier.Report
+		for _, name := range names {
+			r.Files = append(r.Files, file(name))
+		}
+		out := render(t, r, options(0))
+		ofTheENA := strings.Contains(out, "add --source ena:SRR2 to compare")
+		if !strings.Contains(out, "the names look like files of ENCODE: add --source encode:<experiment>") || ofTheENA != slices.Contains(names, "SRR2_1.fastq") {
+			t.Errorf("%q:\n%s", names, out)
+		}
+	}
+	if out := render(t, verifier.Report{Files: []*verifier.FileReport{file("ENCFFabc.fastq.gz")}}, options(0)); strings.Contains(out, "ENCODE") {
+		t.Errorf("a name that is not of a file of ENCODE got the suggestion:\n%s", out)
+	}
+}
+
+func TestAFileUnderTheNameOfTheSourceIsNotAnExtractedOne(t *testing.T) {
+	report := func(local string) verifier.Report {
+		name := secret.NewName("/data/" + local)
+		file := &verifier.FileReport{Name: name, Status: verifier.StatusVerified, Assertions: []model.Assertion{}}
+		return verifier.Report{Files: []*verifier.FileReport{file}, Source: &verifier.SourceReport{ID: "encode", Accession: "ENCSR000AEM", Runs: []*verifier.RunReport{{
+			Accession: "ENCFF001RED", Layout: "PAIRED", Status: "public",
+			Files: []verifier.RunFile{{Name: secret.NewName("ENCFF001RED_2.fastq.gz"), SourceName: secret.NewName("ENCFF001RDZ.fastq.gz"), Local: &name, LinkedBy: verifier.LinkedByName}},
+		}}}}
+	}
+	for local, extracted := range map[string]bool{"ENCFF001RED_2.fastq.gz": false, "ENCFF001RDZ.fastq.gz": false, "ENCFF001RED_2.fastq": true, "ENCFF001RDZ.fastq": true} {
+		if out := render(t, report(local), options(0)); strings.Contains(out, "1 extracted file") != extracted {
+			t.Errorf("%s:\n%s", local, out)
+		}
 	}
 }
 

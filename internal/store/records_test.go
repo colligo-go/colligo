@@ -88,7 +88,8 @@ func TestAMisdeclaredRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
 	hic := Discrepancy{Experiment: "PRJ1", Field: "library_mismatch", Declared: "SRR1", Observed: "Hi-C", Severity: model.Blocking}
 	alone := Discrepancy{Experiment: "PRJ1", Field: "barcode_read_missing", Declared: "SRR2", Observed: "only SRR2.fastq.gz", Severity: model.Blocking}
 	short := Discrepancy{Experiment: "PRJ1", Field: "chemistry_mismatch", Declared: "SRR3", Observed: "26 bases", Severity: model.Blocking}
-	for _, found := range [][]Discrepancy{{hic, alone, short}, {alone, short}, {short, hic}, nil} {
+	twice := Discrepancy{Experiment: "PRJ1", Field: "source_run_replaced", Declared: "SRR4", Observed: "SRR5 is in its place", Severity: model.Blocking}
+	for _, found := range [][]Discrepancy{{hic, alone, short, twice}, {alone, short, twice}, {short, hic}, nil} {
 		want := []string{"source_row_rejected SRR9"}
 		for _, f := range found {
 			want = append(want, f.Field+" "+f.Declared+" "+f.Observed)
@@ -101,7 +102,7 @@ func TestAMisdeclaredRunStaysOpenUntilItIsFoundNoMore(t *testing.T) {
 		}
 	}
 	var rows int
-	if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies WHERE field <> 'source_row_rejected'`).Scan(&rows); err != nil || rows != 4 {
+	if err := d.s.db.QueryRow(`SELECT count(*) FROM discrepancies WHERE field <> 'source_row_rejected'`).Scan(&rows); err != nil || rows != 5 {
 		t.Errorf("%d rows (%v): a run found again keeps the row it has", rows, err)
 	}
 }

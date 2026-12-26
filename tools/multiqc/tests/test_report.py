@@ -146,6 +146,16 @@ def test_every_reason_colligo_gives_for_a_skip_is_said_in_words(example):
         assert "did not pass" not in comparison.reason
 
 
+def test_a_run_judged_by_its_reads_shows_the_reads_declared(example):
+    doc = example("blocking")
+    run = doc["source"]["runs"][0]
+    run["declared"] = {"read_count": 10}
+    judged = next(a for a in run["assertions"] if a["id"] == "count_mismatch")
+    judged.update(declared="10", observed="7 reads")
+    comparison = next(c for c in view_of(doc).source.runs[0].comparisons if c.id == "count_mismatch")
+    assert (comparison.declared, comparison.observed, comparison.state) == ("10", "7 reads", State.FAILED)
+
+
 def test_run_failure_is_one_issue_for_all_its_files(example):
     view = view_of(example("blocking"))
     shared = [i for i in view.issues if i.id == "source_run_failed"]

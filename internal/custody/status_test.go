@@ -248,6 +248,7 @@ func TestAnExperimentWithARunTheSourceListsNoMoreIsIncomplete(t *testing.T) {
 func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testing.T) {
 	const (
 		misdeclared   = "a run of the study does not fit the type or the chemistry that its experiment declares"
+		replaced      = "the study has a run and the one that the source put in its place, with the same reads"
 		notDownloaded = "not every declared file is downloaded"
 		unlisted      = "the source no longer lists a run of the study"
 		undeclared    = "the study holds a file that the source does not declare"
@@ -291,6 +292,7 @@ func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testi
 		"a run of another kit":      {[]func(*study){finds("chemistry_mismatch", "SRR0000002", model.Blocking, "")}, misdeclared, verifier.ExitIncomplete},
 		"a type before a download":  {[]func(*study){set(`status = 'pending'`, mateOne), finds("library_mismatch", "SRR0000002", model.Blocking, "")}, misdeclared, verifier.ExitIncomplete},
 		"a kit before a download":   {[]func(*study){set(`status = 'pending'`, mateOne), finds("barcode_read_missing", "SRR0000002", model.Blocking, "")}, misdeclared, verifier.ExitIncomplete},
+		"a run and its successor":   {[]func(*study){set(`status = 'pending'`, mateOne), finds("source_run_replaced", "SRR0000002", model.Blocking, "")}, replaced, verifier.ExitIncomplete},
 		"a file swapped":            {[]func(*study){finds("swapped_md5", "", model.Blocking, mateOne)}, "the source has swapped a file of the study, and colligo fetch downloads the new one beside it", verifier.ExitIncomplete},
 		"a file dropped":            {[]func(*study){declares(2)}, undeclared, verifier.ExitIncomplete},
 		"a file adopted, not read":  {[]func(*study){adds(model.StatusPending)}, notAdopted, verifier.ExitIncomplete},

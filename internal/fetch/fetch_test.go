@@ -31,6 +31,7 @@ import (
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source/ena"
+	"github.com/colligo-go/colligo/source/encode"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 
@@ -56,7 +57,7 @@ func newStudy(t *testing.T) *study {
 
 func client(t *testing.T, hc *http.Client) *transport.Client {
 	t.Helper()
-	c, err := transport.New(append(ena.New().Hosts(), "127.0.0.1"),
+	c, err := transport.New(slices.Concat(ena.New().Hosts(), encode.New().Hosts(), []string{"127.0.0.1"}),
 		transport.WithHTTPClient(hc),
 		transport.WithDefaultRate(1000),
 		transport.WithRate("ebi.ac.uk", 1000),

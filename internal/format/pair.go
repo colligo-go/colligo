@@ -11,7 +11,7 @@ import (
 var (
 	pairSuffix   = regexp.MustCompile(`^(.*?)(_R|\.R|_|\.)([12])(_\d{3})?$`)
 	gsaMate      = regexp.MustCompile(`^(CRR[0-9]+)_(?:f1|r[12])$`)
-	runAccession = regexp.MustCompile(`^[CDES]RR[0-9]+$`)
+	runAccession = regexp.MustCompile(`^(?:[CDES]RR[0-9]+|ENCFF[0-9]{3}[A-Z]{3})$`)
 )
 
 func splitMate(name secret.Name) (match []string, extensions string) {

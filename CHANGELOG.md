@@ -46,6 +46,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `check --source` and `get` fail a run with fewer reads than its source declares when the source declares no bases for it, exit 3 with `count_mismatch`. It was only the advisory `read_count_unexplained`, which said that the bases agree with the source. A run whose every file has the published MD5 keeps the advisory.
 - `[experiments.44]` holds for `gencode:v44` and `gencode:GENCODE 44` as it does for `gencode:44`.
 - `[experiments.gse12345]` holds for the experiment `GSE12345`, as the accession does on the command line. The section was accepted and then ignored without a word. Two sections that differ only in letter case are refused, with the line of the second.
 - A study with a run that was withdrawn after the download is incomplete at every `fetch`, not only at the first one after it. The second said "every file is done and verified", exit 0, and when it was the only run of the accession `status` said `COMPLETE AND VERIFIED`. `fetch` now asks the archives what became of each run that the source no longer lists, says it, and exits 3 while the run is not listed; `status` names the run, its files are `invalid`, `lock` does not pin them, and `samples.source_status` has the word of the archive. The same goes for a file that its run no longer declares. JSON: `runs_not_listed` in `fetch` and `status`, `files_not_declared` in `fetch`.

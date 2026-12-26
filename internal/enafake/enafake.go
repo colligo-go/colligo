@@ -345,10 +345,15 @@ func (s *Server) Address() string { return s.srv.URL }
 // HTTPClient sends every request, whatever its host and scheme, to this
 // server, so the adapter's real Portal API address and the HTTPS addresses
 // of fastq_ftp reach it.
-func (s *Server) HTTPClient() *http.Client {
-	target, err := url.Parse(s.srv.URL)
+func (s *Server) HTTPClient() *http.Client { return ClientOf(s.t, s.srv.URL) }
+
+// ClientOf sends every request to the server at this address, with the host
+// that was asked in X-Original-Host.
+func ClientOf(t *testing.T, address string) *http.Client {
+	t.Helper()
+	target, err := url.Parse(address)
 	if err != nil {
-		s.t.Fatal(err)
+		t.Fatal(err)
 	}
 	return &http.Client{Transport: redirect{to: target, inner: http.DefaultTransport}}
 }

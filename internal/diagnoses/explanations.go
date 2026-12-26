@@ -208,16 +208,34 @@ var explanations = map[string]Explanation{
 		Confirm: "Run 'colligo check' or 'colligo identify' on the file and compare what they say with its line in colligo.lock.",
 	},
 	SourceStatus: {
-		Means:   "The archive says the run is not public: it is suppressed, withdrawn or restricted. The files on your disk are unchanged, but the archive no longer stands behind them.",
+		Means:   "The archive says the run is not public: it is suppressed, withdrawn or restricted, or, at ENCODE, revoked. The files on your disk are unchanged, but the archive no longer stands behind them.",
 		Why:     "Archives suppress runs when the data is found to be wrong or is withdrawn by whoever submitted it. Nothing on your disk changes when that happens, so only a comparison with the source shows it.",
 		Do:      "Read the archive record of the run to learn why, and do not use the data until you know.",
-		Confirm: "Open the run on the archive website and read its status. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession. When the ENA shows no such run, its status comes from the list of runs that the NCBI publishes.",
+		Confirm: "Open the run on the archive website and read its status. For ENA the address is https://www.ebi.ac.uk/ena/browser/view/ followed by the accession. When the ENA shows no such run, its status comes from the list of runs that the NCBI publishes. For ENCODE it is https://www.encodeproject.org/files/ followed by the number of the file, and a revoked file is one that ENCODE found to be wrong, or far below its standards, after the release.",
+	},
+	SourceArchived: {
+		Means:   "The source keeps the files of this run and no longer recommends them. At ENCODE an archived file is one that is superfluous or outdated, with nothing wrong in it. The files on your disk are as good as they were.",
+		Why:     "The source published newer files, or found that these add nothing to the experiment. When it says which file took the place of this one, the report names it, and that file may be of another experiment.",
+		Do:      "Nothing is needed for the data. An analysis that is under way can go on with these files. A new one may take what the source has in their place.",
+		Confirm: "Open the file on the website of the source and read its status. For ENCODE the address is https://www.encodeproject.org/files/ followed by the number of the file, which begins with ENCFF.",
+	},
+	SourceRunReplaced: {
+		Means:   "Two runs of the experiment hold the same reads: an older one, which the source archived, and the one that it lists in its place. Either of them is good, and both together are not.",
+		Why:     "The source published the same reads again under another number. A study that had the older run gets the newer one beside it at the next download, and a pipeline that takes both counts every read twice, without an error.",
+		Do:      "Keep one of the two. In a study, name the other in the configuration, with the reason: left_out = [\"<run>: the same reads as <the other run>\"] in [experiments.<accession>]. Until then fetch downloads nothing more of the experiment.",
+		Confirm: "Open the older file on the website of the source: ENCODE names the newer one as the file that supersedes it, and gives both the same library and the same count of reads.",
+	},
+	SourceRunsSetAside: {
+		Means:   "The source lists files under this experiment that are not data for a study, and Colligo leaves them where they are. A run that you already have is not among them: it is judged with the others.",
+		Why:     "The source revoked the file, which means that it found it to be wrong, or archived it. Or the file holds what the sequencer rejected, or reads made from the ones of another file, and a study with both would count them twice.",
+		Do:      "Nothing is needed. To use one of these files all the same, download it from the website of the source and check it on its own.",
+		Confirm: "Open the experiment on the website of the source and compare the status and the type of each FASTQ file with the numbers in the report.",
 	},
 	SourceAccessionUnlisted: {
 		Means:   "The source has no record under this number, so nothing it declares could be compared with the files of that run. An archive that withdraws a run stops listing it, and answers in the same way for a number that never existed. In a study it is blocking: a run that fetch recorded is no longer listed, and the study is incomplete until the source lists it again or its configuration leaves the run out.",
 		Why:     "The run was withdrawn, the number was mistyped or belongs to another study, or the archive that keeps the list of withdrawn runs did not answer. The report says which of these Colligo could rule out.",
 		Do:      "Check the number. If it is right, run the same command again later, and until then do not take the data as still public. A study that goes on without the run says so in its configuration, with the reason: left_out = [\"<run>: <reason>\"] under [experiments.<accession>].",
-		Confirm: "Ask for one run by its own number, with '--source ena:<run>': a run that was withdrawn comes back with its status.",
+		Confirm: "Ask for one run by its own number, with '--source ena:<run>': a run that was withdrawn comes back with its status. A file of ENCODE has its page at https://www.encodeproject.org/files/ followed by its number.",
 	},
 	SourceFileMissing: {
 		Means:   "The source lists a file for this run that is not among the files you checked.",
@@ -238,7 +256,7 @@ var explanations = map[string]Explanation{
 		Confirm: "'find . -name <file name>' lists every copy.",
 	},
 	ReadCountUnexplained: {
-		Means:   "The number of reads the source declares for the run matches none of the ways Colligo knows it can be counted. The bases agree, so the content is intact.",
+		Means:   "The number of reads the source declares for the run matches none of the ways Colligo knows it can be counted. The bases agree, or the MD5 of every file does, so the content is intact.",
 		Why:     "The read_count field does not mean the same thing for every run: it can be the reads of each file, of the pairs, or something else. This run uses a meaning Colligo has not seen yet.",
 		Do:      "Nothing is needed for the data. Report the accession so that the reading can be added.",
 		Confirm: "Count the reads of each file ('zcat file | wc -l', divided by 4) and compare with the declared read_count: per file, as a sum, or counted per pair.",
