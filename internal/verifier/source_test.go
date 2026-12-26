@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -194,6 +196,79 @@ func TestSourceUndeclaredCountsAreSkippedNotFailed(t *testing.T) {
 	}
 	if code := rep.ExitCode(false); code != ExitOK {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestSourceReadCountDecidesWhenNothingElseVouchesForTheContent(t *testing.T) {
+	whole, cut := reads("R", 10, 4), reads("R", 7, 4)
+	first, second := reads("R", 10, 4), asSecondMate(reads("R", 10, 4))
+	single := func(declared *int64) model.Sample {
+		return withChecksum(sample("R", "SINGLE", "public", declared, nil, "R.fastq.gz"), 0, gzipped(t, whole))
+	}
+	pair := withChecksum(withChecksum(sample("R", "PAIRED", "public", count(20), nil, "R_1.fastq.gz", "R_2.fastq.gz"), 0, gzipped(t, first)), 1, gzipped(t, second))
+	longer, inCapitals := pair, single(count(12))
+	longer.Declared.ReadCount = count(24)
+	inCapitals.Artifacts[0].MD5 = strings.ToUpper(inCapitals.Artifacts[0].MD5)
+	for title, tc := range map[string]struct {
+		run      model.Sample
+		files    map[string][]byte
+		observed string
+		advisory bool
+	}{
+		"extracted and whole":            {single(count(10)), map[string][]byte{"R.fastq": whole}, "", false},
+		"extracted and cut":              {single(count(10)), map[string][]byte{"R.fastq": cut}, "7 reads", false},
+		"the file published":             {single(count(12)), map[string][]byte{"R.fastq.gz": gzipped(t, whole)}, "", true},
+		"the file published, renamed":    {single(count(12)), map[string][]byte{"other.fastq.gz": gzipped(t, whole)}, "", true},
+		"its MD5 in capitals":            {inCapitals, map[string][]byte{"R.fastq.gz": gzipped(t, whole)}, "", true},
+		"no count at all":                {single(nil), map[string][]byte{"R.fastq": cut}, "", false},
+		"a pair with one read extracted": {pair, map[string][]byte{"R_1.fastq.gz": gzipped(t, first), "R_2.fastq": second}, "", false},
+		"only one read of a longer pair": {longer, map[string][]byte{"R_1.fastq.gz": gzipped(t, first), "R_2.fastq": second}, "10 + 10 reads", false},
+		"a pair without a published MD5": {sample("R", "PAIRED", "public", count(20), nil, "R_1.fastq.gz", "R_2.fastq.gz"), map[string][]byte{"R_1.fastq": cut, "R_2.fastq": asSecondMate(cut)}, "7 + 7 reads", false},
+	} {
+		t.Run(title, func(t *testing.T) {
+			dir := t.TempDir()
+			var names []secret.Name
+			for _, name := range slices.Sorted(maps.Keys(tc.files)) {
+				names = append(names, write(t, dir, name, tc.files[name]))
+			}
+			rep := against(t, Declaration{Samples: []model.Sample{tc.run}}, names...)
+			amount, explained := runAssertion(t, rep, 0, diagnoses.CountMismatch), runAssertion(t, rep, 0, diagnoses.ReadCountUnexplained)
+			if tc.observed == "" {
+				if !amount.Skipped || amount.SkippedBy != NotDeclared || rep.ExitCode(false) != ExitOK {
+					t.Errorf("no bases are declared: %+v, exit %d", amount, rep.ExitCode(false))
+				}
+				if failed := !explained.Passed && !explained.Skipped; failed != tc.advisory {
+					t.Errorf("read count %+v", explained)
+				}
+				return
+			}
+			if amount.Passed || amount.Skipped || amount.Severity != model.Blocking || amount.Observed != tc.observed || !strings.Contains(amount.Observation, tc.observed+" over the") {
+				t.Errorf("%+v", amount)
+			}
+			if !explained.Skipped || explained.SkippedBy != diagnoses.CountMismatch {
+				t.Errorf("read count %+v", explained)
+			}
+			for _, f := range rep.Files {
+				if f.Status != StatusInvalid || !has(failed(f), diagnoses.SourceRunFailed) {
+					t.Errorf("%s is %s: %v", f.Name, f.Status, failed(f))
+				}
+			}
+			if code := rep.ExitCode(false); code != ExitIncomplete {
+				t.Errorf("exit %d", code)
+			}
+		})
+	}
+}
+
+func TestAShortMateIsStillSaidWhenOnlyTheReadsWereCounted(t *testing.T) {
+	dir := t.TempDir()
+	r1 := write(t, dir, "R_1.fastq", reads("R", 10, 98))
+	r2 := write(t, dir, "R_2.fastq", asSecondMate(reads("R", 10, 1)))
+	for _, declared := range []int64{20, 21} {
+		rep := against(t, Declaration{Samples: []model.Sample{sample("R", "PAIRED", "public", count(declared), nil, "R_1.fastq.gz", "R_2.fastq.gz")}}, r1, r2)
+		if !has(failed(rep.Files[1]), diagnoses.MateCollapsed) {
+			t.Errorf("%d reads declared: %v", declared, failed(rep.Files[1]))
+		}
 	}
 }
 

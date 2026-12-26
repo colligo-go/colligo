@@ -31,20 +31,21 @@ commands:
   check      facts and assertions of loose files or a directory;
              --files-from reads the paths from a list;
              --samplesheet checks an nf-core samplesheet against the content;
-             --source ena compares them with what ENA declares;
+             --source compares them with what ENA or ENCODE declares;
              --lock checks the files a colligo.lock pins;
              --md5sum compares them with the MD5 list of a download
   validate   structural validation of the format only
-  get        download the FASTQ files of an ENA accession, verified, with
-             an nf-core samplesheet.csv and a colligo.lock
+  get        download the FASTQ files of an accession of ENA or ENCODE,
+             verified, with an nf-core samplesheet.csv and a colligo.lock
   lock       pin the files of an analysis, or of a study, in a colligo.lock
              to keep in version control beside it
   attest     compare the files of a folder with the manifest that came with
              them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
-  fetch      download ENA runs and GENCODE releases into a study database,
-             which keeps the progress of every file and its facts
+  fetch      download runs of ENA and ENCODE and releases of GENCODE into a
+             study database, which keeps the progress of every file and its
+             facts
   adopt      take files that are already on disk under the custody of a
              study; each one is read once, where it is
   verify     read the files of a study again and check them against what
@@ -157,7 +158,7 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
 		fs.StringVar(&s.md5List, "md5sum", "", "compare the files with this list of MD5, such as the md5sum.txt of a download; without a path, every file it names is checked")
 		fs.StringVar(&s.root, "root", "", "folder where the files of --lock or --md5sum are, when it is not the folder of the lock or of the list")
-		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study, or a GEO series or sample), an ENA address, or ena alone to deduce the accession of one run from the file names")
+		fs.StringVar(&s.source, "source", "", "compare the files with what a source declares: ena:<accession> (a run, experiment, sample or study, or a GEO series or sample), encode:<experiment>, the address of the page of either, or ena alone to deduce the accession of one run from the file names")
 	}
 	return fs, s
 }

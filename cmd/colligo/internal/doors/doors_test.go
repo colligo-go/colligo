@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -81,20 +82,30 @@ func TestFlagsAreReadAfterTheArguments(t *testing.T) {
 
 func TestAnAccessionIsReadAsAPersonGivesIt(t *testing.T) {
 	for given, want := range map[string]string{
-		"PRJEB12345":   "PRJEB12345",
-		" ena:srr123 ": "SRR123",
-		"srr123":       "SRR123",
-		"ENA:SRR123":   "SRR123",
-		"https://www.ebi.ac.uk/ena/browser/view/PRJEB12345": "PRJEB12345",
+		"PRJEB12345":   "ena:PRJEB12345",
+		" ena:srr123 ": "ena:SRR123",
+		"srr123":       "ena:SRR123",
+		"ENA:SRR123":   "ena:SRR123",
+		"https://www.ebi.ac.uk/ena/browser/view/PRJEB12345": "ena:PRJEB12345",
+		"www.ebi.ac.uk/ena/browser/view/PRJEB12345":         "ena:PRJEB12345",
+		"ENCSR000AEM":        "encode:ENCSR000AEM",
+		" encsr000aem ":      "encode:ENCSR000AEM",
+		"ENCFF001RED":        "encode:ENCFF001RED",
+		"Encode:ENCSR000AEM": "encode:ENCSR000AEM",
+		"www.encodeproject.org/experiments/ENCSR000AEM/": "encode:ENCSR000AEM",
 	} {
 		ref, err := Accession(given)
-		if err != nil || ref.ID != "ena" || ref.Accession != want {
+		if err != nil || ref.ID+":"+ref.Accession != want {
 			t.Errorf("%q gave %+v (%v), want %s", given, ref, err, want)
 		}
 	}
-	for _, given := range []string{"", "ena", "ena:", "geo:GSE1", "https://example.org/SRR123"} {
-		if ref, err := Accession(given); err == nil {
-			t.Errorf("%q was read as %+v", given, ref)
+	for given, says := range map[string]string{
+		"": "give the accession", "ena": "give the accession", "ena:": "give the accession", "encode": "give the accession", "ENCODE : ": "give the accession",
+		"geo:GSE1":                   `unknown source "geo"; the ones today are ena`,
+		"https://example.org/SRR123": "example.org is not an ENA address",
+	} {
+		if ref, err := Accession(given); err == nil || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), "--source") {
+			t.Errorf("%q was read as %+v (%v)", given, ref, err)
 		}
 	}
 }

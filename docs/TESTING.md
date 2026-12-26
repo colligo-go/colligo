@@ -23,27 +23,29 @@ func TestConformance(t *testing.T) {
 }
 ```
 
-What `sourcetest.Run` asserts today, without the contributor being able to turn it off: the adapter reaches its source only through the transport it is given; the same answers give the same result, from the same adapter called at the same time and from another one; an answer without a row is `model.NotFoundError`, and a transport that fails is `model.SourceError`; the response is in `Raw`, also when it cannot be parsed; and nothing the adapter returns prints the query of an address.
-
-The table is the whole contract; the rows the paragraph above does not name arrive with the adapters of Slice 5:
+`sourcetest.Run` asserts the table below, and the contributor cannot turn any of it off. Two rows wait for what they check: the roles for `Profile`, and the sentinel for the first restricted source (Slice 6).
 
 | Invariant                      | Verification                                                              |
 | ------------------------------ | ------------------------------------------------------------------------- |
-| Cancellation respected         | ctx cancelled before the call → `ctx.Err()`, zero effects                 |
-| Determinism                    | same fixture 2× → byte-identical output after serialisation               |
-| No global HTTP client          | injected `RoundTripper`; real dial → `t.Fatal`                            |
-| Rate limit honoured            | fake clock; N calls with a 1/s limit take ≥ N−1s                          |
+| One way to the source          | no answer without a request to the transport given; `http.DefaultTransport` replaced by one that fails the test |
+| Declared hosts                 | every request and every file listed is on a host of `Hosts()`             |
+| Cancellation respected         | ctx cancelled before the call → `context.Canceled`, no sample, no request |
+| Determinism                    | the same answers → the same value, from four calls at the same time and from a second adapter |
+| Rate limit honoured            | not the adapter's: `transport` spaces the requests of every source, under a fake clock in its own tests |
 | Valid roles                    | every `Sample.Role` ∈ `Profile.ValidRoles()` (with `Profile`, `BACKLOG.md`) |
-| Safe name                      | hostile fixtures (see §2) → rejected or sanitised under the root          |
-| Correct typed errors           | 404/401/429/503/412 → `errors.As` matches; 429 honours `Retry-After`      |
+| Safe name                      | each hostile name below, in the place of the one of a file in the recorded answer → no panic, and no name that leads to another folder; what is left the core refuses (`fsaccess.CheckFileName`) |
+| Correct typed errors           | 401, a 429 above the cap and a 503 after every retry → still reachable with `errors.As`; any failure of the transport → `model.SourceError`; an accession that the source does not have, in an empty answer or as a 404 → `model.NotFoundError` |
 | Raw persisted before the parse | a parse that fails still leaves an audit trail                            |
-| No goroutine leak              | `goleak` at the end of each subtest                                       |
-| No disk write                  | instrumented FS; any `open` for writing → `t.Fatal`                       |
+| No goroutine leak              | `goleak` at the end of each rule                                          |
+| No disk write                  | the working folder, `HOME`, `TMPDIR` and the XDG folders moved to an empty one, which stays empty |
 | No access to `Store`           | guaranteed by the signature; the adapter does not receive a `Store`       |
-| Sentinel does not leak         | sentinel value in the fixtures; grep over the whole adapter output        |
+| No query printed               | nothing the adapter returns prints the query of an address, which may carry a credential |
+| Sentinel does not leak         | sentinel value in the fixtures; grep over the whole adapter output (Slice 6) |
 | Declared format is known       | `Artifact.Format` ∈ the `internal/format/` registry                                |
 | Declared counts coherent       | `ReadCount`, `BaseCount` ≥ 0; `BaseCount` ≥ `ReadCount` when both present |
-| Metadata without download      | `Fetch` and `Resolve` never request the body of a data file               |
+| Metadata without download      | `Fetch` never asks for the address of a file that it lists                |
+| `Resolve` agrees with `Fetch`  | the files of each sample are the ones that `Fetch` declared for it        |
+| A run set aside says why       | each run is in `Samples` or in `SetAside`, once, and one set aside has a status that is not `public`, its own or of a file, and names as its replacement only a run of `Samples` or of an issue; the rows on hosts, names, formats and counts hold for it too |
 
 `storetest` and `profiletest` will follow the same pattern; neither exists yet. `storetest` comes with the second implementation of `Store`, which has to pass it.
 
@@ -51,7 +53,7 @@ The table is the whole contract; the rows the paragraph above does not name arri
 
 ### Hostile fixtures, always included
 
-Every adapter is tested against responses containing:
+Every adapter is tested against its own recorded answer with each of these in the place of the name of a file:
 
 ```
 ../../etc/passwd
@@ -118,6 +120,8 @@ The PR CI is 100% offline and deterministic. That is incompatible with detecting
 The `drift` job of `weekly.yml` runs `internal/drift/cmd/drift`. For every recorded ENA response in `source/ena/testdata` it checks the SHA-256 in the meta file, repeats the request the adapter makes, and compares the live answer with the recording on five points: the HTTP status and media type, the columns, the class of each column's cells (integer, md5, path, word, empty, or a list of them), what the adapter made of it (parsed, not found, which typed error, which defect codes), and the values Colligo uses, as the adapter reads them from both answers (the runs returned, each run's status, layout, `read_count` and `base_count`, its sample of GEO, what its library is, and the name, size and MD5 of each file). Three of the recorded answers are of the `search` that opens a number of GEO: a series, one of its samples, and a SuperSeries, which has no run (`source/ena/url_test.go` checks that each recording is of the request the adapter makes). A disappeared column, a changed class, a changed value or a run that is no longer returned is drift. A column that moved or one that appeared is printed as a note and is not drift, because the adapter reads the columns by name and asks for the ones it uses: alarming on it would teach people to ignore the issue. The values are public metadata of the recorded runs, which the fixtures already hold, so the report shows them (`run DRR021374: status was public, is now suppressed`). Exit 0 is clean, 1 is drift and opens, or comments on, the open issue labelled `fixture-drift`, and 2 is a failure of the job itself. A source that does not answer (network, 5xx after retries) is exit 2, never drift: an outage must not teach anyone to ignore the issue. Nor does it hide what another check of the job found: with both, the exit is 1. A recorded fixture is never rewritten by the job; a person re-records it after reading the issue.
 
 The same job compares the recorded GENCODE `MD5SUMS` of `source/gencode/testdata` (releases 44 and M33) with the live files: the SHA-256 in the meta file, what the adapter made of each (with the three assets, `gtf`, `fasta` and `transcripts`), the name and MD5 of each declared file, and the bytes of the body, since the `MD5SUMS` of a published release never changes. The server sends `MD5SUMS` without a media type, so there is no envelope to compare. `source/gencode/gencode_test.go` covers the adapter with the recorded and the synthetic fixtures, and checks that every file it declares for 44 and M33 has the MD5 of the identity table, under the same name and release.
+
+And it repeats the 12 recorded searches of ENCODE in `source/encode/testdata`. The request names the fields it wants, so there is no table to compare: what the adapter makes of both answers is, with the runs that it sets aside. For each run that is whether a study takes it, its status, its layout, its library, its `read_count` and the run in its place, and for each file its name, size, MD5 and status. Three of the recordings hold revoked files and four hold archived ones, so a portal that no longer listed them, which would leave Colligo without the word it relies on (M16), is drift. So is one file that the portal condemned since: a person records the answer again.
 
 No fixture can hold the list of runs of the NCBI, 4.4 GB that change every day, and the tests of the adapter search generated ones (§6.5). So the job also asks the archives about five known runs with `ena.Source.Withdrawn` (SPEC §9): one that is out of the public at the NCBI, one that is so at the DDBJ too, one that the DDBJ and one that the ENA still have in the public, and a number that no archive gave to a run. The first two must have their word and the others none. A list in another form or order, one that moved to another host or address, a server that ignores ranges, and an archive that stops showing a public run, which would make Colligo condemn good data, are drift. So is a known run that its archive released or withdrew since: a person puts another in its place.
 
@@ -270,6 +274,8 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `internal/enafake` is an ENA for tests: one `httptest` server answers the filereport of the Portal API and the search by the names of GEO, and serves the FASTQ files under the paths of `ftp.sra.ebi.ac.uk`, with `Range`, `If-Range` and an Apache-style `ETag`. Its `HTTPClient` sends every request there whatever its host, so the real adapter and the real transport run unchanged. A test can replace a file under a new `ETag`, answer a file with a status, cut a body once, ignore `Range`, or declare another `base_count`, status or library for a run. It also answers for the NCBI and the DDBJ: `Withdraw` takes a run out of every filereport and puts it, under a word, in the list of runs that are not public. Only tests import it.
 
+`internal/encodefake` is an ENCODE portal in the same way. The search answers with the fields that the request names, so an adapter that asks for less gets less, and a download is sent to a signed address of the public bucket, or of the private one for a revoked file. A test can archive, revoke, replace or delete a file. `internal/fetch/portal_test.go` is what a study makes of it, and has the criterion of Slice 5 for ENCODE: a file becomes `revoked` after the download, `fetch` and `recheck` end with exit 3 and one open `blocking` row for each file of the run, and no file on disk changes. The `portal_test.go` of `cmd/colligo` and of its `internal/heavy` run the commands, and look for the signature of an address in all that they write: the output, the log, the study database and every file.
+
 `source/ena/withdrawn_test.go` searches generated lists of 1 to 9,000 withdrawn runs, served by ranges as the NCBI does, and compares each answer with the whole list: the first and the last run, public ones, numbers in no list, and the rows that a request starts in the middle of. It counts the requests and the bytes, breaks the form and the order of the list in ten ways, and replaces it during a search. A run that the ENA still lists is never withdrawn, whatever the list says of it. `internal/upstream/upstream_test.go` asks through both: a run held is asked about only when the answer does not list it, an accession with no row says why, a word found before an archive failed is kept, and a cancellation is not an archive that did not answer.
 
 `internal/acquire/acquire_test.go` runs on `fsfake.Mem`: a study of a paired and a single run arrives as the expected samplesheet and lock; a second run requests nothing and reads every file again, and a file damaged on disk is then `RecheckError` and takes the samplesheet away; an incomplete study writes nothing and removes what an earlier run wrote; `--permissive` keeps only the runs whose files are all `done`; a file swapped at the source stops as `superseded`; a run whose files are all `done` but whose `base_count` disagrees is not complete; a study with no file is never complete; free space below the need stops before any request, and the need leaves out what the final names and the `.part`s already hold; unsafe and repeated names are refused before any request; a run with an extra unpaired file keeps its pair in the samplesheet and the extra file in the lock; a file the source serves truncated is reported by its failed check, never as missing, in the first run and in the next, which requests nothing.
@@ -294,7 +300,7 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `internal/config/config_test.go` reads the TOML block of SPEC §14 and requires it to load, covers every construct outside the subset with the line of its error, a credential key in any section (the message holds the key and the line and never the value), a decoy in 20 wrong places that no message shows, a source without classification, the seven types and the eight chemistries an experiment takes and no other, the precedence of defaults, TOML, environment and flags, and a hash that ignores the order of keys and what is about this machine, and changes with each setting that changes the data. `FuzzParse` requires every error to be one of the four types and to carry its line, and every accepted source to be `public` or `restricted`.
 
-`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
+`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. `sourcetest/sourcetest_test.go` breaks an adapter in one way for each rule, in a process of its own, and requires the message of that rule. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
 
 ## 6.7 `colligo fetch` end to end
 

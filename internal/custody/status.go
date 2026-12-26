@@ -529,6 +529,8 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 	switch {
 	case slices.ContainsFunc(pending, func(d store.OpenDiscrepancy) bool { return diagnoses.Misdeclared(d.Field) }):
 		return "a run of the study does not fit the type or the chemistry that its experiment declares"
+	case open(diagnoses.SourceRunReplaced):
+		return "the study has a run and the one that the source put in its place, with the same reads"
 	case fetched < s.ExpectedFileCount || some(func(f FileCustody) bool { return f.Origin != store.OriginAdopted && f.Status != model.StatusDone }):
 		return "not every declared file is downloaded"
 	case len(s.Empty) > 0:

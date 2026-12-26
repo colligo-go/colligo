@@ -128,12 +128,12 @@ func (r *Run) SaveSwaps(ctx context.Context, experiment string, judged []FileID,
 	})
 }
 
-// SaveMisdeclaredRuns keeps one open blocking discrepancy for each run that does
-// not fit the type or the chemistry that the study declares (RELIABILITY.md M17),
-// and resolves every other one of the experiment.
+// SaveMisdeclaredRuns keeps one open blocking discrepancy for each run that is not
+// what the study declares (RELIABILITY.md M17) or that it has beside the one put in
+// its place (M19), and resolves every other one of the experiment.
 func (r *Run) SaveMisdeclaredRuns(ctx context.Context, experiment string, found []Discrepancy) error {
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
-		open, err := openRows(ctx, tx, experiment, "library_mismatch", "barcode_read_missing", "chemistry_mismatch")
+		open, err := openRows(ctx, tx, experiment, "library_mismatch", "barcode_read_missing", "chemistry_mismatch", "source_run_replaced")
 		if err != nil {
 			return err
 		}

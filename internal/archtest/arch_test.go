@@ -91,7 +91,7 @@ func TestARuleAboutAPackageThatDoesNotExistIsAnError(t *testing.T) {
 }
 
 func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
-	want := []string{"logf", "model", "secret", "source", "source/ena", "source/gencode", "sourcetest", "transport"}
+	want := []string{"logf", "model", "secret", "source", "source/ena", "source/encode", "source/gencode", "sourcetest", "transport"}
 	var public []string
 	for path := range load(t) {
 		name, ours := strings.CutPrefix(path, module+"/")
@@ -114,14 +114,14 @@ func TestCoreDoesNotImportSources(t *testing.T) {
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/encode", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }
 
 func TestTheProgramCarriesNoTestDouble(t *testing.T) {
 	all := load(t)
-	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/journaltest", "internal/crashtest", "internal/corpus"} {
+	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/encodefake", "internal/journaltest", "internal/crashtest", "internal/corpus"} {
 		mustNotReach(t, all, "cmd/colligo", double)
 	}
 }
@@ -323,16 +323,18 @@ func TestIdentityIsPure(t *testing.T) {
 	}
 }
 
-func TestENAAdapterStaysPure(t *testing.T) {
+func TestTheAdaptersStayPure(t *testing.T) {
 	all := load(t)
-	ena, ok := all[module+"/source/ena"]
-	if !ok {
-		t.Fatal("source/ena was not loaded")
-	}
-	mustNotReach(t, all, "source/ena", "internal/store")
-	for _, forbidden := range []string{"os", "net/http"} {
-		if _, direct := ena.Imports[forbidden]; direct {
-			t.Errorf("source/ena imports %s", forbidden)
+	for _, name := range []string{"source/ena", "source/encode", "source/gencode"} {
+		adapter, ok := all[module+"/"+name]
+		if !ok {
+			t.Fatalf("%s was not loaded", name)
+		}
+		mustNotReach(t, all, name, "internal/store")
+		for _, forbidden := range []string{"os", "net/http"} {
+			if _, direct := adapter.Imports[forbidden]; direct {
+				t.Errorf("%s imports %s", name, forbidden)
+			}
 		}
 	}
 }

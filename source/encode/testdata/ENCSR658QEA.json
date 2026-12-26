@@ -1,0 +1,185 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF087MAT/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF087MAT",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 247444425,
+      "href": "/files/ENCFF087MAT/@@download/ENCFF087MAT.fastq.gz",
+      "index_of": [
+        "/files/ENCFF633SFP/",
+        "/files/ENCFF901VHM/"
+      ],
+      "md5sum": "64abacd6ec548c3f19141671651cbc54",
+      "no_file_available": false,
+      "output_type": "index reads",
+      "read_count": 13443497,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "archived",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF784CEZ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF784CEZ",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 14091691404,
+      "href": "/files/ENCFF784CEZ/@@download/ENCFF784CEZ.fastq.gz",
+      "md5sum": "b7ef0407c74b2f0aeec0d3eb7b24c1c2",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF755CKX/",
+      "read_count": 152032513,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF525CQL/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF525CQL",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 2466737600,
+      "href": "/files/ENCFF525CQL/@@download/ENCFF525CQL.fastq.gz",
+      "index_of": [
+        "/files/ENCFF784CEZ/",
+        "/files/ENCFF755CKX/"
+      ],
+      "md5sum": "f40aca685b581a6bf976165c0d61606d",
+      "no_file_available": false,
+      "output_type": "index reads",
+      "read_count": 152032513,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF122FQE/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF122FQE",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 2468834356,
+      "href": "/files/ENCFF122FQE/@@download/ENCFF122FQE.fastq.gz",
+      "index_of": [
+        "/files/ENCFF784CEZ/",
+        "/files/ENCFF755CKX/"
+      ],
+      "md5sum": "686d6d0bc39cb09de2d081bf3654e15a",
+      "no_file_available": false,
+      "output_type": "index reads",
+      "read_count": 152032513,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF633SFP/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF633SFP",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 1343038943,
+      "href": "/files/ENCFF633SFP/@@download/ENCFF633SFP.fastq.gz",
+      "md5sum": "e39ac8a46acd86a1f3aa4cf047b9fa3c",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF901VHM/",
+      "read_count": 13443497,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF755CKX/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF755CKX",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 13990870219,
+      "href": "/files/ENCFF755CKX/@@download/ENCFF755CKX.fastq.gz",
+      "md5sum": "4e0519d515505410d35ff8dc06c54c49",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF784CEZ/",
+      "read_count": 152032513,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF901VHM/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF901VHM",
+      "assay_title": "pooled clone sequencing",
+      "file_size": 1469938111,
+      "href": "/files/ENCFF901VHM/@@download/ENCFF901VHM.fastq.gz",
+      "md5sum": "58a1674b9fd9d8f68f11c966994bf3a9",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF633SFP/",
+      "read_count": 13443497,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB274WWQ"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": []
+    }
+  ],
+  "total": 7,
+  "notification": "Success"
+}

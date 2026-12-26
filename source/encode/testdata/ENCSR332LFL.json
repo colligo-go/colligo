@@ -1,0 +1,52 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF994ULB/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF994ULB",
+      "assay_title": "eCLIP",
+      "file_size": 818757907,
+      "href": "/files/ENCFF994ULB/@@download/ENCFF994ULB.fastq.gz",
+      "md5sum": "a0572142d1240b06282028f20648d143",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 19433964,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB637TZS"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "archived",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF653TSZ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF653TSZ",
+      "assay_title": "eCLIP",
+      "file_size": 925747930,
+      "href": "/files/ENCFF653TSZ/@@download/ENCFF653TSZ.fastq.gz",
+      "md5sum": "eb115c41d6f57ab0842122f7e34848f8",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 22272479,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB980LXN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "archived",
+      "superseded_by": []
+    }
+  ],
+  "total": 2,
+  "notification": "Success"
+}

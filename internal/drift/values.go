@@ -14,12 +14,13 @@ import (
 // hold, so they are reported as they are.
 func DiffValues(baseline, live source.Fetched) []string {
 	var lines []string
-	liveRuns := map[string]model.Sample{}
-	for _, s := range live.Samples {
-		liveRuns[s.Accession] = s
+	nowListed := runsOf(live)
+	liveRuns := map[string]listed{}
+	for _, r := range nowListed {
+		liveRuns[r.Accession] = r
 	}
 	seen := map[string]bool{}
-	for _, was := range baseline.Samples {
+	for _, was := range runsOf(baseline) {
 		seen[was.Accession] = true
 		now, ok := liveRuns[was.Accession]
 		if !ok {
@@ -28,7 +29,7 @@ func DiffValues(baseline, live source.Fetched) []string {
 		}
 		lines = append(lines, diffRun(was, now)...)
 	}
-	for _, now := range live.Samples {
+	for _, now := range nowListed {
 		if !seen[now.Accession] {
 			lines = append(lines, fmt.Sprintf("run %s: newly returned", now.Accession))
 		}
@@ -36,14 +37,32 @@ func DiffValues(baseline, live source.Fetched) []string {
 	return lines
 }
 
-func diffRun(was, now model.Sample) []string {
+type listed struct {
+	model.Sample
+	place string
+}
+
+func runsOf(f source.Fetched) []listed {
+	var runs []listed
+	for _, s := range f.Samples {
+		runs = append(runs, listed{s, "taken"})
+	}
+	for _, s := range f.SetAside {
+		runs = append(runs, listed{s, "set aside"})
+	}
+	return runs
+}
+
+func diffRun(was, now listed) []string {
 	var lines []string
 	field := func(label, before, after string) {
 		if before != after {
 			lines = append(lines, fmt.Sprintf("run %s: %s was %s, is now %s", was.Accession, label, shown(before), shown(after)))
 		}
 	}
+	field("it", was.place, now.place)
 	field("status", was.SourceStatus, now.SourceStatus)
+	field("the run in its place", was.ReplacedBy, now.ReplacedBy)
 	field("library_layout", was.Layout, now.Layout)
 	field("read_count", count(was.Declared.ReadCount), count(now.Declared.ReadCount))
 	field("base_count", count(was.Declared.BaseCount), count(now.Declared.BaseCount))
@@ -66,6 +85,7 @@ func diffRun(was, now model.Sample) []string {
 		}
 		field("size of "+a.Name.String(), strconv.FormatInt(a.Size, 10), strconv.FormatInt(b.Size, 10))
 		field("md5 of "+a.Name.String(), a.MD5, b.MD5)
+		field("status of "+a.Name.String(), a.SourceStatus, b.SourceStatus)
 	}
 	for _, b := range now.Artifacts {
 		if !seen[fsaccess.KeyOf(b.Name.Raw)] {

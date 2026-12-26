@@ -180,7 +180,7 @@ const notInUse = "no command of this version uses it: remove it, so that nobody 
 var (
 	durationValue = regexp.MustCompile(`^[1-9][0-9]*[smhd]$`)
 	sizeValue     = regexp.MustCompile(`^[1-9][0-9]*(B|KB|MB|GB|TB)$`)
-	runAccession  = regexp.MustCompile(`^[SED]RR[0-9]+$`)
+	runAccession  = regexp.MustCompile(`^(?:[SED]RR[0-9]+|ENCFF[0-9]{3}[A-Z]{3})$`)
 )
 
 type field struct {

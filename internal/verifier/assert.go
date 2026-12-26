@@ -39,7 +39,8 @@ func AssertionIDs() []string {
 		diagnoses.ExtensionMismatch, diagnoses.TrailingBlankLines,
 		diagnoses.SheetRemotePath, diagnoses.SheetSharedFile, diagnoses.SheetDuplicateRow, diagnoses.SheetMatesSwapped,
 		diagnoses.LockMismatch, diagnoses.LockFieldMismatch,
-		diagnoses.SourceStatus, diagnoses.SourceAccessionUnlisted, diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
+		diagnoses.SourceStatus, diagnoses.SourceArchived, diagnoses.SourceRunReplaced, diagnoses.SourceRunsSetAside, diagnoses.SourceAccessionUnlisted,
+		diagnoses.SourceFileMissing, diagnoses.SourceFileUnlisted, diagnoses.SourceFileAmbiguous,
 		diagnoses.ReadCountUnexplained, diagnoses.LayoutMismatch, diagnoses.SourceRowRejected, diagnoses.SourceFieldEmpty, diagnoses.SourceRunFailed, diagnoses.LibraryMismatch,
 		diagnoses.BarcodeReadMissing, diagnoses.ChemistryMismatch,
 	}

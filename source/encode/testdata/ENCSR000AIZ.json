@@ -1,0 +1,286 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF002EXH/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXH",
+      "assay_title": "scRNA-seq",
+      "file_size": 3146223516,
+      "href": "/files/ENCFF002EXH/@@download/ENCFF002EXH.fastq.gz",
+      "md5sum": "be4ba2ad2a367141fe48f6311da5c847",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF002EXG/",
+      "read_count": 40480723,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXN/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXN",
+      "assay_title": "scRNA-seq",
+      "file_size": 2900819876,
+      "href": "/files/ENCFF002EXN/@@download/ENCFF002EXN.fastq.gz",
+      "md5sum": "fa32c2b9c01c2bf7d807ceb3a7177d73",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 37518333,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXG/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXG",
+      "assay_title": "scRNA-seq",
+      "file_size": 3154293623,
+      "href": "/files/ENCFF002EXG/@@download/ENCFF002EXG.fastq.gz",
+      "md5sum": "0eb8d548ef979e9937960ee14c5b3910",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 40480723,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXI/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXI",
+      "assay_title": "scRNA-seq",
+      "file_size": 558453392,
+      "href": "/files/ENCFF002EXI/@@download/ENCFF002EXI.fastq.gz",
+      "md5sum": "08a84389b8a4748673b7a86734b5d895",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 7585676,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXJ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXJ",
+      "assay_title": "scRNA-seq",
+      "file_size": 113841764,
+      "href": "/files/ENCFF002EXJ/@@download/ENCFF002EXJ.fastq.gz",
+      "md5sum": "3e0f6a4e3042061045ca98c6f162fb9c",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 1607806,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXK/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXK",
+      "assay_title": "scRNA-seq",
+      "file_size": 2919735654,
+      "href": "/files/ENCFF002EXK/@@download/ENCFF002EXK.fastq.gz",
+      "md5sum": "4a6b740e9280769a14a309039c250586",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF002EXN/",
+      "read_count": 37518333,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXM/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXM",
+      "assay_title": "scRNA-seq",
+      "file_size": 116209898,
+      "href": "/files/ENCFF002EXM/@@download/ENCFF002EXM.fastq.gz",
+      "md5sum": "4bb42c1a1b1829cbf13e1df1b68b25c3",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 1640232,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXQ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXQ",
+      "assay_title": "scRNA-seq",
+      "file_size": 328755736,
+      "href": "/files/ENCFF002EXQ/@@download/ENCFF002EXQ.fastq.gz",
+      "md5sum": "d93bcd57d56ee4cf1b3b6bf8b8107a6b",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 4726695,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXR/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXR",
+      "assay_title": "scRNA-seq",
+      "file_size": 318078219,
+      "href": "/files/ENCFF002EXR/@@download/ENCFF002EXR.fastq.gz",
+      "md5sum": "bb30b5e9907807c7e84c6aa29f57810d",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 4580009,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXL/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXL",
+      "assay_title": "scRNA-seq",
+      "file_size": 794326821,
+      "href": "/files/ENCFF002EXL/@@download/ENCFF002EXL.fastq.gz",
+      "md5sum": "252d1f0b1427a9ffba719d138cda2495",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 10693805,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXO/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXO",
+      "assay_title": "scRNA-seq",
+      "file_size": 785271943,
+      "href": "/files/ENCFF002EXO/@@download/ENCFF002EXO.fastq.gz",
+      "md5sum": "2a93b6fc22b29979bb9dd03582a426a5",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 10604959,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB482LEX"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF002EXP/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF002EXP",
+      "assay_title": "scRNA-seq",
+      "file_size": 548722520,
+      "href": "/files/ENCFF002EXP/@@download/ENCFF002EXP.fastq.gz",
+      "md5sum": "faed94b205487b7f070b2366b6b8145d",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 7483903,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB898RJN"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    }
+  ],
+  "total": 12,
+  "notification": "Success"
+}

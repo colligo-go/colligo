@@ -216,3 +216,31 @@ func TestHasQueryNamesWhatStringLeavesOut(t *testing.T) {
 		t.Error("an empty endpoint has a query")
 	}
 }
+
+func TestTheBaseOfAnEndpointIsTheNameOfTheFileAtTheSource(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://example.org/files/ENCFF1/@@download/ENCFF1.fastq.gz": "ENCFF1.fastq.gz",
+		"https://example.org/reads%20one.fastq.gz?token=" + canary:    "reads one.fastq.gz",
+		"https://example.org/files/":                                  "",
+		"https://example.org":                                         "",
+		"":                                                            "",
+	} {
+		e, err := NewEndpoint(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.Base(); got != NewName(want) {
+			t.Errorf("Base() of %s = %q, want %q", e, got, want)
+		}
+		e.restricted = true
+		if got := e.Base(); want != "" && (!got.Restricted() || fsaccess.Reveal(got.Raw) != want) {
+			t.Errorf("Base() of a restricted endpoint = %q, restricted %t", fsaccess.Reveal(got.Raw), got.Restricted())
+		}
+	}
+	e, err := NewEndpoint("https://example.org/" + canary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.restricted = true
+	assertNeverLeaks(t, "Base of a restricted Endpoint", e.Base())
+}

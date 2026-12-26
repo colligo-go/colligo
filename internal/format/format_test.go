@@ -590,6 +590,17 @@ func TestFastaSemicolonLinesAreRejected(t *testing.T) {
 	}
 }
 
+func TestTheNamesOfTheArchivesSayWhichMateTheyHold(t *testing.T) {
+	for raw, says := range map[string]bool{
+		"SRR1_1.fastq.gz": true, "CRR1_f1.fq.gz": true, "ENCFF001RED_2.fastq.gz": true, "patient_R1.fastq.gz": true,
+		"patient_1.fastq.gz": false, "ENCFF1_1.fastq.gz": false, "ENCFF001REDx_1.fastq.gz": false, "ENCFF001RED.fastq.gz": false,
+	} {
+		if got := SaysMate(secret.NewName(raw)); got != says {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+}
+
 func TestARestrictedNameIsReadByWhatItIsAndNotByWhatItPrints(t *testing.T) {
 	for _, raw := range []string{"dir/patient_R1.fastq.gz", "SRR2133898_2.fastq", "patient.1.fq", "CRR2133898_f1.fq.gz", "patient.gtf.gz", "patient.txt"} {
 		public, restricted := secret.NewName(raw), secret.RestrictedName(raw, "file-7")

@@ -162,6 +162,20 @@ Measured on 2026-12-24 and 25: of 100 series of RNA-seq drawn at random, 88 open
 
 Who asks for a number of GEO gets the samples of GEO: `colligo get` names each line of the samplesheet by its `GSM`, as the paper and its table of samples do, and the pipeline joins the runs of one `GSM`, which are one library sequenced more than once. 786 of the 11,188 samples of those series have several runs. Asked for by any other number the lines keep the run accession, the identity of a sample in the study database and in `CONTRACT.md` §3. A result named by a `GSM` is therefore not found there by that name.
 
+### ENCODE has files, and the adapter makes the runs
+
+The portal is the one source that says what it thinks of its own files after it published them. `revoked` is a file "deemed erroneous or significantly below standards after it had been released", and `archived` one that is "superfluous or outdated", with "nothing wrong". Of its 164,766 FASTQ files, 2,597 are revoked and 3,910 archived (measured on 2026-12-25), and it still gives all but 523 of them, with the MD5 that it publishes. A tool that takes every file of an experiment takes them too.
+
+**Why some runs are set aside.** The other sources list only what they stand behind. This one lists everything, and to drop a run without a word would hide from a study that one of its files was revoked. So the answer has the two lists, what a study takes and what it does not, with the reason of each run in the second.
+
+**What counts as data** is `reads`, with the `index reads` made in the same run. The other outputs are the reads that the sequencer rejected, or files made from the ones listed beside them: a study with both would count the same molecules twice. The archived files are the same danger. In 418 experiments they stand beside released ones, and for 168 of those files a released one is the same read of the same library with the same count, though 32 do not say so in `superseded_by`. An experiment that is archived as a whole, 629 of them, has no released file to take in their place, so it is taken, and each file says that it is archived and which one superseded it, often one of another experiment.
+
+**Why `archived` is said of the file and not of the run.** For `samples.source_status` every word other than `public` means that the source withdrew the data (`CONTRACT.md` §3), and both tools then stop trusting it. That is what `revoked` says and what `archived` denies. It holds for a run that another one replaced too: nothing is wrong with its reads, only with the two together, so `ReplacedBy` is a field of its own.
+
+**Why the names are not the ones of the portal.** There each file has a number of its own, so nothing in `ENCFF001RED.fastq.gz` and `ENCFF001RDZ.fastq.gz` says that they are a pair, nor which is read 1: in that pair it is the second in the order of the numbers. Scribo, the samplesheet and the check of the pairs all read `_1` and `_2`.
+
+**Why the search and not the page of the experiment.** The JSON of an experiment is close to a megabyte, with the names of people and signed addresses of its cloud, and each answer is kept in the study as evidence. The search gives the 15 fields that the adapter reads, in one request and some 12 KiB.
+
 ### Structural validation before the rename
 
 The `.part` only becomes the final name after checksum **and** structural validation. This means that the existence of the file under the final name is itself an assertion: "this file passed everything". No downstream pipeline can pick up a half-validated file by accident, because it does not exist under that name.

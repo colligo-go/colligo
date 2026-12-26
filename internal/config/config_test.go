@@ -344,13 +344,17 @@ func TestAKeyNoCommandUsesIsRefusedAndSaysSo(t *testing.T) {
 }
 
 func TestWhatAnExperimentGoesWithoutIsNamedWithItsReason(t *testing.T) {
-	cfg := parse(t, "[experiments.PRJEB1]\nleft_out = [\n  \"SRR0000002: suppressed: by the archive \",\n  \"SRR0000001_2.fastq.gz: the ENA publishes only the first read now\",\n]\ntype = \"rnaseq\"\n\n[experiments.PRJEB2]\nleft_out = []\n")
+	cfg := parse(t, "[experiments.PRJEB1]\nleft_out = [\n  \"SRR0000002: suppressed: by the archive \",\n  \"SRR0000001_2.fastq.gz: the ENA publishes only the first read now\",\n]\ntype = \"rnaseq\"\n\n[experiments.PRJEB2]\nleft_out = []\n\n[experiments.ENCSR000AEM]\nleft_out = [\"ENCFF001RED: replaced by ENCFF001AAA\", \"ENCFF001RED_2.fastq.gz: a\"]\n")
 	want := map[string]Experiment{
 		"PRJEB1": {Type: "rnaseq", LeftOut: []LeftOut{
 			{Run: "SRR0000002", Reason: "suppressed: by the archive"},
 			{File: secret.NewName("SRR0000001_2.fastq.gz"), Reason: "the ENA publishes only the first read now"},
 		}},
 		"PRJEB2": {},
+		"ENCSR000AEM": {LeftOut: []LeftOut{
+			{Run: "ENCFF001RED", Reason: "replaced by ENCFF001AAA"},
+			{File: secret.NewName("ENCFF001RED_2.fastq.gz"), Reason: "a"},
+		}},
 	}
 	if !reflect.DeepEqual(cfg.Experiments, want) {
 		t.Fatalf("got %+v", cfg.Experiments)
@@ -368,6 +372,7 @@ func TestWhatIsLeftOutIsARunOrAFileAndHasAReason(t *testing.T) {
 		"a line break":       {`SRR0000002: suppressed\nby the archive`, form},
 		"a study":            {"PRJEB1: suppressed", form},
 		"an experiment":      {"SRX0000002: suppressed", form},
+		"one of ENCODE":      {"ENCSR000AEM: suppressed", form},
 		"a run with a space": {"SRR0000002 : suppressed", form},
 		"a path":             {"ena/PRJEB1/SRR0000001_2.fastq.gz: not declared", form},
 		"a folder above":     {"..: not declared", form},

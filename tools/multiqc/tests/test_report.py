@@ -132,7 +132,7 @@ def test_skipped_comparison_after_a_failure_keeps_the_declared_value(example):
 
 
 def test_every_reason_colligo_gives_for_a_skip_is_said_in_words(example):
-    source = Path(__file__).resolve().parents[3] / "verifier" / "source.go"
+    source = Path(__file__).resolve().parents[3] / "internal" / "verifier" / "source.go"
     if not source.exists():
         pytest.skip("the Go source is not part of this checkout")
     reasons = re.findall(r'^\t(?:NotDeclared|NoFilesListed|NoReadOrder|MateRepeated|NoPair) += "([a-z_]+)"$', source.read_text(), re.MULTILINE)
@@ -144,6 +144,16 @@ def test_every_reason_colligo_gives_for_a_skip_is_said_in_words(example):
         comparison = next(c for c in view_of(doc).source.runs[0].comparisons if c.id == "read_count_unexplained")
         assert reason not in comparison.reason
         assert "did not pass" not in comparison.reason
+
+
+def test_a_run_judged_by_its_reads_shows_the_reads_declared(example):
+    doc = example("blocking")
+    run = doc["source"]["runs"][0]
+    run["declared"] = {"read_count": 10}
+    judged = next(a for a in run["assertions"] if a["id"] == "count_mismatch")
+    judged.update(declared="10", observed="7 reads")
+    comparison = next(c for c in view_of(doc).source.runs[0].comparisons if c.id == "count_mismatch")
+    assert (comparison.declared, comparison.observed, comparison.state) == ("10", "7 reads", State.FAILED)
 
 
 def test_run_failure_is_one_issue_for_all_its_files(example):

@@ -17,14 +17,17 @@ type RunCounts struct {
 // are the source's own labels and are not verified against the files. GEOSample
 // is the GSM that the run is of, empty when the run is not of GEO.
 type Sample struct {
-	ID              string     `json:"id"`
-	ExperimentID    string     `json:"experiment_id"`
-	Accession       string     `json:"accession"`
-	GEOSample       string     `json:"geo_sample"`
-	Layout          string     `json:"layout"`
-	LibraryStrategy string     `json:"library_strategy"`
-	LibrarySource   string     `json:"library_source"`
-	SourceStatus    string     `json:"source_status"`
-	Declared        RunCounts  `json:"declared"`
-	Artifacts       []Artifact `json:"artifacts"`
+	ID              string `json:"id"`
+	ExperimentID    string `json:"experiment_id"`
+	Accession       string `json:"accession"`
+	GEOSample       string `json:"geo_sample"`
+	Layout          string `json:"layout"`
+	LibraryStrategy string `json:"library_strategy"`
+	LibrarySource   string `json:"library_source"`
+	SourceStatus    string `json:"source_status"`
+	// ReplacedBy is the run that the source lists in the place of this one, with
+	// the same reads. It is empty when there is none.
+	ReplacedBy string     `json:"replaced_by"`
+	Declared   RunCounts  `json:"declared"`
+	Artifacts  []Artifact `json:"artifacts"`
 }

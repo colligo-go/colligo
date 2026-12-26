@@ -1,0 +1,72 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF988MFC/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF988MFC",
+      "assay_title": "long read RNA-seq",
+      "file_size": 14982597439,
+      "href": "/files/ENCFF988MFC/@@download/ENCFF988MFC.fastq.gz",
+      "md5sum": "685ae69a8f19d7d914b859356d19acd1",
+      "no_file_available": false,
+      "output_type": "R2C2 subreads",
+      "read_count": 9863892,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB896POC"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF605OXP/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF605OXP",
+      "assay_title": "long read RNA-seq",
+      "file_size": 17345557894,
+      "href": "/files/ENCFF605OXP/@@download/ENCFF605OXP.fastq.gz",
+      "md5sum": "a0c13d561a4f5d147259020d9db8014e",
+      "no_file_available": false,
+      "output_type": "R2C2 subreads",
+      "read_count": 11314116,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB414ICG"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF498ZHI/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF498ZHI",
+      "assay_title": "long read RNA-seq",
+      "file_size": 15919059646,
+      "href": "/files/ENCFF498ZHI/@@download/ENCFF498ZHI.fastq.gz",
+      "md5sum": "e256f0d5448958d130129b53bbd23fc2",
+      "no_file_available": false,
+      "output_type": "R2C2 subreads",
+      "read_count": 10621539,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB745LQN"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    }
+  ],
+  "total": 3,
+  "notification": "Success"
+}

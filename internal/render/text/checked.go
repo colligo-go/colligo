@@ -14,7 +14,10 @@ import (
 	"github.com/colligo-go/colligo/model"
 )
 
-var runAccession = regexp.MustCompile(`^([EDS]RR[0-9]+)`)
+var (
+	runAccession = regexp.MustCompile(`^([EDS]RR[0-9]+)`)
+	encodeFile   = regexp.MustCompile(`^ENCFF[0-9]{3}[A-Z]{3}`)
+)
 
 var friendly = map[string]string{
 	diagnoses.CountMismatch:        "base count",
@@ -140,7 +143,8 @@ func (v *view) checkedLines() []checkedLine {
 			lines = append(lines, line(ok, n, "run", "runs", label+" lists %s as public", label+" lists the run as public"))
 		}
 		if n, ok := v.tallyRuns(diagnoses.CountMismatch); n > 0 {
-			lines = append(lines, line(ok, n, "run", "runs", "the bases of %s match what "+label+" declares", "bases against what "+label+" declares"))
+			counted := v.countedOfRuns()
+			lines = append(lines, line(ok, n, "run", "runs", "the "+counted+" of %s match what "+label+" declares", counted+" against what "+label+" declares"))
 		}
 		if n, ok := v.tallyRuns(diagnoses.ReadCountUnexplained); n > 0 {
 			lines = append(lines, line(ok, n, "run", "runs", "the read count of %s matches a reading seen in real runs", "read count against the readings seen in real runs"))
@@ -149,14 +153,21 @@ func (v *view) checkedLines() []checkedLine {
 	return lines
 }
 
+func (v *view) countedOfRuns() string {
+	for _, rv := range v.runs {
+		if rv.run.Declared.BaseCount != nil {
+			return "bases"
+		}
+	}
+	return "reads"
+}
+
 func (v *view) notCheckedLines() []string {
 	var lines []string
 	r := v.report
 	if r.Source == nil && !r.FromSamplesheet {
 		lines = append(lines, "comparison with a source: not made; Colligo queries the network only when asked")
-		if hint := v.sourceHint(); hint != "" {
-			lines = append(lines, hint)
-		}
+		lines = append(lines, v.sourceHints()...)
 	}
 	if r.FromLock {
 		lines = append(lines, "files the lock does not list: colligo does not look for them")
@@ -188,7 +199,11 @@ func (v *view) notCheckedLines() []string {
 	extracted := 0
 	for _, rv := range v.runs {
 		for j, rf := range rv.run.Files {
-			if rf.Local != nil && rv.files[j] != nil && fsaccess.KeyOf(rf.Name.Base().Raw) != fsaccess.KeyOf(rf.Local.Base().Raw) && rf.LinkedBy == verifier.LinkedByName {
+			if rf.Local == nil || rv.files[j] == nil || rf.LinkedBy != verifier.LinkedByName {
+				continue
+			}
+			local := fsaccess.KeyOf(rf.Local.Base().Raw)
+			if local != fsaccess.KeyOf(rf.Name.Base().Raw) && local != fsaccess.KeyOf(rf.SourceName.Raw) {
 				extracted++
 			}
 		}
@@ -282,20 +297,27 @@ func pronoun(files int) string {
 	return "them"
 }
 
-func (v *view) sourceHint() string {
-	var accessions []string
+func (v *view) sourceHints() []string {
+	var accessions, hints []string
 	seen := map[string]bool{}
+	ofEncode := false
 	for _, f := range v.report.Files {
-		if m := runAccession.FindString(f.Name.Base().String()); m != "" && !seen[m] {
+		name := f.Name.Base().String()
+		ofEncode = ofEncode || encodeFile.MatchString(name)
+		if m := runAccession.FindString(name); m != "" && !seen[m] {
 			seen[m] = true
 			accessions = append(accessions, m)
 		}
 	}
 	switch len(accessions) {
 	case 0:
-		return ""
 	case 1:
-		return fmt.Sprintf("the names look like an ENA run: add --source ena:%s to compare the files with ENA", accessions[0])
+		hints = append(hints, fmt.Sprintf("the names look like an ENA run: add --source ena:%s to compare the files with ENA", accessions[0]))
+	default:
+		hints = append(hints, fmt.Sprintf("the names look like %d ENA runs (%s): add --source ena:<accession> with their study to compare them with ENA", len(accessions), strings.Join(accessions[:min(3, len(accessions))], ", ")))
 	}
-	return fmt.Sprintf("the names look like %d ENA runs (%s): add --source ena:<accession> with their study to compare them with ENA", len(accessions), strings.Join(accessions[:min(3, len(accessions))], ", "))
+	if ofEncode {
+		hints = append(hints, "the names look like files of ENCODE: add --source encode:<experiment> to compare them with ENCODE; the page of each file there names its experiment")
+	}
+	return hints
 }

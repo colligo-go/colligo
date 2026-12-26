@@ -53,6 +53,7 @@ jobs:
           - { target: FuzzCollectorChunking, package: ./internal/identity }
           - { target: FuzzParse, package: ./internal/config }
           - { target: FuzzList, package: ./internal/md5sum }
+          - { target: FuzzSearch, package: ./source/encode }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -124,7 +125,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "A source answers in another way than it did. Either its answer differs from the recorded fixtures in \`source/ena/testdata\` or \`source/gencode/testdata\`, in the structure Colligo reads or in the values it uses, or an archive no longer says the same of one of the known runs in \`internal/drift/cmd/drift/main.go\`. Everything below is public metadata."
+            echo "A source answers in another way than it did. Either its answer differs from the recorded fixtures in \`source/ena/testdata\`, \`source/gencode/testdata\` or \`source/encode/testdata\`, in the structure Colligo reads or in the values it uses, or an archive no longer says the same of one of the known runs in \`internal/drift/cmd/drift/main.go\`. Everything below is public metadata."
             echo
             echo '```'
             cat "$RUNNER_TEMP/drift.txt"

@@ -473,7 +473,7 @@ func TestGetRefusesWhatIsNotOneAccession(t *testing.T) {
 		}
 	}
 	dir := filepath.Join(t.TempDir(), "never")
-	if code, _, errs := get(t, net, "--dir", dir, "NOTANACCESSION"); code != verifier.ExitUsage || !strings.Contains(errs, "not an ena accession") {
+	if code, _, errs := get(t, net, "--dir", dir, "NOTANACCESSION"); code != verifier.ExitUsage || errs != "colligo get: \"NOTANACCESSION\": the accession does not look like an ENA accession\n" {
 		t.Errorf("exit %d, %q", code, errs)
 	}
 	if _, err := os.Stat(dir); err == nil {

@@ -9,34 +9,34 @@ import (
 
 	"lukechampine.com/blake3"
 
+	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/request"
 	"github.com/colligo-go/colligo/internal/upstream"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/source"
-	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
 )
 
-func adapterFor(net transport.Transport, log *logf.Logger) (source.Source, error) {
+func adapterFor(id string, net transport.Transport, log *logf.Logger) (source.Source, error) {
 	if net == nil {
 		var opts []transport.Option
 		if log != nil {
 			opts = append(opts, transport.WithLogger(log))
 		}
-		client, err := transport.New(ena.New().Hosts(), opts...)
+		client, err := transport.New(doors.Adapter(id, nil).Hosts(), opts...)
 		if err != nil {
 			return nil, err
 		}
 		net = client
 	}
-	return ena.New(ena.WithTransport(net)), nil
+	return doors.Adapter(id, net), nil
 }
 
 func fetcher(net transport.Transport, log *logf.Logger, held []string) verifier.Fetch {
 	return func(ctx context.Context, ref request.SourceRef) (verifier.Declaration, error) {
-		adapter, err := adapterFor(net, log)
+		adapter, err := adapterFor(ref.ID, net, log)
 		if err != nil {
 			return verifier.Declaration{}, err
 		}
@@ -81,7 +81,7 @@ func sourceFailed(failure *verifier.FetchError, stderr io.Writer) int {
 	}
 	var bad *model.SourceError
 	if errors.As(failure, &bad) && bad.Kind == model.SourceInvalidAccession {
-		fmt.Fprintf(stderr, "colligo check --source: %q is not an %s accession\n", failure.Ref.Accession, failure.Ref.ID)
+		fmt.Fprintf(stderr, "colligo check --source: %q: %s\n", failure.Ref.Accession, bad.Detail)
 		return verifier.ExitUsage
 	}
 	fmt.Fprintf(stderr, "colligo check --source: %v\nnothing was compared with the source and nothing is verified\n", failure)

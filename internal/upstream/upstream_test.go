@@ -80,7 +80,7 @@ func TestARunHeldThatTheArchiveWithdrewComesBackWithItsWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(answer.Missing, []string{"SRR0000002"}) || answer.Withdrawn["SRR0000002"] != "suppressed" || answer.Unconfirmed != nil || answer.Absent != nil {
+	if !slices.Equal(answer.Missing, []string{"SRR0000002"}) || answer.Withdrawn["SRR0000002"] != "suppressed" || answer.Unconfirmed != nil || answer.Absent != nil || !answer.AskedArchive {
 		t.Fatalf("%+v", answer)
 	}
 	if len(answer.Raw) < 3 {
@@ -245,20 +245,6 @@ func TestAWordFoundBeforeTheArchiveFailedIsKept(t *testing.T) {
 	samples, issues = answer.Declared()
 	if !errors.Is(err, absent) || len(samples) != 1 || len(issues) != 1 || issues[0].Subject != "DRR0000001" || !strings.Contains(issues[0].Message, "the DDBJ did not answer") {
 		t.Fatalf("samples %+v, issues %+v, %v", samples, issues, err)
-	}
-}
-
-type plain struct{ err error }
-
-func (plain) ID() string                                                      { return "plain" }
-func (plain) Hosts() []string                                                 { return nil }
-func (p plain) Fetch(context.Context, string) (source.Fetched, error)         { return source.Fetched{}, p.err }
-func (plain) Resolve(context.Context, model.Sample) ([]model.Artifact, error) { return nil, nil }
-
-func TestASourceWithNoListOfWithdrawnRunsAnswersAsItDoes(t *testing.T) {
-	missing := &model.NotFoundError{Source: "plain", Accession: "44"}
-	if answer, err := upstream.Fetch(context.Background(), plain{missing}, "44", []string{"SRR1"}); err != error(missing) || len(answer.Missing) != 0 {
-		t.Fatalf("%+v, %v", answer, err)
 	}
 }
 

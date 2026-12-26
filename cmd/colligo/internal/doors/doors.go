@@ -18,6 +18,8 @@ import (
 	"github.com/colligo-go/colligo/logf"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/ena"
+	"github.com/colligo-go/colligo/source/encode"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -51,6 +53,14 @@ func Network(net transport.Transport, sources []source.Source, log *logf.Logger,
 	return client, limiter, nil
 }
 
+// Adapter returns the source of runs that id names: ENCODE, or else the ENA.
+func Adapter(id string, net transport.Transport) source.Source {
+	if id == "encode" {
+		return encode.New(encode.WithTransport(net))
+	}
+	return ena.New(ena.WithTransport(net))
+}
+
 // LockWritten says what became of a lock, and what it no longer pins.
 func LockWritten(lock secret.Name, files int, changes lockfile.Changes) string {
 	count := format.Plural(files, "file", "files")
@@ -64,22 +74,30 @@ func LockWritten(lock secret.Name, files int, changes lockfile.Changes) string {
 	return fmt.Sprintf("%s (%d added, %d changed, %d no longer there)", said, changes.Added, changes.Changed, changes.Removed)
 }
 
-// Accession reads an ENA accession as a person gives it: PRJEB12345,
-// ena:srr1234567 or an address of the ENA browser.
+// Accession reads an accession as a person gives it: PRJEB12345, ENCSR000AEM,
+// ena:srr1234567 or the address of a page of the ENA or of ENCODE.
 func Accession(arg string) (request.SourceRef, error) {
 	value := strings.TrimSpace(arg)
-	if value == "" || strings.EqualFold(value, "ena") || strings.EqualFold(value, "ena:") {
-		return request.SourceRef{}, errors.New("give the accession to download, such as PRJEB12345 or ena:SRR1234567")
+	switch strings.ToLower(strings.TrimRight(value, ": ")) {
+	case "", "ena", "encode":
+		return request.SourceRef{}, errors.New("give the accession to download, such as PRJEB12345, ena:SRR1234567 or encode:ENCSR000AEM")
 	}
-	if !strings.Contains(value, ":") {
-		value = "ena:" + value
+	if !strings.ContainsAny(value, ":/") {
+		value = sourceOf(value) + ":" + value
 	}
 	ref, err := request.ParseSource(value, nil)
 	var usage *request.UsageError
 	if errors.As(err, &usage) {
-		return request.SourceRef{}, errors.New(strings.ReplaceAll(usage.Error(), "--source ", ""))
+		return request.SourceRef{}, errors.New(strings.NewReplacer("--source: ", "", "--source ", "").Replace(usage.Error()))
 	}
 	return ref, err
+}
+
+func sourceOf(accession string) string {
+	if strings.HasPrefix(strings.ToUpper(accession), "ENC") {
+		return "encode"
+	}
+	return "ena"
 }
 
 // Parse reads flags and arguments in any order, until a --, and returns the

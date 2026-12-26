@@ -1,0 +1,56 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF408TVU/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF408TVU",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 3032067915,
+      "href": "/files/ENCFF408TVU/@@download/ENCFF408TVU.fastq.gz",
+      "md5sum": "6cd5f9c9c683b6bbb3e605fedc2e90a7",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF834WKY/",
+      "read_count": 63179143,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB805PVL"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF834WKY/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF834WKY",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 3158074000,
+      "href": "/files/ENCFF834WKY/@@download/ENCFF834WKY.fastq.gz",
+      "md5sum": "b2dce80dcfeb0ce7b3d3145af6c98441",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF408TVU/",
+      "read_count": 63179143,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB805PVL"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    }
+  ],
+  "total": 2,
+  "notification": "Success"
+}

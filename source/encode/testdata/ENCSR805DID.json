@@ -1,0 +1,208 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF202XSZ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF202XSZ",
+      "assay_title": "snATAC-seq",
+      "file_size": 5843835439,
+      "href": "/files/ENCFF202XSZ/@@download/ENCFF202XSZ.fastq.gz",
+      "md5sum": "246d35deca9a08bc48a5ec1b700c46e8",
+      "no_file_available": false,
+      "output_type": "filtered reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF539YLL/",
+      "read_count": 156612169,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF982QAC/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF982QAC",
+      "assay_title": "snATAC-seq",
+      "file_size": 1363019846,
+      "href": "/files/ENCFF982QAC/@@download/ENCFF982QAC.fastq.gz",
+      "index_of": [
+        "/files/ENCFF563ADL/",
+        "/files/ENCFF456MTV/"
+      ],
+      "md5sum": "3422e46ef6e47b96856519f3357146fa",
+      "no_file_available": false,
+      "output_type": "index reads",
+      "read_count": 80483895,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF151EBT/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF151EBT",
+      "assay_title": "snATAC-seq",
+      "file_size": 2456514856,
+      "href": "/files/ENCFF151EBT/@@download/ENCFF151EBT.fastq.gz",
+      "md5sum": "02a83f6337565b0e578be25314d28038",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF194WSA/",
+      "read_count": 80182761,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF194WSA/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF194WSA",
+      "assay_title": "snATAC-seq",
+      "file_size": 2569520623,
+      "href": "/files/ENCFF194WSA/@@download/ENCFF194WSA.fastq.gz",
+      "md5sum": "fbd5241420c2aa231acca688e5b28298",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF151EBT/",
+      "read_count": 80182761,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF563ADL/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF563ADL",
+      "assay_title": "snATAC-seq",
+      "file_size": 2452070176,
+      "href": "/files/ENCFF563ADL/@@download/ENCFF563ADL.fastq.gz",
+      "md5sum": "48ff82d2e9b76982dd3dde8d0077301a",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF456MTV/",
+      "read_count": 80483895,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF456MTV/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF456MTV",
+      "assay_title": "snATAC-seq",
+      "file_size": 2568212757,
+      "href": "/files/ENCFF456MTV/@@download/ENCFF456MTV.fastq.gz",
+      "md5sum": "4ac6719bd2f34b1f10430328eeb17f6e",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF563ADL/",
+      "read_count": 80483895,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF936QVP/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF936QVP",
+      "assay_title": "snATAC-seq",
+      "file_size": 1363331271,
+      "href": "/files/ENCFF936QVP/@@download/ENCFF936QVP.fastq.gz",
+      "index_of": [
+        "/files/ENCFF151EBT/",
+        "/files/ENCFF194WSA/"
+      ],
+      "md5sum": "c8e03162e04fb7a510d40223ac0ccafc",
+      "no_file_available": false,
+      "output_type": "index reads",
+      "read_count": 80182761,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF539YLL/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF539YLL",
+      "assay_title": "snATAC-seq",
+      "file_size": 5629006162,
+      "href": "/files/ENCFF539YLL/@@download/ENCFF539YLL.fastq.gz",
+      "md5sum": "32b474b70c222cfedf376a2be3b62268",
+      "no_file_available": false,
+      "output_type": "filtered reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF202XSZ/",
+      "read_count": 156612169,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB790EOO"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    }
+  ],
+  "total": 8,
+  "notification": "Success"
+}

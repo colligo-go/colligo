@@ -307,7 +307,8 @@ def comparison_of(assertion, run_declared):
     counted = COUNT_ASSERTIONS.get(ident)
     undeclared = counted is not None and run_declared.get(counted) is None
     if counted is not None:
-        declared = "not declared" if undeclared else (declared or text(run_declared.get(counted)))
+        unsaid = undeclared and outcome is not Outcome.BLOCKING
+        declared = "not declared" if unsaid else (declared or text(run_declared.get(counted)))
     if outcome is Outcome.SKIPPED:
         reason = NOT_DECLARED if undeclared else skip_reason(assertion)
         return Comparison(ident, severity, declared, observed, "not checked", State.NOT_VERIFIED, reason)

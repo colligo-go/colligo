@@ -3,6 +3,7 @@ package verifier
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,15 +79,16 @@ type RunTotals struct {
 	Bases int64
 }
 
-// RunFile is one file the source lists for a run. Local is nil when no
-// checked file stands for it, and LinkedBy then is empty; otherwise LinkedBy
-// says whether the file was matched by its name or by its content.
+// RunFile is one file of a run, and SourceName its name at the source when that
+// is another. Local is nil when no checked file stands for it, and LinkedBy then
+// is empty; otherwise LinkedBy says whether its name or its content matched.
 type RunFile struct {
-	Name     secret.Name  `json:"name"`
-	Local    *secret.Name `json:"local"`
-	LinkedBy string       `json:"linked_by,omitempty"`
-	MD5      string       `json:"md5,omitempty"`
-	Size     int64        `json:"size"`
+	Name       secret.Name  `json:"name"`
+	SourceName secret.Name  `json:"-"`
+	Local      *secret.Name `json:"local"`
+	LinkedBy   string       `json:"linked_by,omitempty"`
+	MD5        string       `json:"md5,omitempty"`
+	Size       int64        `json:"size"`
 }
 
 func (s *SourceReport) Worst() model.Severity {
@@ -129,9 +131,10 @@ func link(names []secret.Name, samples []model.Sample) (map[int]*claim, map[decl
 	declared := map[fsaccess.Key]declaredRef{}
 	for i, s := range samples {
 		for j, a := range s.Artifacts {
-			base := fsaccess.KeyOf(a.Name.Base().Raw)
-			if _, seen := declared[base]; !seen {
-				declared[base] = declaredRef{sample: i, artifact: j}
+			for _, base := range []secret.Name{a.Name.Base(), a.URL.Base()} {
+				if _, seen := declared[fsaccess.KeyOf(base.Raw)]; !seen && base != (secret.Name{}) {
+					declared[fsaccess.KeyOf(base.Raw)] = declaredRef{sample: i, artifact: j}
+				}
 			}
 		}
 	}
@@ -282,7 +285,7 @@ func releaseMatesFoundByContent(reports []*FileReport, samples []model.Sample, c
 
 // CheckAgainstSource compares the files with what the source declares
 // (RELIABILITY.md M15 and M16). A local file stands for the declared one of its
-// name, with or without .gz, or else for the one with its MD5 and size.
+// name, here or at the source, with or without .gz, or of its MD5 and size.
 func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declaration, opts Options) (report Report, err error) {
 	start := time.Now()
 	defer func() { report.Elapsed = time.Since(start) }()
@@ -290,6 +293,11 @@ func CheckAgainstSource(ctx context.Context, names []secret.Name, decl Declarati
 	reports, err := checkFiles(ctx, names, opts, expected)
 	if err != nil {
 		return Report{}, err
+	}
+	for k, c := range links.claims {
+		if c.role == roleLinked {
+			reports[k].PairAs = names[k].Dir().Join(artifactOf(decl, c.ref).Name.Base())
+		}
 	}
 	EvaluatePairs(reports)
 	return Report{Files: reports, Source: links.compare(reports, decl)}, nil
@@ -348,7 +356,7 @@ func linkToSource(names []secret.Name, decl Declaration) (sourceLinks, []Expecte
 		if c.role != roleLinked || !c.exact {
 			continue
 		}
-		a := decl.Samples[c.ref.sample].Artifacts[c.ref.artifact]
+		a := artifactOf(decl, c.ref)
 		expected[k] = Expected{MD5: a.MD5, SHA256: a.SHA256}
 		if a.Size > 0 {
 			size := a.Size
@@ -374,10 +382,10 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 				Declared: where, Observed: r.Name.String()}))
 		case c.role == roleShadowed:
 			r.Assertions = append(r.Assertions, newAssertion(diagnoses.SourceFileUnlisted, false, diagnoses.Values{
-				Declared: where, Observed: fmt.Sprintf("%s (a copy; %s stands for %s)", r.Name, reports[c.by].Name, declaredName(decl, c.ref))}))
+				Declared: where, Observed: fmt.Sprintf("%s (a copy; %s stands for %s)", r.Name, reports[c.by].Name, declaredName(artifactOf(decl, c.ref)))}))
 		case c.role == roleAmbiguous:
 			r.Assertions = append(r.Assertions, newAssertion(diagnoses.SourceFileAmbiguous, false, diagnoses.Values{
-				Declared: declaredName(decl, c.ref), Observed: fmt.Sprint(c.rivals), Detail: decl.Samples[c.ref.sample].Accession}))
+				Declared: declaredName(artifactOf(decl, c.ref)), Observed: fmt.Sprint(c.rivals), Detail: decl.Samples[c.ref.sample].Accession}))
 		default:
 			continue
 		}
@@ -390,7 +398,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 		blocker := ""
 		for j, a := range s.Artifacts {
 			ref := declaredRef{sample: i, artifact: j}
-			rf := RunFile{Name: a.Name, MD5: a.MD5, Size: a.Size}
+			rf := RunFile{Name: a.Name, SourceName: sourceName(a), MD5: a.MD5, Size: a.Size}
 			if k, ok := files[ref]; ok {
 				local := reports[k].Name
 				rf.Local = &local
@@ -406,14 +414,14 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 				blocker = firstOf(blocker, diagnoses.SourceFileAmbiguous)
 			case linked[j] == nil:
 				run.Assertions = append(run.Assertions, newAssertion(diagnoses.SourceFileMissing, false, diagnoses.Values{
-					Declared: a.Name.String(), Observed: "absent", Detail: s.Accession}))
+					Declared: declaredName(a), Observed: "absent", Detail: s.Accession}))
 				blocker = firstOf(blocker, diagnoses.SourceFileMissing)
 			default:
 				blocker = firstOf(blocker, failedAtOrAbove(linked[j].Assertions, model.Blocking))
 			}
 		}
 		content, totals := contentAssertions(s, linked, blocker)
-		if basesWereCompared(content) {
+		if s.Declared.BaseCount != nil && basesWereCompared(content) {
 			for _, f := range linked {
 				if f != nil {
 					dropAssertion(f, diagnoses.MateCollapsed)
@@ -454,8 +462,23 @@ func firstOf(current, candidate string) string {
 	return candidate
 }
 
-func declaredName(decl Declaration, ref declaredRef) string {
-	return decl.Samples[ref.sample].Artifacts[ref.artifact].Name.String()
+func artifactOf(decl Declaration, ref declaredRef) model.Artifact {
+	return decl.Samples[ref.sample].Artifacts[ref.artifact]
+}
+
+func declaredName(a model.Artifact) string {
+	if listed := sourceName(a); listed != (secret.Name{}) {
+		return fmt.Sprintf("%s (%s at the source)", a.Name, listed)
+	}
+	return a.Name.String()
+}
+
+func sourceName(a model.Artifact) secret.Name {
+	listed := a.URL.Base()
+	if fsaccess.KeyOf(listed.Raw) == fsaccess.KeyOf(a.Name.Base().Raw) {
+		return secret.Name{}
+	}
+	return listed
 }
 
 func notDeclared(id string) model.Assertion {
@@ -474,6 +497,9 @@ func statusAssertion(s model.Sample) model.Assertion {
 
 func reportOfRun(decl Declaration, s model.Sample) *RunReport {
 	run := &RunReport{Accession: s.Accession, Layout: s.Layout, Status: s.SourceStatus, Declared: s.Declared, Files: []RunFile{}, Assertions: []model.Assertion{statusAssertion(s)}}
+	if a, applies := archivedAssertion(decl, s); applies {
+		run.Assertions = append(run.Assertions, a)
+	}
 	if decl.Type != "" {
 		labelled := s.LibraryStrategy + s.LibrarySource
 		if s.LibraryStrategy != "" && s.LibrarySource != "" {
@@ -488,6 +514,23 @@ func reportOfRun(decl Declaration, s model.Sample) *RunReport {
 	return run
 }
 
+func archivedAssertion(decl Declaration, s model.Sample) (model.Assertion, bool) {
+	if s.ReplacedBy != "" && slices.ContainsFunc(decl.Samples, func(other model.Sample) bool { return other.Accession == s.ReplacedBy }) {
+		return newAssertion(diagnoses.SourceRunReplaced, false, diagnoses.Values{
+			Declared: s.ReplacedBy, Observed: s.Accession, Detail: s.Accession}), true
+	}
+	if !strings.EqualFold(s.SourceStatus, statusPublic) {
+		return model.Assertion{}, false
+	}
+	for _, a := range s.Artifacts {
+		if a.SourceStatus != "" && !strings.EqualFold(a.SourceStatus, statusPublic) {
+			return newAssertion(diagnoses.SourceArchived, false, diagnoses.Values{
+				Declared: statusPublic, Observed: a.SourceStatus, Detail: s.Accession}), true
+		}
+	}
+	return model.Assertion{}, false
+}
+
 func issueAssertions(issues []model.ValidationIssue) []model.Assertion {
 	out := []model.Assertion{}
 	for _, issue := range issues {
@@ -495,7 +538,7 @@ func issueAssertions(issues []model.ValidationIssue) []model.Assertion {
 		switch {
 		case issue.Severity == model.Blocking:
 			id = diagnoses.SourceRowRejected
-		case issue.Code == diagnoses.SourceAccessionUnlisted:
+		case issue.Code == diagnoses.SourceAccessionUnlisted, issue.Code == diagnoses.SourceRunsSetAside:
 			id = issue.Code
 		}
 		out = append(out, newAssertion(id, false, diagnoses.Values{
@@ -527,9 +570,15 @@ func contentAssertions(s model.Sample, linked []*FileReport, blocker string) ([]
 	}
 	var out []model.Assertion
 	baseHolds := true
-	if s.Declared.BaseCount == nil {
+	switch {
+	case s.Declared.BaseCount == nil && s.Declared.ReadCount != nil && !published(s, linked) && !readCountAssertion(s, c).Passed:
+		baseHolds = false
+		out = append(out, newAssertion(diagnoses.CountMismatch, false, diagnoses.Values{
+			Declared: fmt.Sprint(*s.Declared.ReadCount), Observed: joinCounts(c.records, " + ") + " reads",
+			Detail: fmt.Sprintf("over the %d file(s) of run %s", len(linked), s.Accession)}))
+	case s.Declared.BaseCount == nil:
 		out = append(out, notDeclared(diagnoses.CountMismatch))
-	} else {
+	default:
 		observed := fmt.Sprint(c.bases)
 		if c.unreadable != "" {
 			observed = "0 (no FASTQ records read in " + c.unreadable + ")"
@@ -551,6 +600,15 @@ func contentAssertions(s model.Sample, linked []*FileReport, blocker string) ([]
 		out = append(out, a)
 	}
 	return out, totals
+}
+
+func published(s model.Sample, linked []*FileReport) bool {
+	for j, f := range linked {
+		if want := s.Artifacts[j].MD5; want == "" || !strings.EqualFold(want, f.MD5) {
+			return false
+		}
+	}
+	return true
 }
 
 func sumOf(counts []int64) int64 {
@@ -628,18 +686,18 @@ func readCountAssertion(s model.Sample, c runContent) model.Assertion {
 	case len(c.pairs) > 0 && pairsPlusUnpaired == want:
 		values.Observed = declared + ", the pairs plus the unpaired files"
 	default:
-		values.Observed = fmt.Sprintf("per file %s, sum %d, pairs plus unpaired %d", joinCounts(c.records), sum, pairsPlusUnpaired)
+		values.Observed = fmt.Sprintf("per file %s, sum %d, pairs plus unpaired %d", joinCounts(c.records, ", "), sum, pairsPlusUnpaired)
 		return newAssertion(diagnoses.ReadCountUnexplained, false, values)
 	}
 	return newAssertion(diagnoses.ReadCountUnexplained, true, values)
 }
 
-func joinCounts(counts []int64) string {
+func joinCounts(counts []int64, by string) string {
 	parts := make([]string, len(counts))
 	for i, n := range counts {
 		parts[i] = fmt.Sprint(n)
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, by)
 }
 
 func layoutAssertion(s model.Sample, c runContent) (model.Assertion, bool) {

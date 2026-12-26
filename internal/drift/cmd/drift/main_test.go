@@ -50,7 +50,7 @@ func (l live) Get(_ context.Context, endpoint secret.Endpoint, _ *transport.Byte
 func execute(t *testing.T, dir string, source transport.Transport) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := run(dir, source, &out, &errOut)
+	code := ofENA.compare(dir, source, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -112,6 +112,23 @@ func TestAnOutageIsNotDrift(t *testing.T) {
 	code, out, errOut := execute(t, fixtures, live{err: &transport.RetryExhaustedError{Attempts: 4, Err: errors.New("503")}})
 	if code != exitFailure || strings.Contains(out, "DRIFT") || !strings.Contains(errOut, "not drift") {
 		t.Errorf("code %d\nout %s\nerr %s", code, out, errOut)
+	}
+}
+
+type asCSV struct{ live }
+
+func (a asCSV) Get(ctx context.Context, endpoint secret.Endpoint, rng *transport.ByteRange) (*transport.Response, error) {
+	resp, err := a.live.Get(ctx, endpoint, rng)
+	if resp != nil {
+		resp.ContentType = "text/csv"
+	}
+	return resp, err
+}
+
+func TestAnotherMediaTypeIsDrift(t *testing.T) {
+	code, out, _ := execute(t, fixtures, asCSV{})
+	if code != exitDrift || !strings.Contains(out, "http: content type was text/plain, is now text/csv") {
+		t.Errorf("code %d\n%s", code, out)
 	}
 }
 
