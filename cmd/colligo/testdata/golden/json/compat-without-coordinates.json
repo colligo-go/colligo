@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "<dir>/genome.fa",
+      "status": "reference",
+      "format": "fasta",
+      "sequences": 3,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf",
+      "header_only": false
+    },
+    {
+      "path": "<dir>/reads.fastq",
+      "status": "invalid",
+      "sequences": 0,
+      "header_only": false,
+      "reason": "a fastq file is not one that compat reads: give a FASTA, its .fai, a BAM, a VCF, a GTF, a GFF3 or a BED"
+    }
+  ],
+  "exit_code": 3
+}

@@ -190,7 +190,7 @@ func TestTheRateLimitOfENCODESpacesItsSearches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net, _, err := doors.Network(nil, []source.Source{encode.New()}, nil, append(requestRates(cfg), transport.WithHTTPClient(portal.HTTPClient()))...)
+	net, _, err := doors.Network(nil, []source.Source{encode.New()}, nil, append(networkOf(cfg), transport.WithHTTPClient(portal.HTTPClient()))...)
 	if err != nil {
 		t.Fatal(err)
 	}

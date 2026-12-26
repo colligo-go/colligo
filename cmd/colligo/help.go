@@ -59,6 +59,20 @@ var helpTexts = map[string]helpText{
 			"colligo identify --files-from references.txt  identify the files listed one per line",
 		},
 	},
+	"compat": {
+		does: "Compares the sequences of each file, by name and by length, with the ones of the first FASTA or .fai given, or else of the first file.\nA file may name fewer sequences than the FASTA, never one that the FASTA lacks or that has another length there: chr1 against 1, or\nGRCh37 against GRCh38. It never renames a sequence. Of a BAM, and of a VCF that lists its contigs, only the header is read.",
+		examples: []string{
+			"colligo compat genome.fa.gz annotation.gtf.gz   before an index is built",
+			"colligo compat genome.fa.fai *.bam              many files against one genome",
+			"colligo compat aligned.bam calls.vcf.gz         without a genome, against the first file",
+		},
+		exits: `exit codes:
+  0  every file fits the coordinates of the reference
+  1  usage error: nothing was read
+  2  fatal: a file could not be read
+  3  blocking: a file is not compatible, or has no coordinates to compare
+  4  interrupted`,
+	},
 	"get": {
 		does: "Downloads the FASTQ files an accession lists (a run, an experiment, a sample or a study of the ENA, a series or sample of GEO, or an\nexperiment of ENCODE), checks each one as it arrives against the size, MD5 and counts its source declares, and writes samplesheet.csv\nfor nf-core/rnaseq and colligo.lock. The samplesheet of a series or sample of GEO names each run by its GSM, so the pipeline joins the\nruns of one sample. A new run resumes where the last one stopped and reads every finished file again. Without every file done, it\nwrites neither, unless --permissive.",
 		examples: []string{
@@ -85,6 +99,7 @@ var helpTexts = map[string]helpText{
 		examples: []string{
 			"colligo attest --manifest study.json              the files are in the folder of the manifest",
 			"colligo attest --manifest study.json --root data  the files are in data/",
+			"colligo attest --manifest study.json --names names.csv  the study is restricted, and its manifest has no name",
 			"colligo attest --manifest study.json --json",
 		},
 		exits: `exit codes:
@@ -133,6 +148,9 @@ func argumentsOf(command string) string {
 	}
 	if command == "attest" {
 		return "--manifest <manifest.json>"
+	}
+	if command == "compat" {
+		return "<path> <path>..."
 	}
 	return "<path>..."
 }

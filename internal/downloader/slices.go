@@ -11,6 +11,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/logf"
 )
 
@@ -35,7 +36,7 @@ func (s *session) fetchInSlices(ctx context.Context, part fsaccess.File) error {
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(s.d.connections)
 	for c := range s.d.connections {
-		g.Go(func() error {
+		guard.Go(g, func() error {
 			if err := s.takeTurns(gctx, c, part); err != nil {
 				return err
 			}

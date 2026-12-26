@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"time"
 
 	"github.com/colligo-go/colligo/internal/fsaccess"
@@ -30,6 +31,8 @@ type Store struct {
 	fs          fsaccess.FS
 	lock        io.Closer
 	interrupted *Interruption
+	restricted  bool
+	salt        []byte
 	active      *writer
 }
 
@@ -40,6 +43,8 @@ type options struct {
 	fs         fsaccess.FS
 	study      string
 	classified string
+	exposure   Exposure
+	platform   string
 }
 
 type Option func(*options) error
@@ -80,12 +85,12 @@ func WithFS(fsys fsaccess.FS) Option {
 }
 
 // WithStudy names the study and its classification, which never changes
-// (CONFIDENTIALITY.md §2). Only "public" is accepted until restricted mode
-// exists (Slice 6).
+// (CONFIDENTIALITY.md §2). What a Restricted study prints is opaque, whatever
+// the name it is opened with, and it keeps no body of a response.
 func WithStudy(id, classification string) Option {
 	return func(o *options) error {
-		if classification != "public" {
-			return &SchemaError{Reason: fmt.Sprintf("classification %q: only public studies can be opened until restricted mode exists (Slice 6)", classification)}
+		if classification != Public && classification != Restricted {
+			return &SchemaError{Reason: fmt.Sprintf("classification %q is neither public nor restricted", classification)}
 		}
 		o.study, o.classified = id, classification
 		return nil
@@ -96,19 +101,27 @@ func WithStudy(id, classification string) Option {
 // when it does not exist; its directory must exist. The contract tables are
 // checked before anything is written.
 func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error) {
-	o := options{now: time.Now, detect: detectFilesystem, fs: fsaccess.OS{}}
+	o := options{now: time.Now, detect: detectFilesystem, fs: fsaccess.OS{}, platform: runtime.GOOS}
 	for _, opt := range opts {
 		if err := opt(&o); err != nil {
 			return nil, err
 		}
 	}
+	if o.classified == Restricted && !name.Restricted() {
+		name = name.Restrict(Hidden)
+	}
 	db, err := name.Absolute()
 	if err != nil {
 		return nil, &OpenError{Name: name, Reason: "cannot resolve the path", Err: err}
 	}
-	s := &Store{name: db, root: db.Dir(), now: o.now, fs: o.fs}
+	s := &Store{name: db, root: db.Dir(), now: o.now, fs: o.fs, restricted: o.classified == Restricted}
 	if s.file, err = db.RealPath(); err != nil {
 		return nil, &OpenError{Name: s.name, Reason: "cannot find its directory", Err: err}
+	}
+	if s.restricted {
+		if err := s.checkExposure(o); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.resolveJournalMode(o, fsaccess.Reveal(s.file.Dir().Raw)); err != nil {
 		return nil, err

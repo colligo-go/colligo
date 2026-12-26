@@ -1,0 +1,36 @@
+✗ NOT COMPATIBLE  3 files are not on the coordinates of genome.fa  exit 3
+
+✓ genome.fa  reference
+  holds        FASTA, 3 sequences, named as chr1
+  coordinates  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+✗ ensembl.vcf  incompatible
+  holds        VCF, 3 sequences, named as 1
+  coordinates  0pIynN27Jd9Db_10xENREvm7KupwXfrg
+  only here    3 sequences: 1, 2, MT
+  only there   3 sequences: chr1, chr2, chrM
+  names        3 of them would match with chr put on or taken off: one file follows UCSC and GENCODE (chr1), the other Ensembl (1). Colligo never renames: take both files from one source
+
+✗ older.vcf  incompatible
+  holds        VCF, 2 sequences, named as chr1
+  coordinates  HyA2bf_m7B9RrQKroaQW56-wHLobm4VO
+  lengths      1 sequence in common with another length, so another assembly: chr1 is 11 here and 10 there
+  only there   1 sequence: chrM
+
+✗ peaks.bed  incompatible
+  holds       BED, 7 sequences, named as chr1
+  only here   6 sequences: chrA, chrB, chrC, chrD, chrE and 1 more
+  only there  2 sequences: chr2, chrM
+
+✓ annotation.gtf  compatible
+  holds  GTF, 2 sequences, named as chr1
+
+Checked
+  ✓ names of the sequences, and the lengths that both files give, of 4 files against genome.fa
+
+Not checked
+  – the bases: two files on the same coordinates may still differ in sequence, which colligo identify tells of a FASTA
+  – every length of 2 files: where a file only names a sequence, another assembly with the same names is not seen
+  – the content of 2 files, of which only the header was read
+
+5 files, 1 compatible, 3 incompatible · <time>

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"github.com/colligo-go/colligo/internal/guard"
 )
 
 const (
@@ -141,7 +143,7 @@ func (w *writer) apply(batch []event) (err error) {
 		return err
 	}
 	for _, ev := range batch {
-		if err := ev.op(ctx, tx, w.run); err != nil {
+		if err := guarded(ctx, tx, w.run, ev.op); err != nil {
 			return errors.Join(err, tx.Rollback())
 		}
 	}
@@ -154,6 +156,11 @@ func (w *writer) apply(batch []event) (err error) {
 		return w.s.makeDurable()
 	}
 	return nil
+}
+
+func guarded(ctx context.Context, tx *sql.Tx, run int64, op operation) (err error) {
+	defer guard.Recover(&err)
+	return op(ctx, tx, run)
 }
 
 func (w *writer) close() error {

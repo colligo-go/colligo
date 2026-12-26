@@ -30,6 +30,16 @@ type nameSampler struct {
 	ensembl int
 }
 
+// Convention is how names call the chromosomes: ucsc (chr1), ensembl (1), mixed
+// or unknown.
+func Convention(names []string) string {
+	var s nameSampler
+	for _, name := range names {
+		s.count([]byte(name))
+	}
+	return s.convention()
+}
+
 func (s *nameSampler) add(name []byte) (repeated bool) {
 	if s.seen == nil {
 		s.seen = make(map[[16]byte]struct{})
@@ -50,13 +60,17 @@ func (s *nameSampler) add(name []byte) (repeated bool) {
 	if len(s.sample) < sampledNames {
 		s.sample = append(s.sample, sampled(name))
 	}
+	s.count(name)
+	return false
+}
+
+func (s *nameSampler) count(name []byte) {
 	switch {
 	case len(name) > 3 && string(name[:3]) == "chr":
 		s.ucsc++
 	case ensemblName.Match(name):
 		s.ensembl++
 	}
-	return false
 }
 
 func sampled(name []byte) string { return string(name[:min(len(name), sampledNameBytes)]) }

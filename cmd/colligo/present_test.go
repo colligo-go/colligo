@@ -30,6 +30,7 @@ func TestExitCodesDoNotDependOnHowTheReportIsPresented(t *testing.T) {
 		"samplesheet-swapped": 3, "source-link": 0, "source-deduced": 0, "list-missing-line": 2, "sra-archive": 3, "identify-fasta": 0, "identify-gtf-declared": 0, "identify-gtf-conflict": 3, "identify-gtf-checksum": 0, "identify-list-missing-line": 2, "mates-reordered": 3, "samplesheet-source": 0, "samplesheet-source-swapped": 3,
 		"lock-verified": 0, "lock-other-file": 2, "lock-edited": 3,
 		"md5sum-files-given": 0, "md5sum-whole-list": 0, "md5sum-another-file": 2, "md5sum-file-without-a-line": 0,
+		"compat-fits": 0, "compat-does-not-fit": 3, "compat-without-coordinates": 3, "compat-unreadable": 2,
 		"attest-conforms": 0, "attest-does-not-conform": 3, "attest-nothing": 3, "attest-with-signals": 3,
 	}
 	styles := [][]string{{}, {"--json"}, {"--quiet"}, {"--verbose"}, {"--color=always"}, {"--color=never"}, {"--json", "--color=always", "--verbose"}}

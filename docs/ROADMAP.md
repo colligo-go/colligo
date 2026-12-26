@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 5 — Watching the source, GEO, two-phase validation.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Nothing outside Slice 5 should be built yet.
+> **Current slice: 6 — Reference, `compat` and the first restricted source.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. The code of Slice 5 is complete, and it is released with Slice 6. Nothing outside Slice 6 should be built yet.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -144,7 +144,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation (current)
+## Slice 5 — Watching the source, GEO, two-phase validation (complete, not released)
 
 Scope:
 
@@ -164,17 +164,19 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ---
 
-## Slice 6 — Reference, `compat` and the first restricted source
+## Slice 6 — Reference, `compat` and the first restricted source (current)
+
+The trial on real data of slices 5 and 6 and one release, `v0.6.0`, close the two together.
 
 Scope:
 
-- `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest.
-- `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED.
-- The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
-- First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary.
-- The changed keys of M8: `tool_runs.config_hash` exists since Slice 3, but listing which keys changed needs the effective configuration stored, not only its hash; a changed key that affects integrity is `blocking`. It comes with the reference, whose release declared in the TOML is the first such key.
+- `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest (done).
+- `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED (done).
+- The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source") (done: `cmd/colligo/study` and `examples/clinic`).
+- The full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary (done). The first restricted source is `adopt`, for files that came by the channel of their archive, and an example adapter with invented data; one for dbGaP waits for someone with access to it.
+- The changed keys of M8, with `[reference] release` and `assembly` as the ones that are `blocking` (done; the configuration is kept in `study_meta`, so `CONTRACT.md` does not change).
 
-Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test.
+Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test (the one of derived files goes with them to Slice 7).
 
 ---
 

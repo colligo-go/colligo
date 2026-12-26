@@ -62,6 +62,8 @@ func (e *NotListedError) reason() string {
 		return "the number may be mistyped, or be that of an experiment that has no FASTQ files or is not released yet, or that of a series or a project, which only join experiments: give the number of each one"
 	case e.Err.Source == "gencode":
 		return "the release may be mistyped, or not published yet"
+	case e.Err.Source != "" && e.Err.Source != "ena":
+		return "the accession may be mistyped, or the source no longer lists it"
 	case e.Unconfirmed != nil:
 		return fmt.Sprintf("the number may be mistyped, or withdrawn by the archive, which could not be asked: %v", e.Unconfirmed)
 	case strings.HasPrefix(accession, "GSE"):

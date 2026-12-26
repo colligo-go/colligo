@@ -54,6 +54,7 @@ func TestEveryProblemOfARequestIsNamedAndNothingIsRecorded(t *testing.T) {
 		{Line: 14, Name: s.write("c.fastq.gz", []byte("x")), Sample: "S1", MD5: "abc"},
 		{Line: 15, Name: s.write("reads/.colligo-mutex", []byte("x")), Sample: "S1", Format: "txt"},
 		{Line: 16, Name: s.write("reads/c.fastq.gz.colligo.json", []byte("{}")), Sample: "S1", Format: "json"},
+		{Line: 17, Name: s.write(".colligo-canary", []byte("x")), Sample: "S1", Format: "txt"},
 	}
 	_, err := s.try(context.Background(), files...)
 	got := reasons(t, err)
@@ -72,6 +73,7 @@ func TestEveryProblemOfARequestIsNamedAndNothingIsRecorded(t *testing.T) {
 		"line 14: " + s.name("c.fastq.gz").String() + ": its MD5 must have 32 hex digits",
 		"line 15: " + s.name("reads/.colligo-mutex").String() + ": colligo writes it itself",
 		"line 16: " + s.name("reads/c.fastq.gz.colligo.json").String() + ": colligo writes it itself",
+		"line 17: " + s.name(".colligo-canary").String() + ": colligo writes it itself",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%d problems, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
@@ -95,7 +97,7 @@ func TestEveryProblemOfARequestIsNamedAndNothingIsRecorded(t *testing.T) {
 func TestAnExperimentWithoutAUsableNameIsRefused(t *testing.T) {
 	s := newStudy(t)
 	for _, id := range []string{"", " ", " EGAD1", "EGAD1\n", "EG\x1bAD1"} {
-		if got := reasons(t, Check(s.db, Request{Experiment: id})); !strings.Contains(got[0], "cannot name an experiment") {
+		if got := reasons(t, Check(s.db, Request{Experiment: id})); !strings.Contains(got[0], "the name of an experiment cannot be empty") {
 			t.Errorf("%q: %q", id, got)
 		}
 	}

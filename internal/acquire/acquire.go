@@ -19,6 +19,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/samplesheet"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -150,11 +151,11 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 	if err != nil {
 		return Result{}, err
 	}
-	guard := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
-	if err := guard.Check(); err != nil {
+	space := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
+	if err := space.Check(); err != nil {
 		return Result{}, err
 	}
-	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(guard)}
+	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(space)}
 	if opts.Progress != nil {
 		var done atomic.Int64
 		own = append(own, downloader.WithProgress(func(n int64) { opts.Progress(done.Add(n), need) }))
@@ -171,7 +172,7 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 		if p.file.Err != nil {
 			continue
 		}
-		g.Go(func() error {
+		guard.Go(&g, func() error {
 			res, err := d.Get(ctx, p.request, journalFor(opts, p.file))
 			p.file.Status, p.file.Err, p.file.Assertions = res.Status, err, res.Assertions
 			opts.Logger.Debug("file finished", logf.Name("file", p.file.Name), logf.Str("status", string(res.Status)), logf.Err(err))
@@ -235,7 +236,7 @@ func planFiles(decl verifier.Declaration, opts Options) []planned {
 			} else if count[fsaccess.KeyOf(a.Name.Raw)] > 1 {
 				f.Err = &NameError{Run: s.Accession, Name: a.Name, Reason: "the source lists more than once"}
 			}
-			plan = append(plan, planned{file: f, request: requestFor(a, name)})
+			plan = append(plan, planned{file: f, request: requestFor(s, a, name)})
 		}
 	}
 	return plan
@@ -258,7 +259,7 @@ func unsafeName(name secret.Name) string {
 	return ""
 }
 
-func requestFor(a model.Artifact, name secret.Name) downloader.Request {
+func requestFor(s model.Sample, a model.Artifact, name secret.Name) downloader.Request {
 	container, content := format.FromName(name)
 	declared := content
 	if container != format.ContainerNone {
@@ -269,7 +270,7 @@ func requestFor(a model.Artifact, name secret.Name) downloader.Request {
 		size := a.Size
 		exp.Size = &size
 	}
-	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp}
+	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp, Identify: s.Layout == "REFERENCE"}
 }
 
 func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {

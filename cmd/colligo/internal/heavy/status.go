@@ -78,6 +78,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.BoolVar(&s.jsonOut, "json", false, "write the state as JSON")
 	requireComplete := fs.Bool("require-complete", false, "exit 3 when the study is not complete")
 	fs.SetOutput(io.Discard)
@@ -94,7 +95,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "colligo status: it shows the whole study and takes no argument (%s)\n", secret.NewName(fs.Arg(0)))
+		fmt.Fprintln(stderr, "colligo status: it shows the whole study and takes no argument")
 		return verifier.ExitUsage
 	}
 	cfg, err := settle(s, fs)
@@ -117,7 +118,7 @@ func Status(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := doors.Interruptible()
 	defer stop()
-	st, err := openStudy(ctx, cfg)
+	st, err := openStudy(ctx, cfg, s)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo status: %v\n", err)
 		return codeOf(err)

@@ -95,7 +95,7 @@ func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
 	var public []string
 	for path := range load(t) {
 		name, ours := strings.CutPrefix(path, module+"/")
-		if ours && !strings.HasPrefix(name, "cmd/") && !strings.HasPrefix(name, "internal/") {
+		if ours && !strings.HasPrefix(name, "examples/") && !strings.HasPrefix(name, "cmd/") && !strings.HasPrefix(name, "internal/") {
 			public = append(public, name)
 		}
 	}
@@ -105,23 +105,41 @@ func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
 	}
 }
 
+func TestAnExampleImportsOnlyWhatAnotherModuleCan(t *testing.T) {
+	examples := 0
+	for path, p := range load(t) {
+		if !strings.HasPrefix(path, module+"/examples/") {
+			continue
+		}
+		examples++
+		for imported := range p.Imports {
+			if strings.HasPrefix(imported, module+"/") && strings.Contains(imported, "/internal/") {
+				t.Errorf("%s imports %s, which the compiler closes to another module", path, imported)
+			}
+		}
+	}
+	if examples == 0 {
+		t.Error("no example was found")
+	}
+}
+
 func TestCoreDoesNotImportSources(t *testing.T) {
 	all := load(t)
-	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest"} {
+	for _, core := range []string{"model", "internal/store", "internal/downloader", "internal/verifier", "internal/facts", "internal/format", "internal/checksum", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "internal/acquire", "internal/custody", "internal/adopt", "internal/lockfile", "internal/manifest", "internal/compat"} {
 		mustNotReach(t, all, core, "source")
 	}
 }
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/encode", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/encode", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream", "internal/compat"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }
 
 func TestTheProgramCarriesNoTestDouble(t *testing.T) {
 	all := load(t)
-	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/encodefake", "internal/journaltest", "internal/crashtest", "internal/corpus"} {
+	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/encodefake", "internal/journaltest", "internal/crashtest", "internal/corpus", "internal/sentineltest"} {
 		mustNotReach(t, all, "cmd/colligo", double)
 	}
 }
@@ -244,6 +262,45 @@ func TestNoInitFunctions(t *testing.T) {
 				t.Errorf("%s declares init()", path)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNoWorkerEndsTheProgramWithThePanicOfAFile(t *testing.T) {
+	root := filepath.Join("..", "..")
+	own := []string{"internal/guard/guard.go", "internal/store/writer.go"}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git") {
+			return fs.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.GoStmt:
+				t.Errorf("%s starts a goroutine of its own: use guard.Go in an errgroup", rel)
+			case *ast.SelectorExpr:
+				if on, ok := n.X.(*ast.Ident); n.Sel.Name == "Go" && !(ok && on.Name == "guard") && !slices.Contains(own, filepath.ToSlash(rel)) {
+					t.Errorf("%s starts a worker that a panic leaves with its message: use guard.Go", rel)
+				}
+			}
+			return true
+		})
 		return nil
 	})
 	if err != nil {

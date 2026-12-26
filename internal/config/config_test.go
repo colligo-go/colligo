@@ -336,11 +336,6 @@ func TestAKeyNoCommandUsesIsRefusedAndSaysSo(t *testing.T) {
 			t.Errorf("%s gave %v", entry, err)
 		}
 	}
-	cfg := Default()
-	var env *EnvError
-	if err := cfg.ApplyEnv(func(k string) string { return map[string]string{"COLLIGO_SYNC_DIRS": "/Dropbox"}[k] }); !errors.As(err, &env) || env.Variable != "COLLIGO_SYNC_DIRS" {
-		t.Errorf("COLLIGO_SYNC_DIRS gave %v", err)
-	}
 }
 
 func TestWhatAnExperimentGoesWithoutIsNamedWithItsReason(t *testing.T) {

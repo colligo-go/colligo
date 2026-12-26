@@ -12,11 +12,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -67,9 +70,14 @@ func gzipped(t *testing.T, plain string) []byte {
 
 func gencodeCLI(t *testing.T) *cli {
 	t.Helper()
+	return gencodeCLIOf(t, "(GRCh38), version 44 (Ensembl 110)")
+}
+
+func gencodeCLIOf(t *testing.T, header string) *cli {
+	t.Helper()
 	c := newCLI(t, "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n")
 	srv := httptest.NewServer(gencodeRelease{
-		"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
+		"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
 		"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
 	t.Cleanup(srv.Close)
@@ -143,5 +151,104 @@ func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
 		if a.Assembly != "GRCh38" || a.Release != "GENCODE 44" || a.Confidence != "inferred" || (a.Kind != "gtf" && a.Kind != "fasta") {
 			t.Fatalf("asset %+v", a)
 		}
+	}
+}
+
+func TestTheManifestAndTheLockOfAStudyCarryTheCoordinatesOfItsGenome(t *testing.T) {
+	c := gencodeCLI(t)
+	c.fetch("--config", c.conf, "gencode:44")
+	out := filepath.Join(c.dir, "m.json")
+	if code, stdout, stderr := c.manifest("--out", out, "--permissive"); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	m, err := manifest.Read(secret.NewName(out))
+	if err != nil || len(m.References) != 2 {
+		t.Fatalf("%+v (%v)", m.References, err)
+	}
+	lock := filepath.Join(c.dir, "colligo.lock")
+	if code, stdout, stderr := c.lock("--out", lock); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	data, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := string(data)
+	for _, r := range m.References {
+		digests := " seqcol=" + r.SeqcolDigest + " coord=" + r.CoordDigest + "\n"
+		if r.ChromosomeNaming != "ucsc" || r.Kind == "fasta" && (r.CoordDigest == "" || !strings.Contains(pinned, digests)) || r.Kind == "gtf" && r.SeqcolDigest+r.CoordDigest != "" {
+			t.Errorf("%+v\n%s", r, pinned)
+		}
+	}
+}
+
+func (c *cli) reference(lines string) {
+	c.t.Helper()
+	toml := "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n\n[reference]\n" + lines
+	if err := os.WriteFile(c.conf, []byte(toml), 0o644); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestAReferenceThatIsNotTheDeclaredOneIsFatalAndNothingIsDownloaded(t *testing.T) {
+	for lines, says := range map[string]string{
+		"release = \"45\"\n":      "[reference] release declares 45, and this is GENCODE 44; nothing of it was downloaded",
+		"release = \"M44\"\n":     "[reference] release declares M44, and this is GENCODE 44",
+		"assembly = \"GRCh37\"\n": "[reference] assembly declares GRCh37, and this is GRCh38; nothing of it was downloaded",
+	} {
+		c := gencodeCLI(t)
+		c.reference(lines)
+		if code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitFatal || !strings.Contains(stdout+stderr, says) {
+			t.Errorf("%s: exit %d\n%s%s", lines, code, stdout, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(c.dir, "gencode")); !os.IsNotExist(err) {
+			t.Errorf("%s: the experiment has a folder (%v)", lines, err)
+		}
+		c.reference("release = \"GENCODE 44\"\nassembly = \"grch38\"\n")
+		if code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitIncomplete || strings.Contains(stderr, "configuration changed") || !strings.Contains(stdout, "2 of 2 files done") {
+			t.Errorf("after the correction: exit %d\n%s%s", code, stdout, stderr)
+		}
+	}
+	c := gencodeCLI(t)
+	c.reference("release = \"GRCh38\"\n")
+	if code, _, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitUsage || !strings.Contains(stderr, "[reference] release is not one of GENCODE") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+}
+
+func TestAHeaderOfAnotherReleaseIsFatal(t *testing.T) {
+	for header, says := range map[string]string{
+		"(GRCh38), version 45 (Ensembl 111)": "its header says release GENCODE 45, and it was downloaded as GENCODE 44",
+		"(GRCh37), version 44 (Ensembl 110)": "its header says assembly GRCh37, and it was downloaded as GRCh38",
+	} {
+		c := gencodeCLIOf(t, header)
+		code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
+		if code != verifier.ExitFatal || !strings.Contains(stdout+stderr, says) {
+			t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+		}
+		if _, stdout, _ := c.status("--config", c.conf); !strings.Contains(stdout, "reference_mismatch") {
+			t.Errorf("status does not say it\n%s", stdout)
+		}
+	}
+}
+
+func TestAChangeOfTheDeclaredReferenceStopsAStudyUntilItIsAccepted(t *testing.T) {
+	c := gencodeCLI(t)
+	c.reference("release = \"44\"\n")
+	c.fetch("--config", c.conf, "gencode:44")
+	step, _, exit := c.lastRun()
+	c.reference("assets = [\"gtf\"]\n")
+	code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
+	if code != verifier.ExitIncomplete || stdout != "" || !strings.Contains(stderr, ": [reference] release, [reference] assets; with another [reference] release") {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	if s, _, e := c.lastRun(); s != step || e != exit {
+		t.Fatalf("a run that was refused is recorded: %s %d", s, e)
+	}
+	if code, stdout, stderr = c.fetch("--config", c.conf, "--permissive", "gencode:44"); code != verifier.ExitOK || !strings.Contains(stderr, "the configuration changed since the last fetch or adopt") {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	if _, stdout, stderr = c.fetch("--config", c.conf, "gencode:44"); strings.Contains(stderr, "reference") || stdout == "" {
+		t.Fatalf("it was accepted already\n%s%s", stdout, stderr)
 	}
 }

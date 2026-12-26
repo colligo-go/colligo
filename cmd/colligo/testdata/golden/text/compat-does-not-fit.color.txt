@@ -1,0 +1,36 @@
+[31m✗ NOT COMPATIBLE[0m  [1m3 files are not on the coordinates of genome.fa[0m  [2mexit 3[0m
+
+[32m✓ genome.fa[0m[2m  reference[0m
+  [2mholds      [0m  FASTA, 3 sequences, named as chr1
+  [2mcoordinates[0m  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+[31m✗ ensembl.vcf[0m[2m  incompatible[0m
+  [2mholds      [0m  VCF, 3 sequences, named as 1
+  [2mcoordinates[0m  0pIynN27Jd9Db_10xENREvm7KupwXfrg
+  [2monly here  [0m  3 sequences: 1, 2, MT
+  [2monly there [0m  3 sequences: chr1, chr2, chrM
+  [2mnames      [0m  3 of them would match with chr put on or taken off: one file follows UCSC and GENCODE (chr1), the other Ensembl (1). Colligo never renames: take both files from one source
+
+[31m✗ older.vcf[0m[2m  incompatible[0m
+  [2mholds      [0m  VCF, 2 sequences, named as chr1
+  [2mcoordinates[0m  HyA2bf_m7B9RrQKroaQW56-wHLobm4VO
+  [2mlengths    [0m  1 sequence in common with another length, so another assembly: chr1 is 11 here and 10 there
+  [2monly there [0m  1 sequence: chrM
+
+[31m✗ peaks.bed[0m[2m  incompatible[0m
+  [2mholds     [0m  BED, 7 sequences, named as chr1
+  [2monly here [0m  6 sequences: chrA, chrB, chrC, chrD, chrE and 1 more
+  [2monly there[0m  2 sequences: chr2, chrM
+
+[32m✓ annotation.gtf[0m[2m  compatible[0m
+  [2mholds[0m  GTF, 2 sequences, named as chr1
+
+[1mChecked[0m
+  [32m✓[0m names of the sequences, and the lengths that both files give, of 4 files against genome.fa
+
+[1mNot checked[0m
+  [2m–[0m the bases: two files on the same coordinates may still differ in sequence, which colligo identify tells of a FASTA
+  [2m–[0m every length of 2 files: where a file only names a sequence, another assembly with the same names is not seen
+  [2m–[0m the content of 2 files, of which only the header was read
+
+[2m5 files, 1 compatible, 3 incompatible · <time>[0m

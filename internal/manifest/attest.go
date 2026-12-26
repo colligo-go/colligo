@@ -11,6 +11,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
@@ -66,9 +67,10 @@ func (a Attestation) ExitCode() int {
 }
 
 // AttestOptions configures Attest. Jobs is the number of files read at the same
-// time.
+// time, and Names the list of the files of a redacted manifest, empty without it.
 type AttestOptions struct {
 	Jobs     int
+	Names    secret.Name
 	Progress *verifier.Progress
 }
 
@@ -79,6 +81,9 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	start := time.Now()
 	m, err := Read(name)
 	if err != nil {
+		return Attestation{}, err
+	}
+	if err := m.name(opts.Names); err != nil {
 		return Attestation{}, err
 	}
 	switch folder, err := fsaccess.IsDir(root.Raw); {
@@ -99,7 +104,7 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Jobs, 1))
 	for i, f := range m.Files {
-		g.Go(func() (err error) {
+		guard.Go(g, func() (err error) {
 			out.Files[i], read[i], err = attestFile(gctx, name, files[i], f, opts.Progress)
 			return err
 		})

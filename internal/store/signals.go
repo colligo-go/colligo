@@ -10,7 +10,8 @@ const (
 )
 
 // Signal is what Scribo observed of a content after the pipeline. Source is what
-// observed it, and Detail the JSON with the numbers that justify it.
+// observed it, and Detail the JSON with the numbers that justify it, Hidden in a
+// restricted study.
 type Signal struct {
 	Kind   string
 	Source string
@@ -37,6 +38,9 @@ func (s *Store) Signals(ctx context.Context) (map[string][]Signal, error) {
 		var signal Signal
 		if err := rows.Scan(&root, &signal.Kind, &signal.Source, &signal.Detail, &signal.At); err != nil {
 			return nil, err
+		}
+		if s.restricted {
+			signal.Detail = Hidden
 		}
 		out[root] = append(out[root], signal)
 	}

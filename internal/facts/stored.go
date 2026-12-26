@@ -18,10 +18,11 @@ type structureLabel struct {
 }
 
 // Reusable reports whether the facts kept for a root were taken by the current
-// version of every extractor that read the content. Older ones are taken again
-// (SPEC §7).
+// version of every extractor that read the content, and name what it holds and
+// not only its container. Other ones are taken again (SPEC §7).
 func Reusable(stored []model.Fact) bool {
 	current := map[string]bool{}
+	named := false
 	for _, f := range stored {
 		if f.Kind != "structure" {
 			continue
@@ -32,8 +33,9 @@ func Reusable(stored []model.Fact) bool {
 		}
 		v, ok := format.Lookup(label.Format)
 		current[label.Format] = current[label.Format] || (ok && v.Version() == f.ExtractorVersion)
+		named = named || (ok && !v.Compressed())
 	}
-	if len(current) == 0 {
+	if !named {
 		return false
 	}
 	for _, ok := range current {

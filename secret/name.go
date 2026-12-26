@@ -25,6 +25,9 @@ func RestrictedName(raw, opaque string) Name {
 	return Name{raw: raw, opaque: opaque, restricted: true}
 }
 
+// Restrict returns n as a restricted name that prints opaque.
+func (n Name) Restrict(opaque string) Name { return RestrictedName(n.raw, opaque) }
+
 func (n Name) String() string {
 	if n.restricted {
 		return n.opaque

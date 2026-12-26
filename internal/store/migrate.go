@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -114,24 +115,29 @@ func schemaVersion(ctx context.Context, q querier) (int, error) {
 }
 
 func (s *Store) recordStudy(ctx context.Context, study, classification string) error {
-	if classification == "" {
-		return nil
-	}
 	var stored []byte
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM study_meta WHERE key = 'classification'`).Scan(&stored)
+	if classification == "" && string(stored) != Restricted {
+		return nil
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		at := s.timestamp()
-		_, err = s.db.ExecContext(ctx, `INSERT INTO study_meta (key, value, updated_at) VALUES ('study_id', ?, ?), ('classification', ?, ?), ('created_at', ?, ?)`,
-			[]byte(study), at, []byte(classification), at, []byte(at), at)
-		if err != nil {
+		insert, values := `INSERT INTO study_meta (key, value, updated_at) VALUES ('study_id', ?, ?), ('classification', ?, ?), ('created_at', ?, ?)`,
+			[]any{[]byte(study), at, []byte(classification), at, []byte(at), at}
+		if s.restricted {
+			insert, values = insert+`, ('salt', ?, ?)`, append(values, newSalt(), at)
+		}
+		if _, err = s.db.ExecContext(ctx, insert, values...); err != nil {
 			return &WriteError{Err: err}
 		}
-		return nil
 	case err != nil:
 		return &OpenError{Name: s.name, Reason: "cannot read the study classification", Err: err}
 	case string(stored) != classification:
-		return &SchemaError{Reason: fmt.Sprintf("the study is %s and the configuration declares it %s; a classification never changes, so a new study is needed (CONFIDENTIALITY.md §2)", stored, classification)}
+		return &SchemaError{Reason: fmt.Sprintf("the study is %s and it was opened as %s; a classification never changes, so a new study is needed (CONFIDENTIALITY.md §2)", stored, cmp.Or(classification, "one without a class"))}
+	}
+	if s.restricted {
+		return s.readSalt(ctx)
 	}
 	return nil
 }

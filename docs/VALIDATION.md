@@ -257,6 +257,53 @@ On 2026-12-26, against the real portal, with Colligo from the branch of session 
 - **The signature** is in none of the `--debug` logs of these runs.
 - **The recorded answers.** The 12 searches that the weekly job repeats were asked once by hand, and none had changed.
 
+## GEO and 10x
+
+On 2026-12-26, against the ENA, for the trial that closes slices 5 and 6.
+
+| Study | Files | Command | Outcome |
+| --- | --- | --- | --- |
+| `GSE139207`, bulk RNA-seq, 6 pairs | 12 of 12, 106,949,048 bytes | `fetch`, then `recheck --upstream` | every file `verified`; nothing changed at the source, exit 0 each time |
+| the same files, taken with `adopt` and the MD5 of the ENA | 12 | `recheck --upstream` | `NOTHING ASKED`, exit 3: only `adopt` recorded them |
+| `GSM9497656`, 10x, as `chemistry = "SC3Pv2"` | 2 of 4 | `fetch` | `chemistry_mismatch`: the UMI has 12 bases, exit 3 |
+| the same, as `chemistry = "SC3Pv3"` | 4 of 4 | `fetch`, `status --require-complete`, `recheck --upstream` | complete, exit 0 each time |
+| `GSE287865`, 10 runs with one file each, as `SC3Pv3` | none | `fetch` | `barcode_read_missing` for the 10 runs, nothing downloaded, exit 3 |
+
+- **Independent counts.** `md5sum -c` passes for the 12 files of `GSE139207`, and `zcat | awk` counts in each of the 6 runs the `read_count` and the `base_count` of the ENA. Read 1 of `SRR37125256` has 28 bases in its 195,759 reads, which is 16 of barcode and 12 of UMI.
+- **Only the two small runs of `GSM9497656` were downloaded.** The other two have 31 GB, and are in `left_out` with that reason, which each command repeats.
+- **A source that is busy.** The EBI refused connections, cut bodies short and answered 403 for two public files. The downloads went on by themselves, except for the two files, which the next `fetch` brought. The message for a 403 spoke of a credential alone, and now also says to try again later.
+
+## Coordinates and the reference
+
+On 2026-12-26, with `samtools` and `bcftools` 1.25 as the independent count.
+
+`gencode.v44.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of release 44 were fetched into a study that declares `release = "44"`. Both have the MD5 of the official `MD5SUMS`, and `compat` compared them with four other files.
+
+| Reference | File | Outcome |
+| --- | --- | --- |
+| GENCODE 44 FASTA | GENCODE 44 GTF | compatible |
+| the same | GTF of Ensembl 110, and the clinical variants (VCF) of Ensembl 110 | incompatible: `1` against `chr1`, and 25 names would match with `chr` |
+| the same | `ENCFF538PIJ` and `ENCFF972RLL`, BAM of ENCODE | incompatible: the chromosomes match, and the scaffolds are `chr4_GL000008v2_random` and not `GL000008.2` |
+| `.fai` of Ensembl 110 | the GTF and the VCF of Ensembl 110, and the VCF of chrMT of the 1000 Genomes | compatible |
+| the same | the header of a GRCh37 BAM of the 1000 Genomes | incompatible: 24 sequences with another length, so another assembly |
+| `ENCFF972RLL` | `ENCFF075KNX`, BAM of ENCODE | incompatible: 97 sequences more, the ERCC spike-ins among them |
+
+- **Independent counts.** `samtools faidx` finds 194 sequences in the FASTA, and `samtools view -H` 195, 196 and 292 in the three BAM files of ENCODE, as `compat` does. The digests of the coordinates of these four files and of the `.fai` were computed again from those names and lengths by a few lines of Python, and are equal.
+- **Another release.** With `release = "43"` written over the study, `fetch` stops with exit 3. `fetch gencode:43` is exit 2. Neither downloaded anything.
+- **The lock** has the release, the `seqcol=` and the `coord=` of the genome. Its `seqcol=` is the one of release 50, whose primary assembly is the same.
+
+## A restricted study
+
+On 2026-12-26, with four public files under invented patient names (a BAM, a VCF and a pair of FASTQ), and no network: each command of the study ran in `unshare -rn`.
+
+- **Names.** The outputs of `adopt`, `verify --deep`, `status`, `recheck --upstream` and `manifest export`, and the manifest, have no name, no sample and no accession. The database, the manifest, the list of names and the canary are `0600`.
+- **Refusals.** `adopt` in a folder that others can read, `lock`, and `fetch --debug` are exit 1, and nothing is written.
+- **On a copy**, `attest --names` answers `CONFORMS`. With one byte changed it names the file by its id and the group that differs, exit 3. Without `--names` it is exit 1. The four BLAKE3 roots of the manifest equal the ones of the Python package `blake3`.
+- **The canary.** With one byte of `.colligo-canary` changed, `verify` is exit 2 and reads nothing.
+- **What this run found.** `verify --deep` failed the intact BAM with `format_declared`: the study keeps only the fact of its BGZF, and the check compared the declared format with nothing. It is fixed, and the same files pass.
+
+No data of controlled access was used, so nothing here shows how a source of such data behaves.
+
 ## MultiQC
 
 The plugin was run on the `--json` of real runs: verified with and without `--source`, a renamed file, the advisory (`ERR5060520`, and the collapsed mate without a source) and the blocking case with `--permissive`. Only verified reports show `verified`; the advisory and the failed ones show their own state, the failed one also when its exit code is 0. The MD5 check column reads `not compared` for the decompressed copies and never `matched`. Reads and Bases appear for each file.

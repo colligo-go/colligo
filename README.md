@@ -27,6 +27,7 @@ colligo check --source https://www.ebi.ac.uk/ena/browser/view/DRR021374 .
 find . -name '*.fastq.gz' | colligo check --files-from -
 colligo check --md5sum md5sum.txt                      # every file of the list that came with a download
 colligo identify genome.fa.gz
+colligo compat genome.fa.gz annotation.gtf.gz *.bam    # the same sequences, by name and length? chr1 against 1, GRCh37 against GRCh38
 ```
 
 To download, `colligo get` writes the files of an ENA accession, of a GEO series or sample, or of an ENCODE experiment, checks each one as it arrives against what its source declares, resumes after a cut from what was already verified, and writes `samplesheet.csv` and `colligo.lock` only when every file is done. The samplesheet of a GEO series or sample names each run by its `GSM`, so the pipeline joins the runs of one sample. ENCODE goes on listing the files that it revoked or archived: Colligo takes none and says which there are, and `check` and `recheck` fail when one that you have was revoked. With `--connections 4` a large file arrives over up to 4 connections, as many as its server accepts. To keep a study in time, `fetch`, `adopt`, `verify`, `recheck` and `status` keep every file in a study database. `adopt` takes the files that did not come through Colligo (from `prefetch`, Globus, a disk) and reads them where they are. A damage that `verify` finds is an error in every later run until the file is repaired:

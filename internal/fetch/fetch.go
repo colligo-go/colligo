@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,6 +39,8 @@ type Request struct {
 	Type           string
 	Chemistry      string
 	LeftOut        []store.LeftOut
+	Assembly       string
+	Release        string
 }
 
 // Options of a fetch. Root is the directory of the study, where each
@@ -181,6 +184,25 @@ func (e *UnconfirmedError) Error() string {
 
 func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
 
+// ReferenceError is a reference that is not the one declared (SPEC §14,
+// [reference]): What is its release or assembly. Name is the file whose header says so,
+// and empty when the release asked for already differs from the configuration.
+type ReferenceError struct {
+	Name     secret.Name
+	What     string
+	Declared string
+	Observed string
+}
+
+func (e *ReferenceError) Error() string {
+	if e.Name == (secret.Name{}) {
+		return fmt.Sprintf("[reference] %s declares %s, and this is %s; nothing of it was downloaded", e.What, e.Declared, e.Observed)
+	}
+	return fmt.Sprintf("%s: its header says %s %s, and it was downloaded as %s", e.Name, e.What, e.Observed, e.Declared)
+}
+
+func (*ReferenceError) Severity() model.Severity { return model.Fatal }
+
 // SwappedError is a done file whose source now declares, under the same URL,
 // values its bytes do not have (RELIABILITY.md M2). The file is kept;
 // Replacement is where the new one goes, empty when it has no row.
@@ -300,7 +322,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	got, err := acquire.Download(ctx, net, declared.declares(declared.samples, fetched.Issues), declared.options(ctx, opts, run))
-	res.Files, res.Report = got.Files, got.Report
+	res.Files, res.Report = shown(run.Study(), got.Files), got.Report
 	res.Complete = res.Complete && (got.Complete || len(fetched.Samples) == 0)
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
 		return res, err
@@ -416,6 +438,9 @@ func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res R
 
 func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
 	res := Result{Source: req.Source.ID(), LeftOut: req.LeftOut}
+	if err := req.heldToRelease(); err != nil {
+		return res, source.Fetched{}, err
+	}
 	held, err := run.RunsHeld(ctx, req.Accession)
 	if err != nil {
 		return res, source.Fetched{}, err
@@ -435,15 +460,60 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 		}
 	}
 	if err != nil && (answer.Absent == nil || !recorded) {
-		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: req.Accession, Err: err}
+		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: run.Study().Shown(req.Accession), Err: err}
 	}
-	fetched, err := without(req.LeftOut, left, answer.Fetched)
+	fetched, err := without(run.Study(), req.LeftOut, left, answer.Fetched)
+	if err == nil {
+		err = req.heldToAssembly(fetched)
+	}
 	if err != nil {
 		return res, fetched, err
 	}
 	res.Experiment, res.Unlisted, res.SetAside = fetched.Experiment.ID, unlisted(answer, held), fetched.SetAside
 	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
 	return res, fetched, err
+}
+
+func (r Request) heldToRelease() error {
+	if r.Source.ID() != "gencode" || r.Release == "" {
+		return nil
+	}
+	asked, _ := gencode.ParseRelease(r.Accession)
+	if declared, ok := gencode.ParseRelease(r.Release); !ok || declared != asked {
+		return &ReferenceError{What: "release", Declared: r.Release, Observed: asked.Label()}
+	}
+	return nil
+}
+
+func (r Request) heldToAssembly(fetched source.Fetched) error {
+	if r.Source.ID() != "gencode" || r.Assembly == "" {
+		return nil
+	}
+	if observed := gencode.AssemblyOf(fetched); !strings.EqualFold(observed, r.Assembly) {
+		return &ReferenceError{What: "assembly", Declared: r.Assembly, Observed: observed}
+	}
+	return nil
+}
+
+func headerAgainst(f *acquire.File, asset Asset) error {
+	fact, ok := f.Facts.Fact(identity.GTFHeaderKind)
+	if !ok {
+		return nil
+	}
+	var header identity.GTFHeader
+	if err := json.Unmarshal(fact.Value, &header); err != nil {
+		return nil
+	}
+	says, ok := identity.ParseGencode(header)
+	switch {
+	case !ok:
+		return nil
+	case says.Label != asset.Release:
+		return &ReferenceError{Name: f.Name, What: "release", Declared: asset.Release, Observed: says.Label}
+	case says.Assembly != "" && !strings.EqualFold(says.Assembly, asset.Assembly):
+		return &ReferenceError{Name: f.Name, What: "assembly", Declared: asset.Assembly, Observed: says.Assembly}
+	}
+	return nil
 }
 
 func runsOf(left []store.LeftOut) []string {
@@ -456,7 +526,7 @@ func runsOf(left []store.LeftOut) []string {
 	return out
 }
 
-func without(left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
+func without(study *store.Store, left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
 	named := func(s model.Sample) bool { return slices.Contains(runs, s.Accession) }
 	fetched.Samples, fetched.SetAside = slices.DeleteFunc(fetched.Samples, named), slices.DeleteFunc(fetched.SetAside, named)
 	fetched.Issues = slices.DeleteFunc(fetched.Issues, func(i model.ValidationIssue) bool { return slices.Contains(runs, i.Subject) })
@@ -467,7 +537,7 @@ func without(left []store.LeftOut, runs []string, fetched source.Fetched) (sourc
 	for _, s := range fetched.Samples {
 		for _, a := range s.Artifacts {
 			if files[fsaccess.KeyOf(a.Name.Raw)] {
-				return fetched, &LeftOutError{Name: a.Name, Run: s.Accession}
+				return fetched, &LeftOutError{Name: study.Conceal(a.Name), Run: study.Shown(s.Accession)}
 			}
 		}
 	}
@@ -533,6 +603,10 @@ func (d *declaration) saveChecks(ctx context.Context, run *store.Run, res Result
 		var release *UnconfirmedError
 		if errors.As(f.Err, &release) {
 			failed[id] = append(failed[id], model.Assertion{ID: "release_unconfirmed", Declared: release.Release, Observed: f.Facts.MD5Hex(), Severity: model.Blocking})
+		}
+		var other *ReferenceError
+		if errors.As(f.Err, &other) {
+			failed[id] = append(failed[id], model.Assertion{ID: "reference_mismatch", Declared: other.Declared, Observed: other.Observed, Severity: model.Fatal})
 		}
 	}
 	for _, failure := range res.Failures() {
@@ -610,6 +684,9 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 			res.Assets = append(res.Assets, asset)
 			if asset.Confidence != "confirmed" {
 				f.Err = &UnconfirmedError{Name: f.Name, Release: asset.Release}
+				if err := headerAgainst(f, asset); err != nil {
+					f.Err = err
+				}
 				res.Complete = false
 			}
 		}
@@ -640,6 +717,11 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		if err := run.Supersede(ctx, f, swapReason(why, f.ID())); err != nil {
 			return err
 		}
+		name, _, err := run.Study().Locate(f.Name)
+		if err != nil {
+			return err
+		}
+		f.Name = name
 		why.Replacement = f.Name
 		old.Status = model.StatusSuperseded
 		d.files[fsaccess.KeyOf(f.Name.Raw)] = f
@@ -655,7 +737,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 	}
 	from := len(res.Files)
 	got, err := acquire.Download(ctx, net, d.declares(samples, nil), d.options(ctx, opts, run))
-	res.Files = append(res.Files, got.Files...)
+	res.Files = append(res.Files, shown(run.Study(), got.Files)...)
 	if err != nil {
 		return err
 	}
@@ -701,9 +783,9 @@ func experimentDir(root secret.Name, sourceID, experiment string) (secret.Name, 
 	base := strings.ReplaceAll(experiment, " ", "_")
 	switch {
 	case base == "" || base == "." || base == "..":
-		return secret.Name{}, fmt.Errorf("the experiment %q cannot name a directory", experiment)
+		return secret.Name{}, errors.New("the name that the source gives to the experiment cannot be that of a folder")
 	case strings.ContainsAny(base, "/\\\x00") || !utf8.ValidString(base) || len(base) > 255:
-		return secret.Name{}, fmt.Errorf("the experiment %q cannot name a directory", experiment)
+		return secret.Name{}, errors.New("the name that the source gives to the experiment cannot be that of a folder")
 	}
 	return root.Join(secret.NewName(sourceID)).Join(secret.NewName(base)), nil
 }
@@ -747,7 +829,7 @@ func (r recordedFile) file() acquire.File {
 }
 
 func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, res *Result) (*declaration, error) {
-	exp, dir := fetched.Experiment, res.Dir
+	exp, dir, study := fetched.Experiment, res.Dir, run.Study()
 	out := &declaration{source: res.Source, experiment: exp.ID, accession: req.Accession, typ: req.Type, chemistry: req.Chemistry, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
@@ -764,7 +846,10 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		return out, err
 	}
 	if set.Changed {
-		res.SetChanged = &SourceSetError{Experiment: exp.ID, Added: set.Added, Removed: set.Removed}
+		for i, label := range set.Added {
+			set.Added[i] = study.Conceal(label)
+		}
+		res.SetChanged = &SourceSetError{Experiment: study.Shown(exp.ID), Added: set.Added, Removed: set.Removed}
 	}
 	settled := runsOf(req.LeftOut)
 	res.Complete = len(fetched.Samples)+len(settled) > 0
@@ -791,12 +876,13 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		if err := run.SaveSample(ctx, sample); err != nil {
 			return out, err
 		}
+		s.Artifacts = concealed(study, s.Artifacts)
 		out.current = append(out.current, s)
 		s.Artifacts = slices.Clone(s.Artifacts)
 		for i, a := range s.Artifacts {
 			if err := fsaccess.CheckFileName(a.Name.Raw); err != nil {
 				refused := store.Redeclaration{Status: model.StatusPending, Recorded: store.File{Name: a.Name}}
-				out.recorded = append(out.recorded, recordedFile{s.Accession, a, &acquire.NameError{Run: s.Accession, Name: a.Name, Reason: err.Error()}, refused})
+				out.recorded = append(out.recorded, recordedFile{s.Accession, a, &acquire.NameError{Run: study.Shown(s.Accession), Name: a.Name, Reason: err.Error()}, refused})
 				continue
 			}
 			name := dir.Join(a.Name)
@@ -827,6 +913,38 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 	}
 	res.Complete = res.Complete && !set.Changed && len(res.Empty)+len(res.Rejected)+len(res.Unlisted)+len(res.Undeclared) == 0
 	return out, run.SaveUnlistedRuns(ctx, exp.ID, res.Unlisted)
+}
+
+func concealed(study *store.Store, declared []model.Artifact) []model.Artifact {
+	if !study.Restricted() {
+		return declared
+	}
+	out := slices.Clone(declared)
+	for i, a := range out {
+		out[i].Name, out[i].URL = study.Conceal(a.Name), a.URL.Restrict()
+	}
+	return out
+}
+
+func shown(study *store.Store, files []acquire.File) []acquire.File {
+	for i := range files {
+		var bad *acquire.NameError
+		if errors.As(files[i].Err, &bad) {
+			files[i].Err = &acquire.NameError{Run: study.Shown(bad.Run), Name: bad.Name, Reason: bad.Reason}
+		}
+	}
+	return files
+}
+
+func declaredAs(name secret.Name, fetched source.Fetched) string {
+	for _, s := range fetched.Samples {
+		for _, a := range s.Artifacts {
+			if fsaccess.KeyOf(a.Name.Raw) == fsaccess.KeyOf(name.Raw) {
+				return a.Name.String()
+			}
+		}
+	}
+	return ""
 }
 
 func (d *declaration) makeDirs() error {
@@ -888,15 +1006,23 @@ func pairedOf(s model.Sample) *bool {
 
 func recordAsset(ctx context.Context, run *store.Run, experiment string, file store.File, f *acquire.File, fetched source.Fetched) (Asset, error) {
 	release, _ := gencode.ParseRelease(experiment)
-	described, ok := gencode.AssetOf(f.Declared.Name.String(), release, gencode.AssemblyOf(fetched))
+	published := declaredAs(f.Declared.Name, fetched)
+	described, ok := gencode.AssetOf(published, release, gencode.AssemblyOf(fetched))
 	if !ok {
 		return Asset{}, fmt.Errorf("%s is not a file this release declares", f.Declared.Name)
 	}
 	asset := Asset{Name: f.Name, Kind: described.Kind, Assembly: described.Assembly, Release: release.Label(), Confidence: "inferred"}
-	if confirmed(f.Facts.MD5Hex(), f.Declared.Name.String(), release) {
+	if confirmed(f.Facts.MD5Hex(), published, release) {
 		asset.Confidence = "confirmed"
 	}
-	if err := run.SaveReferenceAsset(ctx, store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}); err != nil {
+	saved := store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}
+	if convention := verifier.ConventionOf(*f.Facts); convention != "unknown" {
+		saved.Convention = convention
+	}
+	if seqcol, ok := verifier.CollectionOf(*f.Facts); ok {
+		saved.Seqcol, saved.Coordinates = seqcol.Digest, seqcol.CoordDigest
+	}
+	if err := run.SaveReferenceAsset(ctx, saved); err != nil {
 		return asset, err
 	}
 	return asset, nil

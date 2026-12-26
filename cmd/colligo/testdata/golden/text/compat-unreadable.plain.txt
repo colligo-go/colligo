@@ -1,0 +1,10 @@
+✗ FAILED  1 file could not be read  exit 2
+
+✓ genome.fa  reference
+  holds        FASTA, 3 sequences, named as chr1
+  coordinates  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+✗ gone.bam  unreadable
+  problem  open: no such file or directory
+
+2 files, 1 unreadable · <time>

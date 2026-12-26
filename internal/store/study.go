@@ -44,7 +44,7 @@ func SampleIDFor(experiment, accession string) SampleID {
 // again finds the same row, and a file that supersedes another has a row of
 // its own.
 func FileIDFor(sample SampleID, url secret.Endpoint, supersedes FileID) FileID {
-	return FileID(idOf(string(sample), url.String(), string(supersedes)))
+	return FileID(idOf(string(sample), fsaccess.Reveal(url.Address), string(supersedes)))
 }
 
 // IdentityFor is the identity of a declared file, its sample and URL: the
@@ -179,10 +179,12 @@ type Change struct {
 // the row that stands for its sample and URL. A file not done takes the new
 // declaration; a done one is never written, for the caller to compare.
 func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
-	rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
+	name, path, err := r.s.Locate(f.Name)
 	if err != nil {
 		return Redeclaration{}, fmt.Errorf("file %s: %w", f.Name, err)
 	}
+	f.Name = name
+	rel := fsaccess.Reveal(path.Raw)
 	var adopted int
 	if err := r.s.db.QueryRowContext(ctx, `SELECT count(*) FROM files WHERE path = ? AND origin = 'adopted'`, rel).Scan(&adopted); err != nil {
 		return Redeclaration{}, err
@@ -193,7 +195,7 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 	var out Redeclaration
 	err = r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		out = Redeclaration{Status: model.StatusPending, Recorded: f}
-		head, found, err := currentRow(ctx, tx, r.s.root, f.Sample, f.URL)
+		head, found, err := r.s.currentRow(ctx, tx, f.Sample, f.URL)
 		switch {
 		case err != nil:
 			return err
@@ -201,12 +203,11 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source")
 		case head.status == model.StatusSuperseded:
 			f = f.InPlaceOf(head.id)
-			out.Recorded = f
-			rel, err := fsaccess.Rel(r.s.root.Raw, f.Name.Raw)
-			if err != nil {
+			if f.Name, path, err = r.s.Locate(f.Name); err != nil {
 				return err
 			}
-			return insertFile(ctx, tx, run, f, rel, r.s.timestamp(), "declared by the source in place of "+string(head.id))
+			out.Recorded = f
+			return insertFile(ctx, tx, run, f, fsaccess.Reveal(path.Raw), r.s.timestamp(), "declared by the source in place of "+string(head.id))
 		}
 		recorded := f
 		recorded.Name = head.name
@@ -246,9 +247,9 @@ type row struct {
 	md5, sha256, root sql.NullString
 }
 
-func currentRow(ctx context.Context, tx *sql.Tx, root secret.Name, sample SampleID, url secret.Endpoint) (row, bool, error) {
+func (s *Store) currentRow(ctx context.Context, tx *sql.Tx, sample SampleID, url secret.Endpoint) (row, bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected, blake3_root
-		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), url.String())
+		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), fsaccess.Reveal(url.Address))
 	if err != nil {
 		return row{}, false, err
 	}
@@ -260,7 +261,9 @@ func currentRow(ctx context.Context, tx *sql.Tx, root secret.Name, sample Sample
 		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256, &h.root); err != nil {
 			return row{}, false, err
 		}
-		h.name = root.Join(secret.NewName(rel))
+		if h.name, _, err = s.named(rel); err != nil {
+			return row{}, false, fmt.Errorf("file %s: %w", h.id, err)
+		}
 		found = append(found, h)
 	}
 	if err := rows.Err(); err != nil {
@@ -290,7 +293,7 @@ func (r *Run) Supersede(ctx context.Context, f File, reason string) error {
 		return fmt.Errorf("file %s: %w", f.Name, err)
 	}
 	var status string
-	err = r.s.db.QueryRowContext(ctx, `SELECT status FROM files WHERE id = ? AND sample_id = ? AND url = ?`, string(f.Supersedes), string(f.Sample), f.URL.String()).Scan(&status)
+	err = r.s.db.QueryRowContext(ctx, `SELECT status FROM files WHERE id = ? AND sample_id = ? AND url = ?`, string(f.Supersedes), string(f.Sample), fsaccess.Reveal(f.URL.Address)).Scan(&status)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("file %s is not a file of the same sample and URL, so it cannot be superseded", f.Supersedes)
@@ -302,7 +305,7 @@ func (r *Run) Supersede(ctx context.Context, f File, reason string) error {
 	return r.write(ctx, durable, func(ctx context.Context, tx *sql.Tx, run int64) error {
 		at := r.s.timestamp()
 		res, err := tx.ExecContext(ctx, `UPDATE files SET status = 'superseded', updated_at = ? WHERE id = ? AND status = 'done' AND sample_id = ? AND url = ?`,
-			at, string(f.Supersedes), string(f.Sample), f.URL.String())
+			at, string(f.Supersedes), string(f.Sample), fsaccess.Reveal(f.URL.Address))
 		if err != nil {
 			return err
 		}
@@ -330,7 +333,7 @@ func insertFile(ctx context.Context, tx *sql.Tx, run int64, f File, rel, at, rea
 	if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, sample_id, origin, url, url_query_stripped, path, path_part, format, format_confidence,
 		size_expected, md5_expected, sha256_expected, pair_id, supersedes, status, created_at, updated_at)
 		VALUES (?, ?, 'fetched', ?, ?, ?, ?, ?, 'declared', ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-		id, string(f.Sample), f.URL.String(), query, rel, rel+".part", nullable(f.Format), declaredSize(f.Size),
+		id, string(f.Sample), fsaccess.Reveal(f.URL.Address), query, rel, rel+".part", nullable(f.Format), declaredSize(f.Size),
 		nullable(f.MD5), nullable(f.SHA256), nullable(f.PairID), supersedes, at, at); err != nil {
 		return err
 	}

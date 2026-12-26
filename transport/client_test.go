@@ -566,6 +566,19 @@ func TestErrorsAndLogsNeverCarryTheQueryString(t *testing.T) {
 	}
 }
 
+func TestARestrictedClientShowsTheHostAloneInErrorsAndLogs(t *testing.T) {
+	logger := &recordingLogger{}
+	srv, _ := serve(t, status(503), status(404))
+	c := newClient(t, newFakeClock(), transport.WithLogger(logger), transport.WithMaxAttempts(2), transport.WithRestricted())
+	_, err := c.Get(context.Background(), endpointOf(t, srv.URL+"/SENTINEL-PATH/a"), nil)
+	if err == nil || strings.Contains(err.Error(), "SENTINEL-PATH") || !strings.Contains(err.Error(), "127.0.0.1") {
+		t.Errorf("the error is %v", err)
+	}
+	if strings.Contains(logger.text(), "SENTINEL-PATH") || !strings.Contains(logger.text(), "retried") {
+		t.Errorf("the log is %q", logger.text())
+	}
+}
+
 func TestEveryErrorCarriesASeverity(t *testing.T) {
 	errs := []interface{ Severity() model.Severity }{
 		&transport.NotFoundError{}, &transport.AuthError{}, &transport.StatusError{},

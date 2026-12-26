@@ -32,10 +32,11 @@ type LeftOut struct {
 	Reason string
 }
 
-const (
-	runLeftOut  = "run_left_out"
-	fileLeftOut = "file_left_out"
-)
+// FileLeftOut is the field of the discrepancy that says that the configuration
+// leaves out a file, which Declared names.
+const FileLeftOut = "file_left_out"
+
+const runLeftOut = "run_left_out"
 
 // SetHash is the hash of the sorted set of file identities (RELIABILITY.md
 // M6). A file that superseded another under the same URL is the same member of
@@ -92,7 +93,7 @@ func (r *Run) SaveSourceSet(ctx context.Context, experiment string, members []Se
 		if err != nil {
 			return err
 		}
-		open, err := openRows(ctx, tx, experiment, "source_set_added", "source_set_removed", "source_set_changed", runLeftOut, fileLeftOut)
+		open, err := openRows(ctx, tx, experiment, "source_set_added", "source_set_removed", "source_set_changed", runLeftOut, FileLeftOut)
 		if err != nil {
 			return err
 		}
@@ -142,7 +143,7 @@ func leftRows(experiment string, left []LeftOut, held map[FileID]heldFile) []Dis
 	for i, l := range left {
 		rows[i] = Discrepancy{Experiment: experiment, Field: runLeftOut, Declared: l.Run, Observed: l.Reason, Severity: model.Advisory}
 		if l.Run == "" {
-			rows[i].Field, rows[i].Declared, rows[i].File = fileLeftOut, l.File.String(), named[fsaccess.KeyOf(l.File.Raw)]
+			rows[i].Field, rows[i].Declared, rows[i].File = FileLeftOut, l.File.String(), named[fsaccess.KeyOf(l.File.Raw)]
 		}
 	}
 	return rows
@@ -159,7 +160,7 @@ func withoutOf(rows []Discrepancy) without {
 		switch d.Field {
 		case runLeftOut:
 			out.runs[SampleIDFor(d.Experiment, d.Declared)] = true
-		case fileLeftOut:
+		case FileLeftOut:
 			out.files[d.File] = true
 		}
 	}

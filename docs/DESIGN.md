@@ -80,7 +80,7 @@ Consequence for governance: `source/*` can be merged by any maintainer, precisel
 
 A package outside `internal/` is a promise: another module can import it, and each change to it breaks someone. Up to `v0.4.0` there were 30 of them, and `store`, `fetch`, `acquire` and `downloader` asked for types that no other module could name, so they were a promise that did not even hold.
 
-Public are the packages that an adapter written outside this repository imports: `model`, `secret`, `logf`, `transport`, `source` and `sourcetest`. The Go documentation recommends `internal/` for the rest, and restic, the closest project in shape, keeps 60 of its 64 packages there. A library entry, when somebody needs one, is the single package of the root (`colligo.Open`, SPEC §1), not the inside of the tool.
+Public are the packages that an adapter written outside this repository imports: `model`, `secret`, `logf`, `transport`, `source` and `sourcetest`, with `cmd/colligo/study`, which runs the commands with it. The Go documentation recommends `internal/` for the rest, and restic, the closest project in shape, keeps 60 of its 64 packages there. A library entry, when somebody needs one, is the single package of the root (`colligo.Open`, SPEC §1), not the inside of the tool.
 
 Inside `internal/` the packages are side by side, with no folder to group them: in Go a folder is a package, and a group would only make each import longer.
 
@@ -242,7 +242,7 @@ A real trap, already fallen into once in this code: `*sql.DB` is a pool. `foreig
 
 The regime of `CONFIDENTIALITY.md` is the heaviest document of the project, and the first restricted source only appears in Slice 6. Building the whole regime before Colligo downloaded a single file would be Slice 0 delivering nothing usable.
 
-What cannot be fitted in later enters first: the types `secret.Secret`, `secret.Name` and `secret.Endpoint`, and the typed `logf`. If the code is born passing `string`, retrofitting is rewriting. Everything else — refusal of loose permissions, synced folder, global sentinel, instrumented dialer, `doctor`, `redact-report` — is added later without pain and enters together with the first restricted source.
+What cannot be fitted in later enters first: the types `secret.Secret`, `secret.Name` and `secret.Endpoint`, and the typed `logf`. If the code is born passing `string`, retrofitting is rewriting. Everything else — refusal of loose permissions, synced folder, global sentinel, instrumented dialer, `doctor`, `redact-report` — is added later without pain and entered in Slice 6, with the option that takes an adapter from another module; `doctor` and `redact-report` are left for Slice 7. No adapter of a real restricted source, such as dbGaP, was written: without access to one it would be tested only against what we imagine it answers. `adopt` takes such files today, and `examples/clinic` shows the adapter.
 
 The mode of a new file is also a matter of type: what creates a file takes the whole `secret.Name`, and a restricted one gives `0600`. A `umask` of the process would be one line and would cover SQLite too, but it reaches every file of the process, those of a public study included, and it holds only if it is set before the first one. SQLite is covered by creating the database before it opens it.
 

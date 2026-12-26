@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "<dir>/genome.fa",
+      "status": "reference",
+      "format": "fasta",
+      "sequences": 3,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf",
+      "header_only": false
+    },
+    {
+      "path": "<dir>/gone.bam",
+      "status": "unreadable",
+      "sequences": 0,
+      "header_only": false,
+      "reason": "open: no such file or directory"
+    }
+  ],
+  "exit_code": 2
+}

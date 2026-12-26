@@ -71,9 +71,12 @@ type Upstream struct {
 }
 
 // Reference is the [reference] section: the assets fetch downloads of a
-// release (gtf, fasta, transcripts), the first two when none is given.
+// release (gtf, fasta, transcripts), the first two when none is given, and the
+// assembly and the release that the study is made with, empty when not declared.
 type Reference struct {
-	Assets []string
+	Assets   []string
+	Assembly string `json:",omitempty"`
+	Release  string `json:",omitempty"`
 }
 
 // Results is the [results] section: the table that Scribo writes and the fields
@@ -170,8 +173,6 @@ var planned = map[string]bool{
 	"cache.file_status_ttl":         true,
 	"cache.reference_metadata_ttl":  true,
 	"cache.raw_response_ttl":        true,
-	"reference.assembly":            true,
-	"reference.release":             true,
 	"experiments.source":            true,
 }
 
@@ -276,7 +277,9 @@ var schema = map[string]map[string]field{
 	},
 	"cache": {},
 	"reference": {
-		"assets": {kindStrings, assetKinds},
+		"assets":   {kindStrings, assetKinds},
+		"assembly": {kindString, nonEmpty},
+		"release":  {kindString, nonEmpty},
 	},
 	"results": {
 		"table":  {kindString, nonEmpty},
@@ -415,6 +418,8 @@ func apply(cfg *Config, section, id string, t *table, base secret.Name) error {
 		if v, ok := k["assets"]; ok {
 			cfg.Reference.Assets = v.list
 		}
+		text("assembly", &cfg.Reference.Assembly)
+		text("release", &cfg.Reference.Release)
 	case "results":
 		text("table", &cfg.Results.Table)
 		if v, ok := k["fields"]; ok {
@@ -520,9 +525,6 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 		}
 		c.LogLevel = level
 	}
-	if getenv("COLLIGO_SYNC_DIRS") != "" {
-		return &EnvError{Variable: "COLLIGO_SYNC_DIRS", Reason: notInUse}
-	}
 	return nil
 }
 
@@ -594,6 +596,17 @@ type canonical struct {
 	JournalMode string                     `json:"journal_mode"`
 }
 
+// Restricted reports whether the study is: one with a restricted source is
+// restricted as a whole (CONFIDENTIALITY.md §2).
+func (c Config) Restricted() bool {
+	for _, s := range c.Sources {
+		if s.Classification == "restricted" {
+			return true
+		}
+	}
+	return false
+}
+
 // Experiment is what [experiments.<id>] declares, whatever the letter case of
 // either name, and the zero value when there is no such section.
 func (c Config) Experiment(id string) Experiment {
@@ -609,6 +622,17 @@ func (c Config) Experiment(id string) Experiment {
 // the canonical JSON of what changes how data is acquired and verified. The
 // database path, the log level and the recheck window are left out.
 func (c Config) Hash() (string, error) {
+	raw, err := c.Canonical()
+	if err != nil {
+		return "", err
+	}
+	sum := blake3.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Canonical is the JSON whose BLAKE3 is Hash. A study keeps it, so that a later
+// run can tell which keys changed (Changed).
+func (c Config) Canonical() ([]byte, error) {
 	sources := map[string]canonicalSource{}
 	for id, s := range c.Sources {
 		sources[id] = canonicalSource{Classification: s.Classification, RateLimit: s.RateLimit}
@@ -630,12 +654,7 @@ func (c Config) Hash() (string, error) {
 	if doc.Experiments == nil {
 		doc.Experiments = map[string]Experiment{}
 	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return "", err
-	}
-	sum := blake3.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
+	return json.Marshal(doc)
 }
 
 func Getenv(variable string) string { return os.Getenv(variable) }

@@ -95,7 +95,7 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 			return out, err
 		}
 		out.Samples = []model.Sample{{Accession: "S1", Artifacts: []model.Artifact{listed}}}
-		out.Raw = []model.RawResponse{{Source: "lines", URL: endpoint, Body: []byte("S1\tS1.fastq.gz\nS2\tS2.fastq.gz\n")}}
+		out.Raw = []model.RawResponse{{Source: "lines", URL: endpoint, Body: []byte("S1\tS1.fastq.gz\tJane Roe\nS2\tS2.fastq.gz\tJohn Roe\n")}}
 		return out, nil
 	}
 	resp, err := l.net.Get(ctx, endpoint, nil)
@@ -142,6 +142,7 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 	}
 	for _, line := range strings.Split(strings.TrimRight(string(body), "\n"), "\n") {
 		run, file, _ := strings.Cut(line, "\t")
+		file, _, _ = strings.Cut(file, "\t")
 		if l.broken == "panics at a strange name" && strings.HasPrefix(file, "-") {
 			panic("a flag")
 		}
@@ -153,6 +154,8 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 	}
 	first := &out.Samples[0]
 	switch l.broken {
+	case "keeps the name of a patient":
+		first.LibrarySource = "Jane Roe"
 	case "lists a file on a host it does not declare":
 		if first.Artifacts[0].URL, err = secret.NewEndpoint("https://elsewhere.example/S1.fastq.gz"); err != nil {
 			return out, err
@@ -217,7 +220,7 @@ func (l *lines) file(listed string) (model.Artifact, error) {
 func count(n int64) *int64 { return &n }
 
 func linesCase(broken string) sourcetest.Case {
-	body := []byte("S1\tS1.fastq.gz\nS2\tS2.fastq.gz\n")
+	body := []byte("S1\tS1.fastq.gz\tJane Roe\nS2\tS2.fastq.gz\tJohn Roe\n")
 	c := sourcetest.Case{
 		New: func(net transport.Transport) source.Source {
 			return &lines{net: net, broken: broken, instance: instances.Add(1)}
@@ -227,6 +230,10 @@ func linesCase(broken string) sourcetest.Case {
 		NotFound:     "ACC2",
 		NotFoundBody: []byte("\n"),
 		ContentType:  "text/plain",
+		Sentinel:     "Jane Roe",
+	}
+	if broken == "has no sentinel in its answer" {
+		c.Sentinel = "Mary Roe"
 	}
 	if strings.Contains(broken, "404") {
 		c.NotFoundBody = nil
@@ -257,6 +264,8 @@ func TestBrokenAdapterChild(t *testing.T) {
 func TestEachRuleFailsAnAdapterThatBreaksIt(t *testing.T) {
 	rules := map[string]string{
 		"fails on a good answer":                            "Fetch(ACC1): broken",
+		"keeps the name of a patient":                       "the sentinel is in what the adapter returns",
+		"has no sentinel in its answer":                     "does not have the sentinel",
 		"declares no sample":                                "declared no sample",
 		"drops the response":                                "the response read is not in Raw",
 		"asks no transport":                                 "without asking its transport",

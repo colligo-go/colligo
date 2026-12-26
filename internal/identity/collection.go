@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"hash"
+	"slices"
+	"strconv"
 
 	"github.com/colligo-go/colligo/model"
 )
 
 // ExtractorVersion must change whenever the digest or the fact layout changes.
-const ExtractorVersion = "seqcol-1"
+const ExtractorVersion = "seqcol-2"
 
 const FactKind = "seqcol"
 
@@ -197,12 +199,14 @@ func (c *Collector) Collection() (Collection, error) {
 }
 
 // Digests are the level 0 digest of a collection and the digest of each
-// attribute, as in the Refget Sequence Collections specification.
+// attribute, as in the Refget Sequence Collections specification. Coordinates
+// is the one of sorted_name_length_pairs.
 type Digests struct {
-	Collection string
-	Labels     string
-	Lengths    string
-	Sequences  string
+	Collection  string
+	Labels      string
+	Lengths     string
+	Sequences   string
+	Coordinates string
 }
 
 // Digest computes the level 0 digest. Only the inherent attributes, names and
@@ -216,14 +220,40 @@ func (c Collection) Digest() (Digests, error) {
 	if err != nil {
 		return Digests{}, err
 	}
+	coordinates, err := CoordinateDigest(c.Names, c.Lengths)
+	if err != nil {
+		return Digests{}, err
+	}
 	d := Digests{
-		Labels:    Sha512t24u(names),
-		Lengths:   Sha512t24u(canonicalIntegers(c.Lengths)),
-		Sequences: Sha512t24u(sequences),
+		Labels:      Sha512t24u(names),
+		Lengths:     Sha512t24u(canonicalIntegers(c.Lengths)),
+		Sequences:   Sha512t24u(sequences),
+		Coordinates: coordinates,
 	}
 	top := []byte(`{"names":"` + d.Labels + `","sequences":"` + d.Sequences + `"}`)
 	d.Collection = Sha512t24u(top)
 	return d, nil
+}
+
+// CoordinateDigest is the digest of sorted_name_length_pairs: it names a
+// coordinate system whatever the order of its sequences. Each name has the
+// length at its index.
+func CoordinateDigest(names []string, lengths []int64) (string, error) {
+	pairs := make([]string, len(names))
+	for i, name := range names {
+		pair := append([]byte(`{"length":`), strconv.FormatInt(lengths[i], 10)...)
+		pair, err := appendJSONString(append(pair, `,"name":`...), name)
+		if err != nil {
+			return "", err
+		}
+		pairs[i] = Sha512t24u(append(pair, '}'))
+	}
+	slices.Sort(pairs)
+	sorted, err := canonicalStrings(pairs)
+	if err != nil {
+		return "", err
+	}
+	return Sha512t24u(sorted), nil
 }
 
 // SeqcolValue is the value of the seqcol fact. When the collection cannot be
@@ -233,6 +263,7 @@ type SeqcolValue struct {
 	LabelsDigest    string `json:"names_digest,omitempty"`
 	LengthsDigest   string `json:"lengths_digest,omitempty"`
 	SequencesDigest string `json:"sequences_digest,omitempty"`
+	CoordDigest     string `json:"coord_digest,omitempty"`
 	Sequences       int    `json:"sequences,omitempty"`
 	Reason          string `json:"reason,omitempty"`
 }
@@ -247,7 +278,7 @@ func (c *Collector) Fact() (model.Fact, error) {
 		if d, err = collection.Digest(); err == nil {
 			value = SeqcolValue{
 				Digest: d.Collection, LabelsDigest: d.Labels, LengthsDigest: d.Lengths,
-				SequencesDigest: d.Sequences, Sequences: len(collection.Names),
+				SequencesDigest: d.Sequences, CoordDigest: d.Coordinates, Sequences: len(collection.Names),
 			}
 		}
 	}

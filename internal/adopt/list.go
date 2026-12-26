@@ -75,9 +75,9 @@ func parseList(r io.Reader, list secret.Name) ([]File, error) {
 		return nil, err
 	}
 	header := table.Columns()
-	for _, c := range header {
+	for i, c := range header {
 		if !slices.Contains(columns, c) {
-			return nil, &csvtable.Error{Line: 1, Reason: fmt.Sprintf("the column %q is not one of path, sample, format and md5", c)}
+			return nil, &csvtable.Error{Line: 1, Reason: unknownColumn(list, i, c)}
 		}
 	}
 	for _, c := range columns[:2] {
@@ -106,9 +106,20 @@ func parseList(r io.Reader, list secret.Name) ([]File, error) {
 	return files, nil
 }
 
-func besideList(list secret.Name, raw string) secret.Name {
-	if filepath.IsAbs(raw) {
-		return secret.NewName(filepath.Clean(raw))
+func unknownColumn(list secret.Name, i int, c string) string {
+	if list.Restricted() {
+		return fmt.Sprintf("column %d is not one of path, sample, format and md5", i+1)
 	}
-	return list.Dir().Join(secret.NewName(raw))
+	return fmt.Sprintf("the column %q is not one of path, sample, format and md5", c)
+}
+
+func besideList(list secret.Name, raw string) secret.Name {
+	file := secret.NewName(filepath.Clean(raw))
+	if list.Restricted() {
+		file = file.Restrict(list.String())
+	}
+	if filepath.IsAbs(raw) {
+		return file
+	}
+	return list.Dir().Join(file)
 }

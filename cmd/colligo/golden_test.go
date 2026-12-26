@@ -47,6 +47,27 @@ func identifyRun(table identity.Table, args []string) goldenRun {
 	}
 }
 
+func compatCase(args ...string) func(t *testing.T, dir string) goldenRun {
+	return func(t *testing.T, dir string) goldenRun {
+		put(t, dir, "genome.fa", []byte(">chr1 first\nACGTACGT\nAC\n>chr2\nACGTA\n>chrM\nACG\n"))
+		put(t, dir, "genome.fa.fai", []byte("chr2\t5\t26\t5\t6\nchr1\t10\t12\t8\t9\nchrM\t3\t38\t3\t4\n"))
+		put(t, dir, "annotation.gtf", []byte("chr1"+cliGencodeGene+"chr2"+cliGencodeGene))
+		put(t, dir, "ensembl.vcf", []byte("##fileformat=VCFv4.2\n##contig=<ID=1,length=10>\n##contig=<ID=2,length=5>\n##contig=<ID=MT,length=3>\n#CHROM\tPOS\n1\t7\n"))
+		put(t, dir, "older.vcf", []byte("##fileformat=VCFv4.2\n##contig=<ID=chr1,length=11>\n##contig=<ID=chr2,length=5>\n#CHROM\tPOS\n"))
+		put(t, dir, "peaks.bed", []byte("chr1\t1\t2\nchrA\t1\t2\nchrB\t1\t2\nchrC\t1\t2\nchrD\t1\t2\nchrE\t1\t2\nchrF\t1\t2\n"))
+		put(t, dir, "reads.fastq", fastq("S", 2))
+		paths := make([]string, len(args))
+		for i, a := range args {
+			paths[i] = filepath.Join(dir, a)
+		}
+		return func(extra ...string) (int, string) {
+			var out, errb bytes.Buffer
+			code := runCompat(append(append([]string{}, extra...), paths...), &out, &errb)
+			return code, out.String()
+		}
+	}
+}
+
 func sourceCase(accession string, mutate func(spec runSpec, files map[string][]byte), edit func(t *testing.T, body []byte) []byte) func(t *testing.T, dir string) goldenRun {
 	return sourceFlagCase(accession, "ena:"+accession, mutate, edit)
 }
@@ -296,6 +317,10 @@ func goldenCases() []goldenCase {
 			}}}
 			return identifyRun(table, []string{path})
 		}},
+		{"compat-fits", compatCase("annotation.gtf", "genome.fa", "genome.fa.fai")},
+		{"compat-does-not-fit", compatCase("genome.fa", "ensembl.vcf", "older.vcf", "peaks.bed", "annotation.gtf")},
+		{"compat-without-coordinates", compatCase("genome.fa", "reads.fastq")},
+		{"compat-unreadable", compatCase("genome.fa", "gone.bam")},
 		{"attest-conforms", attestCase(nil)},
 		{"attest-does-not-conform", attestCase(func(t *testing.T, dir string, m *manifest.Manifest) {
 			put(t, dir, "reads/sample_R1.fastq", fastq("S", 19))

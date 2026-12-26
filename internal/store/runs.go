@@ -13,13 +13,14 @@ import (
 )
 
 // RunMeta is what a run says about itself in tool_runs. ArgvShape has every
-// value removed (CONFIDENTIALITY.md); ConfigHash is empty without a
-// configuration. Permissive lets it begin with a clock that is behind.
+// value removed (CONFIDENTIALITY.md); ConfigHash is the hash of Configuration,
+// both empty without one. Permissive lets it begin with a clock that is behind.
 type RunMeta struct {
-	Step       string
-	ArgvShape  string
-	ConfigHash string
-	Permissive bool
+	Step          string
+	ArgvShape     string
+	ConfigHash    string
+	Configuration []byte
+	Permissive    bool
 }
 
 func nullable(text string) sql.NullString {
@@ -31,6 +32,12 @@ func (s *Store) insertRun(ctx context.Context, meta RunMeta) (int64, error) {
 	if err != nil {
 		host = ""
 	}
+	if len(meta.Configuration) > 0 {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO study_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`,
+			configurationKey+meta.ConfigHash, meta.Configuration, s.timestamp()); err != nil {
+			return 0, &WriteError{Err: err}
+		}
+	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO tool_runs
 		(contract_version, tool, tool_version, git_sha, go_version, host, step, config_hash, argv_shape, started_at)
 		VALUES (?, 'colligo', ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -40,6 +47,21 @@ func (s *Store) insertRun(ctx context.Context, meta RunMeta) (int64, error) {
 		return 0, &WriteError{Err: err}
 	}
 	return res.LastInsertId()
+}
+
+const configurationKey = "configuration:"
+
+// LastConfiguration is the Configuration of the last fetch or adopt that recorded
+// something of a file or ended without a fatal failure, and when it began. It is
+// nil when there is none, or when the version that ran kept only the hash.
+func (s *Store) LastConfiguration(ctx context.Context) (configuration []byte, startedAt string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT m.value, r.started_at FROM tool_runs r LEFT JOIN study_meta m ON m.key = ? || r.config_hash
+		WHERE r.tool = 'colligo' AND r.step IN ('fetch', 'adopt') AND (r.exit_code IN (0, 3) OR EXISTS (SELECT 1 FROM file_events WHERE run_id = r.id))
+		ORDER BY r.id DESC LIMIT 1`, configurationKey).Scan(&configuration, &startedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", nil
+	}
+	return configuration, startedAt, err
 }
 
 func endRun(ctx context.Context, tx *sql.Tx, id int64, code int, at string) error {

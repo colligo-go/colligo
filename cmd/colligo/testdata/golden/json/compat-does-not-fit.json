@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "<dir>/genome.fa",
+      "status": "reference",
+      "format": "fasta",
+      "sequences": 3,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf",
+      "header_only": false
+    },
+    {
+      "path": "<dir>/ensembl.vcf",
+      "status": "incompatible",
+      "format": "vcf",
+      "sequences": 3,
+      "chromosome_naming": "ensembl",
+      "coord_digest": "0pIynN27Jd9Db_10xENREvm7KupwXfrg",
+      "header_only": true,
+      "comparison": {
+        "compatible": false,
+        "relation": "disjoint",
+        "common": 0,
+        "unmeasured": 0,
+        "length_conflicts": [],
+        "only_in_file": [
+          "1",
+          "2",
+          "MT"
+        ],
+        "only_in_reference": [
+          "chr1",
+          "chr2",
+          "chrM"
+        ],
+        "renamed": 3,
+        "order_differs": false
+      }
+    },
+    {
+      "path": "<dir>/older.vcf",
+      "status": "incompatible",
+      "format": "vcf",
+      "sequences": 2,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HyA2bf_m7B9RrQKroaQW56-wHLobm4VO",
+      "header_only": true,
+      "comparison": {
+        "compatible": false,
+        "relation": "subset",
+        "common": 2,
+        "unmeasured": 0,
+        "length_conflicts": [
+          {
+            "name": "chr1",
+            "length": 11,
+            "reference_length": 10
+          }
+        ],
+        "only_in_file": [],
+        "only_in_reference": [
+          "chrM"
+        ],
+        "renamed": 0,
+        "order_differs": false
+      }
+    },
+    {
+      "path": "<dir>/peaks.bed",
+      "status": "incompatible",
+      "format": "bed",
+      "sequences": 7,
+      "chromosome_naming": "ucsc",
+      "header_only": false,
+      "comparison": {
+        "compatible": false,
+        "relation": "overlap",
+        "common": 1,
+        "unmeasured": 1,
+        "length_conflicts": [],
+        "only_in_file": [
+          "chrA",
+          "chrB",
+          "chrC",
+          "chrD",
+          "chrE",
+          "chrF"
+        ],
+        "only_in_reference": [
+          "chr2",
+          "chrM"
+        ],
+        "renamed": 0,
+        "order_differs": false
+      }
+    },
+    {
+      "path": "<dir>/annotation.gtf",
+      "status": "compatible",
+      "format": "gtf",
+      "sequences": 2,
+      "chromosome_naming": "ucsc",
+      "header_only": false,
+      "comparison": {
+        "compatible": true,
+        "relation": "subset",
+        "common": 2,
+        "unmeasured": 2,
+        "length_conflicts": [],
+        "only_in_file": [],
+        "only_in_reference": [
+          "chrM"
+        ],
+        "renamed": 0,
+        "order_differs": false
+      }
+    }
+  ],
+  "exit_code": 3
+}

@@ -31,6 +31,8 @@ type Request struct {
 	Name     secret.Name
 	Format   string
 	Expected verifier.Expected
+	// Identify adds the identity facts of a reference to the read (facts.Options).
+	Identify bool
 }
 
 // Result is where the file stands when Get returns. Facts and Assertions

@@ -17,6 +17,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -142,6 +143,11 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 	if err := run.SaveSource(ctx, store.Source{ID: req.Source, Classification: req.Classification}); err != nil {
 		return Result{}, err
 	}
+	for i := range files {
+		if files[i].Name, files[i].path, err = st.Locate(files[i].Name); err != nil {
+			return Result{}, err
+		}
+	}
 	var samples []store.Sample
 	recorded := map[store.SampleID]bool{}
 	declared := make([]store.AdoptedFile, len(files))
@@ -161,7 +167,7 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Workers, 1))
 	for i, f := range files {
-		g.Go(func() error {
+		guard.Go(g, func() error {
 			out, err := take(gctx, st, run, ids[i], f)
 			if err != nil {
 				return err
@@ -172,9 +178,18 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 	}
 	if err := g.Wait(); err != nil {
 		res.Files = slices.DeleteFunc(res.Files, func(f FileResult) bool { return f.Outcome == "" })
-		return res, err
+		return res.shownBy(st), err
 	}
-	return res, compareMates(ctx, st, run, req.Experiment, &res)
+	err = compareMates(ctx, st, run, req.Experiment, &res)
+	return res.shownBy(st), err
+}
+
+func (r Result) shownBy(st *store.Store) Result {
+	for i := range r.Files {
+		r.Files[i].Sample = st.Shown(r.Files[i].Sample)
+	}
+	custody.ConcealDuplicates(st, r.Duplicates)
+	return r
 }
 
 func against(ctx context.Context, st *store.Store, req Request, files []taken) error {
@@ -184,7 +199,7 @@ func against(ctx context.Context, st *store.Store, req Request, files []taken) e
 	}
 	for _, e := range experiments {
 		if e.ID == req.Experiment && e.Source != req.Source {
-			return &RefusedError{Problems: []Problem{{Reason: fmt.Sprintf("the study holds %s from the source %s, not from %s", e.ID, e.Source, req.Source)}}}
+			return &RefusedError{Problems: []Problem{{Reason: fmt.Sprintf("the study holds %s from the source %s, not from %s", st.Shown(e.ID), e.Source, req.Source)}}}
 		}
 	}
 	records, err := st.Files(ctx)
@@ -199,7 +214,7 @@ func against(ctx context.Context, st *store.Store, req Request, files []taken) e
 	for i := range files {
 		f := &files[i]
 		f.recorded = held[fsaccess.KeyOf(f.path.Raw)]
-		if reason := conflict(req.Experiment, *f); reason != "" {
+		if reason := conflict(st, req.Experiment, *f); reason != "" {
 			problems = append(problems, Problem{Line: f.Line, Name: f.Name, Reason: reason})
 		}
 	}
@@ -209,7 +224,7 @@ func against(ctx context.Context, st *store.Store, req Request, files []taken) e
 	return nil
 }
 
-func conflict(experiment string, f taken) string {
+func conflict(st *store.Store, experiment string, f taken) string {
 	r := f.recorded
 	switch {
 	case r == nil:
@@ -219,7 +234,7 @@ func conflict(experiment string, f taken) string {
 	case r.Origin != store.OriginAdopted:
 		return "colligo fetch downloaded it into this study, and colligo verify checks it"
 	case r.Experiment != experiment || r.Sample != f.Sample:
-		return fmt.Sprintf("the study already holds it as the sample %s of %s", r.Sample, r.Experiment)
+		return fmt.Sprintf("the study already holds it as the sample %s of %s", st.Shown(r.Sample), st.Shown(r.Experiment))
 	case r.Status == model.StatusDone && f.MD5 != "" && f.MD5 != r.Expected.MD5:
 		return fmt.Sprintf("the study verified it against the MD5 %s, and this one is another", r.Expected.MD5)
 	}

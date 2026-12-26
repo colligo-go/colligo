@@ -189,14 +189,6 @@ func TestUsageErrorsExitOne(t *testing.T) {
 	}
 }
 
-func TestARestrictedSourceIsRefusedUntilRestrictedModeExists(t *testing.T) {
-	c := newCLI(t, "[study]\ndb = \"study.db\"\n\n[sources.ena]\nclassification = \"restricted\"\n")
-	code, _, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001")
-	if code != verifier.ExitUsage || !strings.Contains(stderr, "restricted") {
-		t.Fatalf("exit %d: %s", code, stderr)
-	}
-}
-
 func TestAnInterruptedFetchIsReportedWithTheCommandThatResumesIt(t *testing.T) {
 	c := newCLI(t, publicENA)
 	ctx := context.Background()
@@ -444,7 +436,7 @@ func TestTheRateLimitOfTheENASpacesItsMetadataRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net, _, err := doors.Network(nil, []source.Source{ena.New()}, nil, append(requestRates(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
+	net, _, err := doors.Network(nil, []source.Source{ena.New()}, nil, append(networkOf(cfg), transport.WithHTTPClient(c.ena.HTTPClient()))...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,9 @@ import (
 // LockFileName is the lock file of a directory that receives files.
 const LockFileName = ".colligo-mutex"
 
+// CanaryFileName is the file of known content of a study (RELIABILITY.md M9).
+const CanaryFileName = ".colligo-canary"
+
 const (
 	lockAttempts = 10
 	lockPause    = 20 * time.Millisecond

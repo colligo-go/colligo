@@ -2,6 +2,7 @@ package verifier
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/identity"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -71,10 +73,20 @@ func LockEntry(name secret.Name, res facts.Result, found *Identification) lockfi
 	if found != nil && found.Checksum != nil {
 		e.Release = LockRelease(found.Checksum.Label)
 	}
-	if found != nil && found.Seqcol != nil {
-		e.Seqcol = found.Seqcol.Digest
+	if seqcol, ok := CollectionOf(res); ok {
+		e.Seqcol, e.Coord = seqcol.Digest, seqcol.CoordDigest
 	}
 	return e
+}
+
+// CollectionOf is the seqcol fact of a read that took one, when it has a digest.
+func CollectionOf(res facts.Result) (identity.SeqcolValue, bool) {
+	var value identity.SeqcolValue
+	fact, ok := res.Fact(identity.FactKind)
+	if !ok || json.Unmarshal(fact.Value, &value) != nil {
+		return identity.SeqcolValue{}, false
+	}
+	return value, value.Digest != ""
 }
 
 // LockRelease is the release of a lock for the label of a table or of a

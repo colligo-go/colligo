@@ -22,6 +22,7 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	present.bind(fs)
 	given := fs.String("manifest", "", "the manifest that says what the files must be, as colligo manifest export wrote it")
 	folder := fs.String("root", "", "folder that holds the files, when it is not the folder of the manifest")
+	names := fs.String("names", "", "for the manifest of a restricted study, the list of the file that each opaque id stands for, as colligo manifest export --names wrote it")
 	jsonOut := fs.Bool("json", false, "write the attestation as JSON")
 	jobs := fs.Int("jobs", 2, "files read at the same time")
 	rest, code, finished := parseCommand(fs, "attest", args, stderr)
@@ -51,7 +52,7 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := doors.Interruptible()
 	defer stop()
 	counter, finish := present.startProgress(stderr)
-	a, err := manifest.Attest(ctx, name, root, manifest.AttestOptions{Jobs: *jobs, Progress: counter})
+	a, err := manifest.Attest(ctx, name, root, manifest.AttestOptions{Jobs: *jobs, Names: secret.NewName(*names), Progress: counter})
 	finish()
 	var malformed *manifest.FormatError
 	var misplaced *lockfile.PlaceError

@@ -221,7 +221,11 @@ Ctrl+C, three days pass, you come back and forgot that partial state was left.
 
 Half the collection acquired with one set of parameters, half with another. Silent and insidious.
 
-**Defence.** `tool_runs.config_hash` — canonical hash of the effective configuration, after precedence is resolved. A change of hash for the same study → `advisory` on opening, listing which keys changed. A change in a key that affects integrity (group size, extractor version, checksum policy) → `blocking`.
+**Defence.** `tool_runs.config_hash` — canonical hash of the effective configuration, after precedence is resolved. A change of hash for the same study → `advisory` on opening, listing which keys changed. A change in a key that affects integrity → `blocking`.
+
+**What `fetch` and `adopt` do (session 6.1).** Those two put files in a study, so they compare. A run keeps its canonical configuration once, in `study_meta` (`configuration:<config_hash>`), so `tool_runs` says with which one each run was made and no table of `CONTRACT.md` changes. The next `fetch` or `adopt` compares its own with the one of the last that recorded something of a file or ended without a fatal failure: a run refused for its reference changed nothing, and its mistake does not become what the study was made with. The keys that changed are named on stderr, never their values. Left out are what only changes the speed (`[download]`, `[verify]`, `rate_limit`), the section of a source or of an experiment that is new, and `[results]`, which only `status` reads.
+
+`[reference] release` or `assembly`, once declared and then changed or taken off, is `blocking`: exit 3, nothing recorded, since the study would hold files made for two references. `--permissive` goes on, says so, and the new one is the one compared from then on. The size of a group and the version of an extractor are not configuration: the first is fixed, and a fact carries the second (SPEC §7). A study of an older version kept only the hash, so its first run compares nothing. Tests: `TestTheKeysThatChangedAreNamedAndNeverTheirValues` (`internal/config`), `TestAChangeOfTheDeclaredReferenceStopsAStudyUntilItIsAccepted` (`cmd/colligo/internal/heavy`).
 
 ### M9 — Bug in the tool itself
 
@@ -230,7 +234,7 @@ If the hash computation has an error, everything "verifies" and everything is wr
 **Layered defence.**
 
 1. **Known vectors at start-up.** Official vectors of BLAKE3, MD5 and SHA-256 run before any hash is trusted, each on inputs of several blocks too, since the processor runs other code for them. Failure → `fatal`, tool or environment suspect. Costs microseconds.
-2. **Canary.** Each study has a 128 KiB canary file of deterministic content and known hash, verified on every run through the same code path as the real files. If the canary fails, the problem is the environment or the tool, not the data — and the message says so, so that you do not go hunting for corruption where there is none.
+2. **Canary.** Each study has a 128 KiB canary file of deterministic content and known hash, verified on every run through the same code path as the real files. If the canary fails, the problem is the environment or the tool, not the data — and the message says so, so that you do not go hunting for corruption where there is none. It is `.colligo-canary`, beside the database: written when it is not there and never written over, read by every command that records a run (`status` records none), exit 2 when it differs. Its root and MD5 are in the code, computed with another implementation of BLAKE3.
 3. **External cross-verification.** `colligo check --cross-check` emits files in the format of `sha256sum` and `b3sum`, for you to check with a tool that is not ours. In the test suite, when `b3sum` is on the PATH, the hashes are compared against it.
 4. **Independent certificate verifier.** `tools/verify_cert.py` recomputes hashes and counts without Colligo code and checks the certificate (SPEC §13). It runs in the suite over the whole synthetic corpus.
 5. **Second implementation of the extractor, when it exists.** If the Rust accelerator of `DESIGN.md` enters, its facts and those of the Go extractor are compared byte for byte in the suite, and `check --cross-extract` runs both on the same file in production. Divergence → `fatal` with both values, and the message points at the tool, not the data.
@@ -251,9 +255,9 @@ Two independent implementations of the critical check is the only real defence a
 
 UCSC/GENCODE's `chr1` against Ensembl's `1`. If the conventions do not match between genome and annotation, quantification fails silently: no error, only wrong numbers.
 
-**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
+**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAReferenceWhoseReleaseNothingConfirmsIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
 
-Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the digest also catches.
+Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the lengths also catch. The command compares names and lengths one by one, so that it can also judge a file with part of the sequences, or with no lengths (SPEC §16, "`compat`"). Tests: `TestTextGolden` (`compat-does-not-fit`) and `internal/compat`.
 
 ### M12 — Derived artifact without provenance
 

@@ -303,9 +303,10 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 	}
 	report.Duplicates = Duplicates(files)
 	if opts.Results.Table != "" {
-		return report, expectResults(ctx, st, opts.Results, report.Experiments, all, signals)
+		err = expectResults(ctx, st, opts.Results, report.Experiments, all, signals)
 	}
-	return report, nil
+	conceal(st, &report)
+	return report, err
 }
 
 // Duplicates returns each content that files done or adopted under two or more

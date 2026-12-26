@@ -204,10 +204,10 @@ func TestTheFilesystemIsTheOneBehindASymbolicLink(t *testing.T) {
 	}
 }
 
-func TestOnlyPublicStudiesOpenBeforeRestrictedMode(t *testing.T) {
-	_, err := openLocal(t, freshName(t), WithStudy("s", "restricted"))
+func TestAStudyIsPublicOrRestricted(t *testing.T) {
+	_, err := openLocal(t, freshName(t), WithStudy("s", "secret"))
 	var schema *SchemaError
-	if !errors.As(err, &schema) || !strings.Contains(err.Error(), "Slice 6") {
+	if !errors.As(err, &schema) || !strings.Contains(err.Error(), "neither public nor restricted") {
 		t.Fatalf("got %v", err)
 	}
 }
