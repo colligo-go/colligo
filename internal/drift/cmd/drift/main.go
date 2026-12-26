@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -13,12 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/drift"
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
+	"github.com/colligo-go/colligo/source/encode"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -41,16 +43,46 @@ type fixture struct {
 	body      []byte
 }
 
+type recorded struct {
+	source  string
+	ending  string
+	adapter func(transport.Transport) source.Source
+	body    func(was []byte, now model.RawResponse) (lines, notes []string)
+}
+
+var (
+	ofENA = recorded{
+		source: "the ENA", ending: ".tsv", body: sameTable,
+		adapter: func(net transport.Transport) source.Source { return ena.New(ena.WithTransport(net)) },
+	}
+	ofGENCODE = recorded{
+		source: "GENCODE", ending: ".MD5SUMS", body: sameBytes,
+		adapter: func(net transport.Transport) source.Source {
+			return gencode.New(gencode.WithTransport(net), gencode.WithAssets(gencode.KindGTF, gencode.KindFASTA, gencode.KindTranscripts))
+		},
+	}
+	ofENCODE = recorded{
+		source: "ENCODE", ending: ".json",
+		adapter: func(net transport.Transport) source.Source { return encode.New(encode.WithTransport(net)) },
+	}
+)
+
 func main() {
 	fixtures := flag.String("fixtures", "source/ena/testdata", "directory with the recorded ENA responses")
 	references := flag.String("gencode-fixtures", "source/gencode/testdata", "directory with the recorded GENCODE MD5SUMS")
+	experiments := flag.String("encode-fixtures", "source/encode/testdata", "directory with the recorded searches of ENCODE")
 	flag.Parse()
-	client, err := transport.New(append(ena.New().Hosts(), gencode.New().Hosts()...))
+	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)
 	}
-	os.Exit(verdict(run(*fixtures, client, os.Stdout, os.Stderr), runGencode(*references, client, os.Stdout, os.Stderr), runWithdrawn(client, os.Stdout, os.Stderr)))
+	os.Exit(verdict(
+		ofENA.compare(*fixtures, client, os.Stdout, os.Stderr),
+		ofGENCODE.compare(*references, client, os.Stdout, os.Stderr),
+		ofENCODE.compare(*experiments, client, os.Stdout, os.Stderr),
+		runWithdrawn(client, os.Stdout, os.Stderr),
+	))
 }
 
 func verdict(codes ...int) int {
@@ -107,136 +139,61 @@ func report(w io.Writer, name string, lines, notes []string) (drifted bool) {
 	return len(lines) > 0
 }
 
-func runGencode(dir string, source transport.Transport, stdout, stderr io.Writer) int {
-	recorded, err := loadGencode(dir)
+func (r recorded) compare(dir string, net transport.Transport, stdout, stderr io.Writer) int {
+	fixtures, err := load(dir, r.ending)
 	if err != nil {
 		fmt.Fprintln(stderr, "drift:", err)
 		return exitFailure
 	}
-	assets := gencode.WithAssets(gencode.KindGTF, gencode.KindFASTA, gencode.KindTranscripts)
-	live := gencode.New(gencode.WithTransport(source), assets)
 	drifted := 0
-	for _, f := range recorded {
-		baselineFetched, baselineErr := gencode.New(gencode.WithTransport(drift.Replay{Body: f.body}), assets).Fetch(context.Background(), f.accession)
-		liveFetched, liveErr := live.Fetch(context.Background(), f.accession)
-		if drift.IsOutage(liveErr) {
-			fmt.Fprintf(stderr, "drift: %s: the source did not answer properly, this is not drift: %v\n", f.name, liveErr)
+	for _, f := range fixtures {
+		wasFetched, wasErr := r.adapter(drift.Replay{Body: f.body}).Fetch(context.Background(), f.accession)
+		nowFetched, nowErr := r.adapter(net).Fetch(context.Background(), f.accession)
+		if drift.IsOutage(nowErr) {
+			fmt.Fprintf(stderr, "drift: %s: the source did not answer properly, this is not drift: %v\n", f.name, nowErr)
 			return exitFailure
 		}
-		lines := drift.DiffOutcome(drift.Observe(baselineFetched, baselineErr), drift.Observe(liveFetched, liveErr))
-		if len(liveFetched.Raw) == 1 {
-			sum := sha256.Sum256(liveFetched.Raw[0].Body)
-			was := sha256.Sum256(f.body)
-			if sum != was {
-				lines = append(lines, fmt.Sprintf("body: the MD5SUMS of a published release changed (%d bytes recorded, %d today)", len(f.body), len(liveFetched.Raw[0].Body)))
-			}
-		}
-		if baselineErr == nil && liveErr == nil {
-			lines = append(lines, drift.DiffValues(baselineFetched, liveFetched)...)
-		}
-		if report(stdout, f.name, lines, nil) {
-			drifted++
-		}
-	}
-	if drifted > 0 {
-		fmt.Fprintf(stdout, "\n%d of %d recorded MD5SUMS no longer match what GENCODE serves today.\n", drifted, len(recorded))
-		return exitDrift
-	}
-	return exitClean
-}
-
-func loadGencode(dir string) ([]fixture, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.MD5SUMS.meta.json"))
-	if err != nil {
-		return nil, err
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("no recorded MD5SUMS in %s", dir)
-	}
-	sort.Strings(paths)
-	var fixtures []fixture
-	for _, metaPath := range paths {
-		m, body, err := readRecorded(metaPath)
-		if err != nil {
-			return nil, err
-		}
-		if m.Accession == "" {
-			return nil, fmt.Errorf("%s: the meta file names no release", filepath.Base(metaPath))
-		}
-		fixtures = append(fixtures, fixture{name: filepath.Base(strings.TrimSuffix(metaPath, ".meta.json")), accession: m.Accession, body: body})
-	}
-	return fixtures, nil
-}
-
-func readRecorded(metaPath string) (meta, []byte, error) {
-	name := filepath.Base(strings.TrimSuffix(metaPath, ".meta.json"))
-	raw, err := os.ReadFile(metaPath)
-	if err != nil {
-		return meta{}, nil, err
-	}
-	var m meta
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return meta{}, nil, fmt.Errorf("%s: %w", name, err)
-	}
-	body, err := os.ReadFile(strings.TrimSuffix(metaPath, ".meta.json"))
-	if err != nil {
-		return meta{}, nil, err
-	}
-	sum := sha256.Sum256(body)
-	if hex.EncodeToString(sum[:]) != m.SHA256 {
-		return meta{}, nil, fmt.Errorf("%s: the recorded body does not match the sha256 in its meta file", name)
-	}
-	return m, body, nil
-}
-
-func run(dir string, source transport.Transport, stdout, stderr io.Writer) int {
-	recorded, err := load(dir)
-	if err != nil {
-		fmt.Fprintln(stderr, "drift:", err)
-		return exitFailure
-	}
-	live := ena.New(ena.WithTransport(source))
-
-	drifted := 0
-	for _, f := range recorded {
-		baselineFetched, baselineErr := ena.New(ena.WithTransport(drift.Replay{Body: f.body})).Fetch(context.Background(), f.accession)
-		liveFetched, liveErr := live.Fetch(context.Background(), f.accession)
-		if drift.IsOutage(liveErr) {
-			fmt.Fprintf(stderr, "drift: %s: the source did not answer properly, this is not drift: %v\n", f.name, liveErr)
-			return exitFailure
-		}
-
-		lines := drift.DiffOutcome(drift.Observe(baselineFetched, baselineErr), drift.Observe(liveFetched, liveErr))
+		was, now := drift.Observe(wasFetched, wasErr), drift.Observe(nowFetched, nowErr)
+		lines := drift.DiffOutcome(was, now)
 		var notes []string
-		if len(liveFetched.Raw) == 1 {
-			raw := liveFetched.Raw[0]
-			lines = append(lines, drift.DiffEnvelope(raw)...)
-			shapeDrift, shapeNotes := drift.Diff(drift.ShapeOf(f.body), drift.ShapeOf(raw.Body))
-			lines, notes = append(lines, shapeDrift...), shapeNotes
+		if r.body != nil && len(nowFetched.Raw) == 1 {
+			bodyLines, bodyNotes := r.body(f.body, nowFetched.Raw[0])
+			lines, notes = append(lines, bodyLines...), bodyNotes
 		}
-		if baselineErr == nil && liveErr == nil {
-			lines = append(lines, drift.DiffValues(baselineFetched, liveFetched)...)
+		if was.Result == now.Result {
+			lines = append(lines, drift.DiffValues(wasFetched, nowFetched)...)
 		}
 		if report(stdout, f.name, lines, notes) {
 			drifted++
 		}
 	}
 	if drifted > 0 {
-		fmt.Fprintf(stdout, "\n%d of %d recorded responses no longer match what the source gives today.\n", drifted, len(recorded))
+		fmt.Fprintf(stdout, "\n%d of %d recorded answers of %s are not what it gives today.\n", drifted, len(fixtures), r.source)
 		return exitDrift
 	}
 	return exitClean
 }
 
-func load(dir string) ([]fixture, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.tsv.meta.json"))
+func sameTable(was []byte, now model.RawResponse) (lines, notes []string) {
+	lines, notes = drift.Diff(drift.ShapeOf(was), drift.ShapeOf(now.Body))
+	return append(drift.DiffEnvelope(now), lines...), notes
+}
+
+func sameBytes(was []byte, now model.RawResponse) (lines, notes []string) {
+	if !bytes.Equal(was, now.Body) {
+		lines = append(lines, fmt.Sprintf("body: the MD5SUMS of a published release changed (%d bytes recorded, %d today)", len(was), len(now.Body)))
+	}
+	return lines, nil
+}
+
+func load(dir, ending string) ([]fixture, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*"+ending+".meta.json"))
 	if err != nil {
 		return nil, err
 	}
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no recorded response in %s", dir)
 	}
-	sort.Strings(paths)
 	var fixtures []fixture
 	for _, metaPath := range paths {
 		f, err := loadOne(metaPath)
@@ -262,7 +219,9 @@ func loadOne(metaPath string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("%s: the recorded url does not parse", name)
 	}
-	accession := cmp.Or(parsed.Query().Get("accession"), m.Accession)
+	asked := parsed.Query()
+	_, experiment, _ := strings.Cut(strings.Trim(asked.Get("dataset"), "/"), "/")
+	accession := cmp.Or(asked.Get("accession"), experiment, m.Accession)
 	if accession == "" {
 		return fixture{}, fmt.Errorf("%s: neither the recorded url nor the meta file has an accession", name)
 	}

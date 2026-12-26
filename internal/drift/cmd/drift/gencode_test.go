@@ -43,7 +43,7 @@ func (r release) Get(_ context.Context, endpoint secret.Endpoint, _ *transport.B
 func executeGencode(t *testing.T, dir string, source transport.Transport) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := runGencode(dir, source, &out, &errOut)
+	code := ofGENCODE.compare(dir, source, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
