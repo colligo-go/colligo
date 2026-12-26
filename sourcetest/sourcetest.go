@@ -31,9 +31,9 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-// Case describes an adapter to Run, which gives New its only way to the
-// network. Found is an accession that lists a file and NotFound one whose answer
-// has no row, each with its recorded body. A nil NotFoundBody is a 404.
+// Case describes an adapter to Run. Found is an accession that lists a file and
+// NotFound one whose answer has no row, or a 404 when NotFoundBody is nil. Sentinel
+// is a value of FoundBody that no adapter needs, such as the name of a patient.
 type Case struct {
 	New          func(t transport.Transport) source.Source
 	Found        string
@@ -41,6 +41,7 @@ type Case struct {
 	NotFound     string
 	NotFoundBody []byte
 	ContentType  string
+	Sentinel     string
 }
 
 // Recorder is a transport that answers every request with one body and
@@ -242,6 +243,20 @@ func Run(t *testing.T, c Case) {
 			t.Fatalf("experiment source %q, adapter id %q", fetched.Experiment.Source, c.New(r).ID())
 		}
 		checkPrinted(t, fetched, err)
+	})
+
+	rule(t, "sentinel", func(t *testing.T) {
+		if c.Sentinel == "" {
+			t.Skip("the case names no sentinel")
+		}
+		if !bytes.Contains(c.FoundBody, []byte(c.Sentinel)) {
+			t.Fatalf("the answer for %s does not have the sentinel: put it in a field that the adapter does not need", c.Found)
+		}
+		fetched, err := c.New(&Recorder{Body: c.FoundBody, ContentType: c.ContentType}).Fetch(context.Background(), c.Found)
+		fetched.Raw = nil
+		if strings.Contains(printed(fetched, err), c.Sentinel) {
+			t.Fatal("the sentinel is in what the adapter returns: take from the answer only what the study needs")
+		}
 	})
 
 	rule(t, "hosts", func(t *testing.T) {

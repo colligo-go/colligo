@@ -23,7 +23,7 @@ func TestConformance(t *testing.T) {
 }
 ```
 
-`sourcetest.Run` asserts the table below, and the contributor cannot turn any of it off. Two rows wait for what they check: the roles for `Profile`, and the sentinel for the first restricted source (Slice 6).
+`sourcetest.Run` asserts the table below, and the contributor cannot turn any of it off. One row waits for what it checks: the roles for `Profile`. The sentinel is checked when the case names one: `Sentinel` is a value of `FoundBody` that the adapter has no use for, such as the name of a patient.
 
 | Invariant                      | Verification                                                              |
 | ------------------------------ | ------------------------------------------------------------------------- |
@@ -40,7 +40,7 @@ func TestConformance(t *testing.T) {
 | No disk write                  | the working folder, `HOME`, `TMPDIR` and the XDG folders moved to an empty one, which stays empty |
 | No access to `Store`           | guaranteed by the signature; the adapter does not receive a `Store`       |
 | No query printed               | nothing the adapter returns prints the query of an address, which may carry a credential |
-| Sentinel does not leak         | sentinel value in the fixtures; grep over the whole adapter output (Slice 6) |
+| Sentinel does not leak         | sentinel value in the fixture; grep over all that the adapter returns but `Raw` |
 | Declared format is known       | `Artifact.Format` ∈ the `internal/format/` registry                                |
 | Declared counts coherent       | `ReadCount`, `BaseCount` ≥ 0; `BaseCount` ≥ `ReadCount` when both present |
 | Metadata without download      | `Fetch` never asks for the address of a file that it lists                |

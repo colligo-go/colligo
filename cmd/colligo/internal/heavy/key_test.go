@@ -15,7 +15,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/request"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -33,9 +32,7 @@ func (keyedENA) Key() source.Key {
 	return source.Key{Host: "www.ebi.ac.uk", Header: "X-Api-Key", Rate: 1000}
 }
 
-func withKey(_ string, net transport.Transport, _ config.Config) source.Source {
-	return keyedENA{ena.New(ena.WithTransport(net))}
-}
+var withKey = Adapters{"ena": func(net transport.Transport) source.Source { return keyedENA{ena.New(ena.WithTransport(net))} }}
 
 type watched struct {
 	inner http.RoundTripper
@@ -168,20 +165,20 @@ func TestTheKeyOfASourceIsInNothingThatColligoWrites(t *testing.T) {
 func TestAKeyThatCannotBeUsedStopsTheFetchBeforeAnyRequest(t *testing.T) {
 	const geo = "\n[sources.geo]\nclassification = \"public\"\ncredential_file = \"missing\"\n"
 	for name, k := range map[string]struct {
-		toml    string
-		adapter func(string, transport.Transport, config.Config) source.Source
-		want    string
+		toml     string
+		adapters Adapters
+		want     string
 	}{
-		"a source without a key":        {publicENA + "credential_env = \"PATH\"\n", adapter, "[sources.ena] the source takes no key"},
+		"a source without a key":        {publicENA + "credential_env = \"PATH\"\n", nil, "[sources.ena] the source takes no key"},
 		"a file that is not there":      {publicENA + "credential_file = \"" + canary + "\"\n", withKey, "[sources.ena] credential_file: open: "},
 		"a variable that is not set":    {publicENA + "credential_env = \"" + canary[:14] + "\"\n", withKey, "[sources.ena] credential_env: there is no key in it"},
-		"the key of a source not asked": {publicENA + geo, adapter, ""},
+		"the key of a source not asked": {publicENA + geo, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCLI(t, k.toml)
 			net := watch(t, c)
 			var stdout, stderr bytes.Buffer
-			code := fetchFrom(k.adapter, []string{"--config", c.conf, "ena:PRJEB0001"}, &stdout, &stderr, nil)
+			code := fetchFrom(k.adapters, []string{"--config", c.conf, "ena:PRJEB0001"}, &stdout, &stderr, nil)
 			if k.want == "" {
 				if code != verifier.ExitOK {
 					t.Errorf("exit %d\n%s", code, stderr.String())

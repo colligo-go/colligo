@@ -63,6 +63,10 @@ flags:
 // Recheck runs colligo recheck. net replaces the network in tests; nil uses
 // the real one.
 func Recheck(args []string, stdout, stderr io.Writer, net transport.Transport) int {
+	return recheckFrom(nil, args, stdout, stderr, net)
+}
+
+func recheckFrom(outside Adapters, args []string, stdout, stderr io.Writer, net transport.Transport) int {
 	fs := flag.NewFlagSet("recheck", flag.ContinueOnError)
 	s := &fetchSettings{command: "recheck"}
 	var upstream bool
@@ -114,7 +118,7 @@ func Recheck(args []string, stdout, stderr io.Writer, net transport.Transport) i
 		return code
 	}
 	defer st.Close()
-	results, notAsked, code, err := recheckAll(ctx, st, run, net, accessions, cfg, s, stderr)
+	results, notAsked, code, err := recheckAll(ctx, outside, st, run, net, accessions, cfg, s, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo recheck: %v\nnothing was asked\n", err)
 	}
@@ -132,12 +136,12 @@ func Recheck(args []string, stdout, stderr io.Writer, net transport.Transport) i
 	return code
 }
 
-func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transport.Transport, accessions []string, cfg config.Config, s *fetchSettings, stderr io.Writer) ([]outcome, []string, int, error) {
+func recheckAll(ctx context.Context, outside Adapters, st *store.Store, run *store.Run, net transport.Transport, accessions []string, cfg config.Config, s *fetchSettings, stderr io.Writer) ([]outcome, []string, int, error) {
 	held, err := st.Experiments(context.WithoutCancel(ctx))
 	if err != nil {
 		return nil, nil, verifier.ExitFatal, err
 	}
-	targets, notAsked, err := toRecheck(st, held, accessions, cfg)
+	targets, notAsked, err := outside.toRecheck(st, held, accessions, cfg)
 	if err != nil {
 		return nil, nil, verifier.ExitUsage, err
 	}
@@ -147,7 +151,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 		}
 		return nil, notAsked, verifier.ExitIncomplete, nil
 	}
-	sources := sourcesOf(targets, adapter, cfg)
+	sources := outside.sourcesOf(targets, cfg)
 	keys, err := keysOf(sources, cfg)
 	if err != nil {
 		return nil, nil, verifier.ExitUsage, err
@@ -159,7 +163,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	code := verifier.ExitOK
 	var results []outcome
 	for _, t := range targets {
-		res, err := fetch.Recheck(ctx, run, t.request(adapter(t.source, net, cfg), cfg), cfg.Study.DB.Dir())
+		res, err := fetch.Recheck(ctx, run, t.request(outside.adapter(t.source, net, cfg), cfg), cfg.Study.DB.Dir())
 		o := outcome{target: t, result: res, err: err}
 		results = append(results, o)
 		code = worse(code, o.code(s.permissive))
@@ -170,7 +174,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	return results, notAsked, code, nil
 }
 
-func toRecheck(st *store.Store, held []store.ExperimentRecord, accessions []string, cfg config.Config) ([]target, []string, error) {
+func (a Adapters) toRecheck(st *store.Store, held []store.ExperimentRecord, accessions []string, cfg config.Config) ([]target, []string, error) {
 	var fetched, adopted []string
 	for _, e := range held {
 		token := experimentToken(e.Source, e.ID)
@@ -181,10 +185,10 @@ func toRecheck(st *store.Store, held []store.ExperimentRecord, accessions []stri
 		fetched = append(fetched, token)
 	}
 	if len(accessions) == 0 {
-		targets, err := targetsOf(fetched, cfg)
+		targets, err := a.targetsOf(fetched, cfg)
 		return targets, adopted, err
 	}
-	targets, err := targetsOf(accessions, cfg)
+	targets, err := a.targetsOf(accessions, cfg)
 	if err != nil {
 		return nil, nil, err
 	}

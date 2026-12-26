@@ -95,13 +95,31 @@ func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
 	var public []string
 	for path := range load(t) {
 		name, ours := strings.CutPrefix(path, module+"/")
-		if ours && !strings.HasPrefix(name, "cmd/") && !strings.HasPrefix(name, "internal/") {
+		if ours && !strings.HasPrefix(name, "examples/") && !strings.HasPrefix(name, "cmd/") && !strings.HasPrefix(name, "internal/") {
 			public = append(public, name)
 		}
 	}
 	slices.Sort(public)
 	if !slices.Equal(public, want) {
 		t.Errorf("public packages %q, want %q: a package that no adapter needs belongs in internal/", public, want)
+	}
+}
+
+func TestAnExampleImportsOnlyWhatAnotherModuleCan(t *testing.T) {
+	examples := 0
+	for path, p := range load(t) {
+		if !strings.HasPrefix(path, module+"/examples/") {
+			continue
+		}
+		examples++
+		for imported := range p.Imports {
+			if strings.HasPrefix(imported, module+"/") && strings.Contains(imported, "/internal/") {
+				t.Errorf("%s imports %s, which the compiler closes to another module", path, imported)
+			}
+		}
+	}
+	if examples == 0 {
+		t.Error("no example was found")
 	}
 }
 

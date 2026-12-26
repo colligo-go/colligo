@@ -116,11 +116,24 @@ It does not need to be inside the Colligo repository. It is a separate module th
 
 This works because an adapter is a value handed to the code that uses it, not something discovered automatically. The core does not need to know that your adapter exists.
 
-Today your module can compile it and run it through `sourcetest`, and no more: the commands build only the adapters of this repository (`SPEC.md` §9). The option that takes one from outside enters with the first restricted source (Slice 6).
+Your module has a `main` of a few lines, which runs the commands of a study with your adapter beside those of Colligo:
+
+```go
+func main() {
+	os.Exit(study.Run(os.Args[1:], os.Stdout, os.Stderr, Clinic(os.Getenv("CLINIC_HOST"))))
+}
+```
+
+```
+clinic fetch --config colligo.toml clinic:C0001
+clinic verify --config colligo.toml
+```
+
+`examples/clinic` is that module whole, with an invented service: copy it. It has the adapter, its key (`source.Keyed`, so that the adapter never sees it), the host as configuration, the conformance suite and a restricted study from `fetch` to `manifest export`, in a test. `study.Run` is of `cmd/colligo/study`. The commands of loose files (`check`, `get`) take no adapter from outside.
 
 ### Testing a private adapter
 
-A private adapter has no community review. Nobody but you reads that code. **The conformance suite stops being a convenience and becomes the only reviewer that exists.** Run `sourcetest` just like the public ones, without exception.
+A private adapter has no community review. Nobody but you reads that code. **The conformance suite stops being a convenience and becomes the only reviewer that exists.** Run `sourcetest` just like the public ones, without exception, and give it a `Sentinel`: a value of the answer that a study has no use for, such as the name of a patient, which the suite then looks for in all that the adapter returns.
 
 A synthetic fixture solves the public test: a fake record with the same shape as the real one, invented values. Understand the limitation — a synthetic fixture tests whether the parser is right, **not** whether reality is still the same. If the server starts returning a new field, your test stays green and you break in practice.
 
@@ -133,7 +146,7 @@ The second is where change detection really lives.
 
 ### Classification
 
-A restricted source declares `classification = "restricted"` in the configuration. This turns on the whole regime of `CONFIDENTIALITY.md`: response body not persisted, opaque names in the export, database permission enforced, `debug` forbidden.
+A restricted source declares `classification = "restricted"` in the configuration. This turns on the whole regime of `CONFIDENTIALITY.md`: response body not persisted, opaque names in every output and in the export, permission of the folder and of the database enforced, `debug` forbidden. One restricted source makes the whole study restricted.
 
 The declaration is mandatory and has no default. A source without a classification causes a load error.
 

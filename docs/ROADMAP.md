@@ -172,7 +172,7 @@ Scope:
 
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest (done).
 - `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED (done).
-- The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
+- The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source") (done: `cmd/colligo/study` and `examples/clinic`).
 - The full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary (done). The first restricted source is `adopt`, for files that came by the channel of their archive, and an example adapter with invented data; one for dbGaP waits for someone with access to it.
 - The changed keys of M8, with `[reference] release` and `assembly` as the ones that are `blocking` (done; the configuration is kept in `study_meta`, so `CONTRACT.md` does not change).
 

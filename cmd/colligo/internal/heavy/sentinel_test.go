@@ -238,7 +238,7 @@ func TestARestrictedStudyAsksOnlyTheHostsOfItsSources(t *testing.T) {
 	w := newRestricted(t)
 	net := watch(t, w.cli)
 	fetch := func(args []string, stdout, stderr io.Writer) int {
-		return fetchFrom(adapter, args, stdout, stderr, nil)
+		return fetchFrom(nil, args, stdout, stderr, nil)
 	}
 	w.do(verifier.ExitOK, fetch, "--config", w.conf, "ena:PRJEB0001")
 	w.do(verifier.ExitOK, Status, "--config", w.conf)

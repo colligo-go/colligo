@@ -48,7 +48,12 @@ var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock",
 // Run runs a command of the heavy door. A panic ends it as any other failure of
 // colligo does.
 func Run(command string, args []string, stdout, stderr io.Writer) int {
-	code, err := guarded(command, args, stdout, stderr)
+	return RunWith(nil, command, args, stdout, stderr)
+}
+
+// RunWith is Run with the adapters of another module beside those of colligo.
+func RunWith(outside Adapters, command string, args []string, stdout, stderr io.Writer) int {
+	code, err := guarded(outside, command, args, stdout, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo %s: %v\n", command, err)
 		return verifier.ExitFatal
@@ -56,19 +61,19 @@ func Run(command string, args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func guarded(command string, args []string, stdout, stderr io.Writer) (code int, err error) {
+func guarded(outside Adapters, command string, args []string, stdout, stderr io.Writer) (code int, err error) {
 	defer guard.Recover(&err)
-	return run(command, args, stdout, stderr), nil
+	return run(outside, command, args, stdout, stderr), nil
 }
 
-func run(command string, args []string, stdout, stderr io.Writer) int {
+func run(outside Adapters, command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "adopt":
 		return Adopt(args, stdout, stderr)
 	case "verify":
 		return Verify(args, stdout, stderr)
 	case "recheck":
-		return Recheck(args, stdout, stderr, nil)
+		return recheckFrom(outside, args, stdout, stderr, nil)
 	case "status":
 		return Status(args, stdout, stderr)
 	case "lock":
@@ -76,7 +81,7 @@ func run(command string, args []string, stdout, stderr io.Writer) int {
 	case "manifest":
 		return Manifest(args, stdout, stderr)
 	}
-	return Fetch(args, stdout, stderr, nil)
+	return fetchFrom(outside, args, stdout, stderr, nil)
 }
 
 type fetchSettings struct {
@@ -163,10 +168,10 @@ flags:
 // Fetch runs colligo fetch. net replaces the network in tests; nil uses
 // the real one.
 func Fetch(args []string, stdout, stderr io.Writer, net transport.Transport) int {
-	return fetchFrom(adapter, args, stdout, stderr, net)
+	return fetchFrom(nil, args, stdout, stderr, net)
 }
 
-func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Config) source.Source, args []string, stdout, stderr io.Writer, net transport.Transport) int {
+func fetchFrom(outside Adapters, args []string, stdout, stderr io.Writer, net transport.Transport) int {
 	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
 	s := &fetchSettings{command: "fetch"}
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
@@ -205,12 +210,12 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
-	targets, err := targetsOf(accessions, cfg)
+	targets, err := outside.targetsOf(accessions, cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
 		return verifier.ExitUsage
 	}
-	sources := sourcesOf(targets, adapter, cfg)
+	sources := outside.sourcesOf(targets, cfg)
 	keys, err := keysOf(sources, cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo fetch: %v\nnothing was downloaded\n", err)
@@ -236,7 +241,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	opts := fetch.Options{Root: cfg.Study.DB.Dir(), Jobs: cfg.Download.Workers, Permissive: s.permissive, Logger: log, Downloader: []downloader.Option{downloader.WithAIMD(limiter), downloader.WithMaxAttempts(cfg.Download.RetryMax), downloader.WithConnections(cfg.Download.Connections)}}
 	var results []outcome
 	for _, t := range targets {
-		res, err := fetch.Fetch(ctx, run, net, t.request(adapter(t.source, net, cfg), cfg), opts)
+		res, err := fetch.Fetch(ctx, run, net, t.request(outside.adapter(t.source, net, cfg), cfg), opts)
 		o := outcome{target: t, result: res, err: err}
 		results = append(results, o)
 		code = worse(code, o.code(s.permissive))
@@ -470,10 +475,10 @@ type target struct {
 	accession string
 }
 
-func targetsOf(args []string, cfg config.Config) ([]target, error) {
+func (a Adapters) targetsOf(args []string, cfg config.Config) ([]target, error) {
 	var out []target
 	for i, arg := range args {
-		t, err := targetOf(arg)
+		t, err := a.targetOf(arg)
 		if err != nil && cfg.Restricted() {
 			return nil, fmt.Errorf("argument %d is no accession that a source of colligo has", i+1)
 		}
@@ -488,11 +493,11 @@ func targetsOf(args []string, cfg config.Config) ([]target, error) {
 	return out, nil
 }
 
-func sourcesOf(targets []target, adapter func(string, transport.Transport, config.Config) source.Source, cfg config.Config) []source.Source {
+func (a Adapters) sourcesOf(targets []target, cfg config.Config) []source.Source {
 	var out []source.Source
 	for _, t := range targets {
 		if !slices.ContainsFunc(out, func(s source.Source) bool { return s.ID() == t.source }) {
-			out = append(out, adapter(t.source, nil, cfg))
+			out = append(out, a.adapter(t.source, nil, cfg))
 		}
 	}
 	return out
@@ -515,8 +520,14 @@ func classified(id string, cfg config.Config) error {
 	return nil
 }
 
-func targetOf(arg string) (target, error) {
+func (a Adapters) targetOf(arg string) (target, error) {
 	id, release, _ := strings.Cut(strings.TrimSpace(arg), ":")
+	if a[id] != nil {
+		if release == "" {
+			return target{}, fmt.Errorf("give the accession to take from %s, as %s:<accession>", id, id)
+		}
+		return target{source: id, accession: release}, nil
+	}
 	if strings.EqualFold(id, "gencode") {
 		release = strings.TrimSpace(release)
 		if release == "" {
@@ -534,7 +545,10 @@ func targetOf(arg string) (target, error) {
 	return target{source: ref.ID, accession: ref.Accession}, nil
 }
 
-func adapter(id string, net transport.Transport, cfg config.Config) source.Source {
+func (a Adapters) adapter(id string, net transport.Transport, cfg config.Config) source.Source {
+	if a[id] != nil {
+		return a[id](net)
+	}
 	if id == "gencode" {
 		assets := cfg.Reference.Assets
 		if len(assets) == 0 {
