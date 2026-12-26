@@ -19,6 +19,7 @@ import (
 	"github.com/colligo-go/colligo/internal/drift"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/dfam"
 	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/source/encode"
 	"github.com/colligo-go/colligo/source/ensembl"
@@ -71,6 +72,7 @@ var (
 		listOfEnsembl("dna", ensembl.KindFASTA),
 		listOfEnsembl("cdna", ensembl.KindTranscripts),
 	}
+	ofDfam = []recorded{sumOfDfam(".md5"), sumOfDfam(".md5sum")}
 )
 
 func listOfEnsembl(folder, kind string) recorded {
@@ -82,13 +84,21 @@ func listOfEnsembl(folder, kind string) recorded {
 	}
 }
 
+func sumOfDfam(ending string) recorded {
+	return recorded{
+		source: "Dfam", ending: ending, body: sameBytes,
+		adapter: func(net transport.Transport) source.Source { return dfam.New(dfam.WithTransport(net)) },
+	}
+}
+
 func main() {
 	fixtures := flag.String("fixtures", "source/ena/testdata", "directory with the recorded ENA responses")
 	references := flag.String("gencode-fixtures", "source/gencode/testdata", "directory with the recorded GENCODE MD5SUMS")
 	experiments := flag.String("encode-fixtures", "source/encode/testdata", "directory with the recorded searches of ENCODE")
 	species := flag.String("ensembl-fixtures", "source/ensembl/testdata", "directory with the recorded CHECKSUMS of Ensembl")
+	repeats := flag.String("dfam-fixtures", "source/dfam/testdata", "directory with the recorded MD5 of the files of Dfam")
 	flag.Parse()
-	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts(), ensembl.New().Hosts()))
+	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts(), ensembl.New().Hosts(), dfam.New().Hosts()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)
@@ -101,6 +111,9 @@ func main() {
 	}
 	for _, list := range ofEnsembl {
 		codes = append(codes, list.compare(*species, client, os.Stdout, os.Stderr))
+	}
+	for _, sum := range ofDfam {
+		codes = append(codes, sum.compare(*repeats, client, os.Stdout, os.Stderr))
 	}
 	os.Exit(verdict(codes...))
 }

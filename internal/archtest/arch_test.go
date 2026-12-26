@@ -90,7 +90,7 @@ func TestARuleAboutAPackageThatDoesNotExistIsAnError(t *testing.T) {
 }
 
 func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
-	want := []string{"logf", "model", "secret", "source", "source/ena", "source/encode", "source/ensembl", "source/gencode", "sourcetest", "transport"}
+	want := []string{"logf", "model", "secret", "source", "source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode", "sourcetest", "transport"}
 	var public []string
 	for path := range load(t) {
 		name, ours := strings.CutPrefix(path, module+"/")
@@ -131,7 +131,7 @@ func TestCoreDoesNotImportSources(t *testing.T) {
 
 func TestLightDoorDoesNotImportStore(t *testing.T) {
 	all := load(t)
-	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/ena", "source/encode", "source/ensembl", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream", "internal/compat"} {
+	for _, light := range []string{"internal/verifier", "internal/facts", "internal/format", "internal/lockfile", "internal/manifest", "internal/diagnoses", "internal/identity", "internal/samplesheet", "internal/md5sum", "internal/request", "source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode", "sourcetest", "transport", "internal/acquire", "internal/config", "internal/upstream", "internal/compat"} {
 		mustNotReach(t, all, light, "internal/store")
 	}
 }
@@ -340,7 +340,7 @@ func TestIdentityIsPure(t *testing.T) {
 
 func TestTheAdaptersStayPure(t *testing.T) {
 	all := load(t)
-	for _, name := range []string{"source/ena", "source/encode", "source/ensembl", "source/gencode"} {
+	for _, name := range []string{"source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode"} {
 		adapter, ok := all[module+"/"+name]
 		if !ok {
 			t.Fatalf("%s was not loaded", name)

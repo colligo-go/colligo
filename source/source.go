@@ -33,7 +33,7 @@ type Keyed interface {
 
 // Reference is a Source of what a study is compared with: a genome, its
 // annotation, a library of repeats. Asset says what a file that it declared is,
-// by the name that the source gives to the file.
+// by the name that the source gives to it, and false for one with no such kind.
 type Reference interface {
 	Source
 	Asset(fetched Fetched, file secret.Name) (Asset, bool)

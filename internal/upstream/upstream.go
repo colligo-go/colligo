@@ -64,6 +64,8 @@ func (e *NotListedError) reason() string {
 		return "the release may be mistyped, or not published yet"
 	case e.Err.Source == "ensembl":
 		return "the species or the release may be mistyped: ftp.ensembl.org ends at release 116, and publishes no checksum of an annotation before release 72"
+	case e.Err.Source == "dfam":
+		return "the release may be mistyped: Dfam publishes a checksum of the curated families since release 3.6, of the library of RepeatMasker since 3.8 and of its peptides since 3.9"
 	case e.Err.Source != "" && e.Err.Source != "ena":
 		return "the accession may be mistyped, or the source no longer lists it"
 	case e.Unconfirmed != nil:

@@ -111,7 +111,7 @@ func TestAnArgumentThatIsNoReleaseSaysHowOneIsWritten(t *testing.T) {
 	for arg, says := range map[string]string{
 		"ensembl:":       `"ensembl:" names no release, such as ensembl:homo_sapiens-116`,
 		"ensembl:116":    "the accession is not a species and a release of Ensembl, such as homo_sapiens-116",
-		"ensemble:human": "a release of GENCODE is written gencode:44, and one of Ensembl ensembl:homo_sapiens-116",
+		"ensemble:human": "a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0",
 	} {
 		if code, stdout, stderr := c.fetch("--config", c.conf, arg); code != verifier.ExitUsage || !strings.Contains(stdout+stderr, says) {
 			t.Errorf("%s: exit %d\n%s%s", arg, code, stdout, stderr)

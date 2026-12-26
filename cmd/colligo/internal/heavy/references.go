@@ -1,7 +1,12 @@
 package heavy
 
 import (
+	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/dfam"
 	"github.com/colligo-go/colligo/source/ensembl"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
@@ -34,6 +39,21 @@ var references = map[string]reference{
 			return ensembl.New(ensembl.WithTransport(net), ensembl.WithAssets(either(assets, ensembl.DefaultAssets)...))
 		},
 	},
+	"dfam": {
+		example: "dfam:4.0",
+		number: func(release string) (string, bool) {
+			r, ok := dfam.ParseRelease(release)
+			return r.Accession(), ok
+		},
+		adapter: func(net transport.Transport, _ []string) source.Source {
+			return dfam.New(dfam.WithTransport(net))
+		},
+	},
+}
+
+func (a assetDoc) line() string {
+	said := []string{a.Kind, a.Assembly, "release " + a.Release, a.Confidence}
+	return fmt.Sprintf("  %s: %s", a.Name.Base(), strings.Join(slices.DeleteFunc(said, func(s string) bool { return s == "" }), ", "))
 }
 
 func either(asked, usual []string) []string {

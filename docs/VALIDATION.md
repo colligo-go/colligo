@@ -264,6 +264,19 @@ On 2026-12-26 the three lists of each of the 359 species of release 116 were rea
 - **The older releases.** The lists of the human were read in 26 releases, from 43 to 117. An annotation is in a list since release 72, a genome since 67, and 117 does not exist. The list of the human genome has up to 73 KB until release 82, one line per chromosome and patch, and 5 KB since 83.
 - **What it found.** The limit of 64 KiB that GENCODE has would refuse the human genome of release 80, so the one of Ensembl is 1 MiB.
 
+## Dfam
+
+On 2026-12-26 the folders of the families of twelve releases, 2.0 to 4.0, were read, and the MD5 beside each file of the curated families since 3.6. The two libraries of release 4.0 were downloaded with `curl`, 25,366,310 bytes.
+
+| File of release 4.0 | Size | Sequences | `colligo check` |
+| --- | --- | --- | --- |
+| `Dfam-RepeatMasker.lib.gz` | 15,809,808 | 26,292 | the MD5 that Dfam publishes, a FASTA, no name twice, exit 0 |
+| `RepeatPeps.lib.gz` | 9,556,502 | 18,011 | the MD5 that Dfam publishes, a FASTA, no name twice, exit 0 |
+
+- **The parts.** Since 3.9 the curated families are in `Dfam-curated_only-1`, and there is no `-2`. The complete ones have more than one part.
+- **What it found.** The library and the peptides of 3.9 and of 4.0 have the same MD5: the new release changed the families, and not these two files. Some files are uploaded again long after their release, such as the library of 3.8, ten months later, so a study may hold a file that the source has swapped since; `recheck` finds it by its MD5.
+- **What was not downloaded.** The profiles and the records of 4.0, 1,710,522,577 and 30,902,108 bytes: only the first 8 KiB of each were read, to know their format.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.

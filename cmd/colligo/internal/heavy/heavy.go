@@ -116,8 +116,10 @@ Downloads what a source declares for each accession into the study, with the
 study database keeping the progress of every file, its facts and the
 responses of the source: ena:<accession> (a run, experiment, sample or study,
 or a series or sample of GEO, such as GSE12345), encode:<experiment>, such as
-encode:ENCSR000AEM, gencode:<release> (GENCODE 44, 44, M33), and
-ensembl:<species>-<release>, such as ensembl:homo_sapiens-116. An accession of
+encode:ENCSR000AEM, gencode:<release> (GENCODE 44, 44, M33),
+ensembl:<species>-<release>, such as ensembl:homo_sapiens-116, and
+dfam:<release>, the library of RepeatMasker, or its peptides, profiles or
+records with dfam:4.0-peptides, dfam:4.0-hmm or dfam:4.0-embl. An accession of
 the first two may come bare, or as the address of its page. Every source needs
 its classification in the configuration:
 
@@ -547,7 +549,7 @@ func (a Adapters) targetOf(arg string) (target, error) {
 	}
 	ref, err := doors.Accession(arg)
 	if err != nil {
-		return target{}, fmt.Errorf("%w; a release of GENCODE is written gencode:44, and one of Ensembl ensembl:homo_sapiens-116", err)
+		return target{}, fmt.Errorf("%w; a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0", err)
 	}
 	return target{source: ref.ID, accession: ref.Accession}, nil
 }
@@ -1042,7 +1044,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		if !s.quiet {
 			lines = slices.Concat(lines, problems, alone.lines(), unreadLines(unread), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
-				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
+				lines = append(lines, a.line())
 			}
 		}
 	}

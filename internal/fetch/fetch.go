@@ -699,11 +699,13 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 			}
 		}
 		if d.reference != nil {
-			asset, err := d.recordAsset(ctx, run, file, f, fetched)
+			asset, ok, err := d.recordAsset(ctx, run, file, f, fetched)
 			if err != nil {
 				return swapped, err
 			}
-			res.Assets = append(res.Assets, asset)
+			if ok {
+				res.Assets = append(res.Assets, asset)
+			}
 			res.Complete = res.Complete && f.Err == nil
 		}
 	}
@@ -1025,11 +1027,11 @@ func pairedOf(s model.Sample) *bool {
 	return &paired
 }
 
-func (d *declaration) recordAsset(ctx context.Context, run *store.Run, file store.File, f *acquire.File, fetched source.Fetched) (Asset, error) {
+func (d *declaration) recordAsset(ctx context.Context, run *store.Run, file store.File, f *acquire.File, fetched source.Fetched) (Asset, bool, error) {
 	published := declaredAs(f.Declared.Name, fetched)
 	described, ok := d.reference.Asset(fetched, published)
 	if !ok {
-		return Asset{}, fmt.Errorf("%s is not a file this release declares", f.Declared.Name)
+		return Asset{}, false, nil
 	}
 	asset := Asset{Name: f.Name, Kind: described.Kind, Assembly: described.Assembly, Release: described.Release, Confidence: "confirmed"}
 	f.Err = headerAgainst(f, asset)
@@ -1046,10 +1048,7 @@ func (d *declaration) recordAsset(ctx context.Context, run *store.Run, file stor
 	if seqcol, ok := verifier.CollectionOf(*f.Facts); ok {
 		saved.Seqcol, saved.Coordinates = seqcol.Digest, seqcol.CoordDigest
 	}
-	if err := run.SaveReferenceAsset(ctx, saved); err != nil {
-		return asset, err
-	}
-	return asset, nil
+	return asset, true, run.SaveReferenceAsset(ctx, saved)
 }
 
 func republished(md5, asset, release string) bool {
