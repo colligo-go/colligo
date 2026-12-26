@@ -152,7 +152,7 @@ func colligoFile(db, name secret.Name) bool {
 			return true
 		}
 	}
-	return fsaccess.HasBase(name.Raw, fsaccess.LockFileName) || fsaccess.HasSuffix(name.Raw, ".colligo.json")
+	return fsaccess.HasBase(name.Raw, fsaccess.LockFileName) || fsaccess.HasBase(name.Raw, fsaccess.CanaryFileName) || fsaccess.HasSuffix(name.Raw, ".colligo.json")
 }
 
 func withFormat(t taken) (taken, string) {

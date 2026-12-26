@@ -323,7 +323,7 @@ Schemas of `atacseq_samples`, `methylation_samples` and `wgs_samples` to be defi
 
 The schema is one embedded migration (`internal/store/migrations/0001_schema.sql`), applied in a transaction together with its row in `schema_migrations` (CONVENTIONS, "A migration runs in a transaction"); a database whose `schema_migrations` holds a version newer than the tool knows is refused (`store.SchemaError`). `tool_runs` is not part of the migration: it is a contract table, created before it with the DDL of `CONTRACT.md` §3 (`store.ToolRunsDDL`), which a test compares with the document. A test runs the two SQL blocks of this section in an empty database and compares every table (columns, types, `NOT NULL`, defaults, keys, foreign keys, `STRICT`) and every index with the ones the migration creates. Session 3.6 fills `sources`, `experiments`, `samples`, `files`, `file_groups`, `file_events`, `facts`, `raw_responses` and `reference_assets`; the other tables exist and stay empty.
 
-`study_meta` holds: `study_id`, `classification`, `created_at`, written when the database is created; `configuration:<config_hash>`, the canonical configuration of the runs with that hash (`RELIABILITY.md` M8); `salt` and `canary_hash` arrive with restricted mode and the canary (Slice 6). The schema version is in `schema_migrations`. The `salt` never leaves here. The classification never changes: opening a study with another classification is a `store.SchemaError`, and until restricted mode exists only `public` studies open.
+`study_meta` holds: `study_id`, `classification`, `created_at`, written when the database is created; `configuration:<config_hash>`, the canonical configuration of the runs with that hash (`RELIABILITY.md` M8); `salt` arrives with restricted mode (Slice 6). The hash of the canary is not there: it is the same in every study and is in the code, where what damages a database cannot reach it. The schema version is in `schema_migrations`. The `salt` never leaves here. The classification never changes: opening a study with another classification is a `store.SchemaError`, and until restricted mode exists only `public` studies open.
 
 `argv_shape` holds the shape of the command with values removed (`fetch --config <path> --workers <int>`), never the values.
 
@@ -548,7 +548,7 @@ One read of the file feeds all the consumers: BLAKE3 tree, MD5, SHA-256, and the
 
 Distribution in parallel, not in series. `io.MultiWriter` calls each consumer in sequence on the same goroutine, and the cost becomes the sum of all of them; it is forbidden on this path. The reader fills buffers of a reused ring and hands the same slice, read-only, to one goroutine per consumer. The buffer goes back to the ring when all have acknowledged. It is made when it is first needed, so a small file does not cost 8 MiB. The content of a compressed file goes through a second ring, so that it is parsed beside the inflate, and what was inflated before a failure is still extracted. Total cost of the read: that of the slowest consumer, not the sum. See §12, "Performance".
 
-Before any verification: known hash vectors and the study canary. See `RELIABILITY.md` §M9.
+Before any verification: known hash vectors and the study canary, `.colligo-canary` in the folder of the database. See `RELIABILITY.md` §M9.
 
 ---
 

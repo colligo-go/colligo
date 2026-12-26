@@ -20,6 +20,7 @@ import (
 	"github.com/colligo-go/colligo/internal/acquire"
 	"github.com/colligo-go/colligo/internal/checksum"
 	"github.com/colligo-go/colligo/internal/config"
+	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
@@ -263,6 +264,14 @@ func begin(ctx context.Context, cfg config.Config, s *fetchSettings, shape, noth
 		return refuse(errors.Join(err, st.Close()))
 	}
 	announce(st, s, stderr)
+	if err := custody.Canary(ctx, cfg.Study.DB.Dir()); err != nil {
+		code := verifier.ExitFatal
+		if errors.Is(err, context.Canceled) {
+			code = verifier.ExitInterrupted
+		}
+		_, _, _ = refuse(errors.Join(err, run.End(code), st.Close()))
+		return nil, nil, code
+	}
 	return st, run, verifier.ExitOK
 }
 

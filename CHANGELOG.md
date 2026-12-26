@@ -6,6 +6,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- Each study has a file of known content, `.colligo-canary`, that every command that records a run reads first. When it is read wrong, exit 2: the disk, the memory or colligo is suspect, and not your data.
 - `colligo compat genome.fa annotation.gtf aligned.bam`: says whether files share their coordinates. It compares the names of the sequences, and their lengths where a format gives them, of FASTA, `.fai`, BAM, VCF, GTF, GFF3 and BED. A genome with `chr1` and calls with `1`, or GRCh37 with GRCh38, exit 3 with the sequences that differ: a pipeline takes such files and counts nothing, or counts wrong, without an error. Of a BAM only the header is read.
 - `[reference] release` and `assembly` in the configuration: the reference that the study is made with. `fetch gencode:45` over `release = "44"`, or a release of another assembly, is exit 2 and downloads nothing. A GTF whose header names another release than the one it was downloaded as is exit 2 too.
 - `fetch` and `adopt` name the keys of the configuration that changed since the last files entered the study. When one is the release or the assembly of the reference, they stop with exit 3, and `--permissive` goes on.
