@@ -173,6 +173,13 @@ func TestIdentifyGtfEndToEndThroughTheCommand(t *testing.T) {
 	}
 }
 
+func TestIdentifySaysWhichEntryOneStructureDeclares(t *testing.T) {
+	code, out, _ := invokeIdentify(identity.Table{}, put(t, t.TempDir(), "4hhb.cif", []byte(cliCIF)))
+	if want := "4hhb.cif says it is entry 4HHB, revision 4.3, and nothing official confirms it"; code != verifier.ExitOK || !strings.Contains(out, want) {
+		t.Errorf("the text lacks %q (exit %d):\n%s", want, code, out)
+	}
+}
+
 func TestIdentifyWithTheEmbeddedTableRecognisesAnOfficialChecksum(t *testing.T) {
 	table, err := identity.Embedded()
 	if err != nil {
