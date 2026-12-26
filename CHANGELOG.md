@@ -4,7 +4,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-26
+## [0.6.0] - 2026-12-27
 
 There is no 0.5.0: this version has slices 5 and 6.
 

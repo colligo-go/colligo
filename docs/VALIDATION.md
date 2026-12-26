@@ -273,6 +273,26 @@ On 2026-12-26, against the ENA, for the trial that closes slices 5 and 6.
 - **Only the two small runs of `GSM9497656` were downloaded.** The other two have 31 GB, and are in `left_out` with that reason, which each command repeats.
 - **A source that is busy.** The EBI refused connections, cut bodies short and answered 403 for two public files. The downloads went on by themselves, except for the two files, which the next `fetch` brought. The message for a 403 spoke of a credential alone, and now also says to try again later.
 
+Four more trials of slice 5, on the same day:
+
+| What | Outcome |
+| --- | --- |
+| `get GSM4134046` | 2 of 2 files, matches the ENA, exit 0; the line of `samplesheet.csv` is named `GSM4134046` |
+| `fetch GSE136954`, 41 runs, as `type = "rnaseq"` | `library_mismatch` for its 4 ATAC-seq runs, nothing downloaded, exit 3 |
+| `check --source` and `get` of `SRR3544617`, which the archive withdrew | `source_status`, suppressed, exit 3 |
+| `check --source` of `ERR5693995`, out of the public at the NCBI and public at the ENA | taken as public; exit 3 only because its two files are not there |
+
+The file checked for the two last ones was another one under their names: the trial is of what the archives answer. No run was withdrawn between a real `fetch` and a real `recheck`, so that step is shown by tests alone.
+
+**With Scribo.** `GSM4134046` was fetched into a study with `[results]`, and Scribo (`2c3feaa`) wrote to the same database.
+
+| Step | `status --require-complete` |
+| --- | --- |
+| before any result | `0 of 1 sample processed`, exit 3 |
+| Scribo refuses 99,999,999 mapped reads of a file with 272,386 | the file is suspect, with both numbers, exit 3 |
+| Scribo writes 250,000 | `1 of 1 sample processed`, exit 0; the file goes on as suspect |
+| one byte of the file changed, then `verify --deep` | the file is `invalid` and the sample not processed, exit 2; `scribo stale` names the record and the file |
+
 ## Coordinates and the reference
 
 On 2026-12-26, with `samtools` and `bcftools` 1.25 as the independent count.
