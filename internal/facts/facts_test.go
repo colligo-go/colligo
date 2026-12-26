@@ -106,7 +106,7 @@ func allValid(t *testing.T, r Result) bool {
 
 func TestComputePlainFastq(t *testing.T) {
 	data := makeFastq(1000)
-	res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestComputePlainFastq(t *testing.T) {
 func TestComputeGzipFastq(t *testing.T) {
 	raw := makeFastq(2000)
 	data := gz(t, raw)
-	res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestComputeReadsSourceExactlyOnce(t *testing.T) {
 	raw := makeFastq(30000)
 	data := gz(t, raw)
 	cr := &countingReader{r: bytes.NewReader(data)}
-	res, err := Compute(context.Background(), cr, Options{Hashes: true})
+	res, err := Compute(context.Background(), cr, Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestComputeAcrossBufferBoundaries(t *testing.T) {
 		t.Fatalf("fixture too small: %d", len(raw))
 	}
 	for name, data := range map[string][]byte{"plain": raw, "gzip": gz(t, raw)} {
-		res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -180,7 +180,7 @@ func TestComputeDetectsTruncationAtTenOffsets(t *testing.T) {
 	rng := rand.New(rand.NewSource(9))
 	for i := 0; i < 10; i++ {
 		cut := 20 + rng.Intn(len(data)-21)
-		res, err := Compute(context.Background(), bytes.NewReader(data[:cut]), Options{Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(data[:cut]), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func TestComputeDetectsTruncationAtTenOffsets(t *testing.T) {
 }
 
 func TestComputeHTMLRenamed(t *testing.T) {
-	res, err := Compute(context.Background(), strings.NewReader("<!DOCTYPE html><html>error</html>"), Options{Hashes: true})
+	res, err := Compute(context.Background(), strings.NewReader("<!DOCTYPE html><html>error</html>"), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestComputeHTMLRenamed(t *testing.T) {
 
 func TestComputeEmptyAndTiny(t *testing.T) {
 	for _, data := range [][]byte{nil, {'@'}, []byte("x")} {
-		res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,11 +214,11 @@ func TestComputeEmptyAndTiny(t *testing.T) {
 
 func TestFactsArePureFunctionsOfContent(t *testing.T) {
 	data := gz(t, makeFastq(500))
-	a, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	a, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Compute(context.Background(), io.MultiReader(bytes.NewReader(data[:100]), bytes.NewReader(data[100:])), Options{Hashes: true})
+	b, err := Compute(context.Background(), io.MultiReader(bytes.NewReader(data[:100]), bytes.NewReader(data[100:])), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func (s slowReader) Read(p []byte) (int, error) {
 func TestComputeHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
-	_, err := Compute(ctx, slowReader{bytes.NewReader(make([]byte, 64<<20))}, Options{Hashes: true})
+	_, err := Compute(ctx, slowReader{bytes.NewReader(make([]byte, 64<<20))}, Options{ComputeHashes: true})
 	if err == nil {
 		t.Fatal("expected cancellation error")
 	}
@@ -280,7 +280,7 @@ func (f *failingReader) Read(p []byte) (int, error) {
 }
 
 func TestComputePropagatesReadErrors(t *testing.T) {
-	_, err := Compute(context.Background(), &failingReader{n: 3 * bufferSize}, Options{Hashes: true})
+	_, err := Compute(context.Background(), &failingReader{n: 3 * bufferSize}, Options{ComputeHashes: true})
 	if err != io.ErrClosedPipe {
 		t.Fatalf("err = %v", err)
 	}

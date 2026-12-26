@@ -111,20 +111,21 @@ type attestDocument struct {
 }
 
 type attestedFile struct {
-	ID              string            `json:"id"`
-	Name            secret.Name       `json:"name"`
-	State           manifest.State    `json:"state"`
-	DivergingGroups []int             `json:"diverging_groups,omitempty"`
-	Reason          string            `json:"reason,omitempty"`
-	CustodyState    string            `json:"custody_state"`
-	Signals         []manifest.Signal `json:"signals,omitempty"`
+	ID               string            `json:"id"`
+	Name             secret.Name       `json:"name"`
+	State            manifest.State    `json:"state"`
+	DivergingGroups  []int             `json:"diverging_groups,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	CustodyState     string            `json:"custody_state"`
+	NoSourceChecksum bool              `json:"no_source_checksum,omitempty"`
+	Signals          []manifest.Signal `json:"signals,omitempty"`
 }
 
 // Attest writes what comparing the folder root with the manifest at name found.
 func Attest(w io.Writer, a manifest.Attestation, name, root secret.Name) error {
 	files := make([]attestedFile, len(a.Files))
 	for i, f := range a.Files {
-		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState, Signals: f.File.Signals}
+		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState, NoSourceChecksum: f.File.NoSourceChecksum, Signals: f.File.Signals}
 	}
 	return encode(w, attestDocument{
 		SchemaVersion: AttestSchemaVersion, Manifest: name, Root: root, StudyID: a.Manifest.StudyID,

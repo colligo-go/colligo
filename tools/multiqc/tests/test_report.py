@@ -1,9 +1,9 @@
 import json
 import re
-from pathlib import Path
 
 import pytest
 
+from conftest import colligo_file
 from multiqc_colligo.report import Outcome, State, label, outcome_of, parse
 
 
@@ -132,10 +132,8 @@ def test_skipped_comparison_after_a_failure_keeps_the_declared_value(example):
 
 
 def test_every_reason_colligo_gives_for_a_skip_is_said_in_words(example):
-    source = Path(__file__).resolve().parents[3] / "internal" / "verifier" / "source.go"
-    if not source.exists():
-        pytest.skip("the Go source is not part of this checkout")
-    reasons = re.findall(r'^\t(?:NotDeclared|NoFilesListed|NoReadOrder|MateRepeated|NoPair) += "([a-z_]+)"$', source.read_text(), re.MULTILINE)
+    source = colligo_file("internal/verifier/source.go").read_text()
+    reasons = re.findall(r'^\t(?:NotDeclared|NoFilesListed|NoReadOrder|MateRepeated|NoPair) += "([a-z_]+)"$', source, re.MULTILINE)
     assert len(reasons) == 5
     for reason in reasons:
         doc = example("blocking")

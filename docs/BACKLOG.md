@@ -1,6 +1,6 @@
 # Colligo — Backlog
 
-Features that were consciously postponed. **Do not implement anything from here without an explicit request.**
+Features that were consciously postponed, for version 0.8 and later: Slice 7 (`ROADMAP.md`) takes nothing from here. **Do not implement anything from here without an explicit request.**
 
 These left the backlog and went to `ROADMAP.md`: `compat` (Slice 6, on top of Sequence Collections — refcompat already exists, in Python and experimental, and so does GATK's CompareReferences, also experimental; the gap now is a fast binary integrated with file identity, not the idea), the validator as a separate door (it became the light door, Slice 1), the nf-core module and bioconda recipe (sketched in Slice 2), and the positioning against prior art (it became `RELATED.md`, written now and not at publication time).
 
@@ -100,6 +100,44 @@ It is the one of highest scientific value among everything considered, and the o
 
 ---
 
+
+## cBioPortal
+
+An adapter for the tables of cBioPortal: mutations, copy number, expression and clinical data of a cancer study. It was in the scope of Slice 7.
+
+Status: looked at on 2026-12-26. The API answers and publishes no checksum of what it gives. The address of the packaged studies, which are the files that people download, answered 403, and no list of their checksums was found. `adopt` keeps such a table by its hashes.
+
+Unlocks when: cBioPortal publishes a checksum or a versioned address for its files, or a study needs one often enough to accept a source that nothing can be compared with.
+
+---
+
+## FTP
+
+A transport of its own for a source that has only FTP, with its own resume. It was in the scope of Slice 7.
+
+Status: every source of v1 answers over HTTPS with `Range`, the ones whose host is called `ftp.` included.
+
+Unlocks when: a source that a real study needs has no HTTPS.
+
+---
+
+## `drs://`
+
+The address of a file in the vocabulary of the GA4GH Data Repository Service, turned into a normal one by a resolver that the study configures. It was in the scope of Slice 7.
+
+Status: the checksums that DRS declares are what Colligo compares, so the rest of the path is ready. Most of the data behind it is controlled, and needs the credential of its repository.
+
+Unlocks when: someone has access to a repository that answers by DRS and a study to take from it. Until then `adopt` covers the case.
+
+---
+
+## The new platform of Ensembl
+
+Release 116 is the last one of `ftp.ensembl.org`, whose files stay where they are. New genomes and annotations go to `ftp.ebi.ac.uk/pub/ensemblorganisms/`, by assembly and date of the annotation instead of by release. Its folders changed again on 2026-06-26.
+
+Unlocks when: the new structure has stayed the same for some months, and a study needs an annotation that release 116 does not have.
+
+---
 
 ## Types `atacseq`, `methylation`, `wgs`
 
@@ -243,7 +281,7 @@ Unlocks when: there is a real case of a swapped organism that the post-pipeline 
 
 ## Status of a study that cannot be written
 
-`status` and `verify` on a study the person may only read: a finished study on a read-only share, a colleague's folder. Today every command records its run in `tool_runs` and SQLite creates its `-shm` beside the database, so both need the database and its folder to be writable, and the error says so.
+`status` and `verify` on a study the person may only read: a finished study on a read-only share, a colleague's folder. Today both record their run in `tool_runs` and SQLite creates its `-shm` beside the database, so they need the database and its folder to be writable, and the error says so, as does `colligo doctor`.
 
 It takes an opening with `mode=ro` and `immutable=1`, a `status` that runs without a row in `tool_runs`, and a rule for a `-wal` left beside a database nobody may recover.
 

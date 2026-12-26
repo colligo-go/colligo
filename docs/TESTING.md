@@ -454,7 +454,10 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Only adapters' packages are public | test in `internal/archtest`                        | runs                         |
 | No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
-| No `go run` in a workflow          | test in `internal/archtest`                        | runs                         |
+| No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
+| Names of files, JSON keys, flags   | test in `internal/archtest`                        | runs                         |
+| Packages and flags of the SPEC     | test in `internal/archtest`                        | runs                         |
+| Case of initialisms, receivers     | `staticcheck`, with `staticcheck.conf`             | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
 | Secret in the history              | `gitleaks` in CI and before each commit            | runs                         |
@@ -501,7 +504,7 @@ CI sets `COLLIGO_REQUIRE_PYTHON=1` and `COLLIGO_REQUIRE_B3SUM=1`. The performanc
 COLLIGO_PERF=1 COLLIGO_PERF_DIR=/path/with/space go test ./internal/facts -run TestPerformance -v
 ```
 
-The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base reads, fixed seed), measures three times (best time) the pure-Go gunzip, `zcat | wc -l` and `Compute` with hashes, and prints the three times and the ratios. It fails if `Compute` exceeds 110% of the pure-Go floor; the ratio against `zcat | wc -l` is only reported. `TestPerformanceHash` generates 1 GiB of uncompressed FASTQ and measures `Compute` with hashes against the slowest single hash (goal 120%, enforced) and against `b3sum` (reported). It needs `b3sum`, `md5sum` and `sha256sum`, and `COLLIGO_REQUIRE_B3SUM=1` turns the absence of `b3sum` into a failure. `TestPerformanceFloor` requires `zcat` on the `PATH`. `go test ./facts -bench ComputeFastqGz` measures the same `Compute` over a generated file with 256 MiB decompressed as a plain Go benchmark, with no goal.
+The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base reads, fixed seed), measures three times (best time) the pure-Go gunzip, `zcat | wc -l` and `Compute` with hashes, and prints the three times and the ratios. It fails if `Compute` exceeds 110% of the pure-Go floor; the ratio against `zcat | wc -l` is only reported. `TestPerformanceHash` generates 1 GiB of uncompressed FASTQ and measures `Compute` with hashes against the slowest single hash (goal 120%, enforced) and against `b3sum` (reported). It needs `b3sum`, `md5sum` and `sha256sum`, and `COLLIGO_REQUIRE_B3SUM=1` turns the absence of `b3sum` into a failure. `TestPerformanceFloor` requires `zcat` on the `PATH`. `go test ./internal/facts -bench ComputeFastqGz` measures the same `Compute` over a generated file with 256 MiB decompressed as a plain Go benchmark, with no goal.
 
 ---
 
@@ -522,7 +525,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
-| `apidiff` against the last tag                                                                                                                | PR            | planned, once only the packages an adapter needs are public |
+| `apidiff` against the last tag                                                                                                                | PR            | planned, for `v1.0.0`: until then any minor may change the interface |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
 | fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |

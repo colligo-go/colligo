@@ -49,7 +49,7 @@ type gtfExtractor struct {
 	lines    lineReader
 	names    nameSampler
 	records  int64
-	sequence bool
+	inFASTA  bool
 	bad      *problem
 }
 
@@ -67,11 +67,11 @@ func (g *gtfExtractor) Write(p []byte) (int, error) {
 }
 
 func (g *gtfExtractor) line(line []byte, length int, offset int64) {
-	if g.bad != nil || g.sequence {
+	if g.bad != nil || g.inFASTA {
 		return
 	}
 	if length > 0 && (line[0] == '>' || bytes.Equal(line, fastaDirective)) {
-		g.sequence = true
+		g.inFASTA = true
 		return
 	}
 	if length == 0 || line[0] == '#' {

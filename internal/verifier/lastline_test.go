@@ -109,7 +109,7 @@ func TestADownloadThatDidNotFinishIsNamedAsOne(t *testing.T) {
 	dir := t.TempDir()
 	whole := gzipped(t, fastqText("SRR1", 20, "ACGT"))
 	for base, data := range map[string][]byte{"cut.fastq.gz.part": whole[:len(whole)/2], "whole.fastq.gz.part": whole, "empty.fastq.gz.part": nil} {
-		for _, opts := range []Options{{}, {Quick: true}, {Structure: true}} {
+		for _, opts := range []Options{{}, {Quick: true}, {StructureOnly: true}} {
 			f := run(t, opts, write(t, dir, base, data)).Files[0]
 			if f.Status != StatusInvalid || strings.Join(failed(f), " ") != diagnoses.InputPartial {
 				t.Errorf("%s %+v: %s %v", base, opts, f.Status, failed(f))

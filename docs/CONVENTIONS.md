@@ -36,6 +36,33 @@ House style. Inviolable during implementation. Short on purpose.
 
 ---
 
+## Names
+
+**A name says what the value holds, in words of the field.** `BytesRead`, and not `Read` beside a `Reads` that counts sequencing reads. In doubt, write the word in full. `se`, `df`, `cov`, `mut` and `gb` have two meanings each (single-end or standard error, coverage or covariance) and are not used.
+
+**A yes or no that could be taken for the thing itself gets a verb:** `IsDir`, `writeCertificate`, `ComputeMD5`. An adjective or a participle is clear without one: `Unchecked`, `Extracted`.
+
+**A count** is a plural in a type that holds totals (`Reads`, `Bases`) and ends in `Count` on its own (`readCount`).
+
+**A file is one lowercase word:** `gtfheader.go`. An underscore goes only before the system a file is built for (`inode_linux.go`), because Go reads it there, and between the words of a test (`journal_guard_test.go`).
+
+**What other programs read is `snake_case`:** JSON and TOML keys, tables, columns and the names of diagnoses. A moment ends in `_at`, and a checksum has the name of its algorithm. A flag is `--kebab-case`.
+
+**A name that comes from outside stays as it is:** `read_count` of the ENA, `@graph` of the ENCODE portal, the columns of MultiQC, the tables of `CONTRACT.md`. Renaming one can join two things that are different.
+
+`staticcheck` checks the case of initialisms and the name of receivers (`staticcheck.conf`). `internal/archtest` checks the names of files, JSON keys and flags, and the five abbreviations.
+
+Where a rule is broken on purpose:
+
+| Rule                          | Here                                                              | Why                                                                     |
+| ----------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A word has one meaning        | `run` is a run of the sequencer and also one execution of Colligo | `tool_runs` and `run_id` come from `CONTRACT.md`; no function uses both |
+| A path says that it is one    | `Name`, `Root`, `DB` and `Lock`, with no `Path`                   | the type says it: every path is a `secret.Name`                         |
+| A name leaves out its package | `format.FormatValidator`                                          | `Validator` is already the ETag or date of an answer, in `transport`    |
+| A yes or no gets a verb       | `Mouse` in `gencode.Release`                                      | the package is public, and a new name would break who uses it           |
+
+---
+
 ## Database
 
 **Never write to a Scribo table.** `result_inputs` and `input_signals` are read-only for Colligo. `CONTRACT.md` is identical in both repositories. Scribo's CI compares its copy with the one on `main` here, so a change to it is merged here first.

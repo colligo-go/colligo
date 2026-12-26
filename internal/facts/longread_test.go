@@ -44,7 +44,7 @@ func TestReadsOfMegabasesAreCountedWholeThroughGzip(t *testing.T) {
 	for _, eol := range []string{"\n", "\r\n"} {
 		raw, bases := longFastq(nanoporeAndPacBio, eol)
 		for name, data := range map[string][]byte{"plain": raw, "gzip": gz(t, raw)} {
-			res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+			res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 			if err != nil {
 				t.Fatal(err)
 			}

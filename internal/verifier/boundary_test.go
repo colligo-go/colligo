@@ -20,7 +20,7 @@ func TestFastqCutOnARecordBoundaryPassesStructureAndIsCaughtByDeclaredReads(t *t
 	full := fastqText("SRR1", 50, "ACGTACGT")
 	cut := write(t, dir, "cut.fastq", firstRecords(full, 47))
 
-	rep := run(t, Options{Structure: true}, cut)
+	rep := run(t, Options{StructureOnly: true}, cut)
 	if f := rep.Files[0]; f.Status != StatusValid || len(failed(f)) != 0 {
 		t.Fatalf("structure alone must accept a cut on a record boundary: %s %v", f.Status, failed(f))
 	}
@@ -42,7 +42,7 @@ func TestGzipCutOnAMemberBoundaryPassesStructureAndIsCaughtByDeclaredReads(t *te
 	cut := write(t, dir, "cut.fastq.gz", gzipped(t, first))
 	whole := write(t, dir, "whole.fastq.gz", append(gzipped(t, first), gzipped(t, second)...))
 
-	rep := run(t, Options{Structure: true}, cut, whole)
+	rep := run(t, Options{StructureOnly: true}, cut, whole)
 	for _, f := range rep.Files {
 		if f.Status != StatusValid {
 			t.Fatalf("%s: %s %v", f.Name, f.Status, failed(f))
@@ -79,7 +79,7 @@ func TestPairCutOnARecordBoundaryIsInvisibleToValidate(t *testing.T) {
 	r1 := write(t, dir, "s_R1.fastq", full)
 	r2 := write(t, dir, "s_R2.fastq", firstRecords(full, 49))
 
-	rep := run(t, Options{Structure: true}, r1, r2)
+	rep := run(t, Options{StructureOnly: true}, r1, r2)
 	for _, f := range rep.Files {
 		if f.Status != StatusValid || len(failed(f)) != 0 {
 			t.Fatalf("%s: %s %v", f.Name, f.Status, failed(f))

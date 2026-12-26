@@ -297,7 +297,7 @@ Correct is not enough. A tool that is only more correct than the others is respe
 **Visibly fast — parallelism that others do not have.**
 
 - **Verification overlapped with the download.** The other tools download and then re-read the file to check the MD5. In Colligo the facts are computed while the bytes arrive; when the download ends, the verification has ended. Measurable goal: `get` with full verification costs at most 5% above the plain download.
-- **Adaptive concurrency per server.** A fixed number of connections either underuses the server or gets blocked. Colligo adjusts by itself, like TCP congestion control: additive increase while throughput grows, multiplicative decrease at the first 429, 503, timeout or throughput drop. The limit configured per domain becomes a ceiling, not a value. The user does not need to guess `--workers`.
+- **Adaptive concurrency per server.** A fixed number of connections either underuses the server or gets blocked. Colligo adjusts by itself, like TCP congestion control: additive increase while throughput grows, multiplicative decrease at the first 429, 503, timeout or throughput drop. The limit configured per domain becomes a ceiling, not a value. The user does not need to guess a number of connections.
 - **One connection per file, several when asked.** One connection delivers the facts with the last byte; several need a final read of the file, and a public server counts each of them against everyone behind the same address. `--connections` is for the file that needs it: a large one on a server that is slow per connection, or one whose connections die before an 8 MiB group arrives.
 
 **Demonstrably reliable — proving that the tool itself does not lie.**
@@ -332,9 +332,9 @@ The database is the canonical state, but a third party who receives your collect
 
 In a restricted study the manifest comes out with opaque names and remains **fully functional** for attestation, because hashes are not sensitive. It is the mechanism that separates "internal reproducibility" from "verifiable reproducibility".
 
-### Isolated FTP, HTTPS first, Aspera out of v1
+### HTTPS only, FTP and Aspera out of v1
 
-We prefer HTTPS and inherit `Range`, retry and checksum from the main path. FTP stays isolated, with its own resume, only where there is no alternative. Aspera is an external binary with a licence and network configuration outside our control: out of v1.
+Every source of v1 answers over HTTPS, and one way in means one `Range`, one retry and one checksum. FTP was planned for the source that has nothing else, isolated and with its own resume; none turned up (`BACKLOG.md`). Aspera is an external binary with a licence and network configuration outside our control: out of v1.
 
 ### Idiomatic and polite concurrency
 
@@ -378,7 +378,7 @@ Types over an agnostic core, plus `generic` as a fallback without a schema. They
 | ------------ | --------------------------------------------------- | ----------------------------- | --------------- |
 | `rnaseq`     | Bulk RNA-seq                                        | GEO, ENA, dbGaP               | No              |
 | `singlecell` | scRNA-seq (acquisition)                             | GEO, ENA                      | No              |
-| `tabular`    | MAF, VCF, dose-response, clinical, signature matrix | cBioPortal, portals, adoption | No              |
+| `tabular`    | MAF, VCF, dose-response, clinical, signature matrix | portals, adoption             | No              |
 | `reference`  | FASTA, GTF/GFF3, transcripts                        | GENCODE, Ensembl, Dfam        | N/A             |
 | `structure`  | PDB, mmCIF, protein FASTA                           | RCSB PDB, adoption            | N/A             |
 | `chipseq`    | ChIP-seq                                            | ENCODE, ENA, GEO              | Yes — Input/IgG |

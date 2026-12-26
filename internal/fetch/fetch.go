@@ -170,16 +170,16 @@ func joinNames(names []secret.Name) string {
 	return strings.Join(out, ", ")
 }
 
-// UnconfirmedError is a reference file whose release nothing in the file
-// confirms: its MD5 is not the one the identity table holds for that file
-// of that release.
+// UnconfirmedError is a reference file that its source lists today with
+// another MD5 than the one it published the Release with, by the identity
+// table: the source changed a release, or serves another file in its place.
 type UnconfirmedError struct {
 	Name    secret.Name
 	Release string
 }
 
 func (e *UnconfirmedError) Error() string {
-	return fmt.Sprintf("%s: nothing in the file confirms that it is %s; the release comes only from the directory it was downloaded from", e.Name, e.Release)
+	return fmt.Sprintf("%s: the source published %s with another MD5 for this file, so only the directory it was downloaded from says that it is of this release", e.Name, e.Release)
 }
 
 func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
@@ -291,7 +291,7 @@ func (*LeftOutError) Severity() model.Severity { return model.Blocking }
 // and keeps their facts, unless a run is not as declared (M17) or is there twice
 // (M19). An error is only for what could not be judged; progress is always kept.
 func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Request, opts Options) (Result, error) {
-	res, fetched, err := ask(ctx, run, req, opts.Root)
+	res, fetched, err := ask(ctx, run, &req, opts.Root)
 	if err != nil {
 		return res, err
 	}
@@ -347,7 +347,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 // downloads nothing and reads no file (RELIABILITY.md M16): a done file has the
 // content that the study kept of its last read. Report judges only the runs.
 func Recheck(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, error) {
-	res, fetched, err := ask(ctx, run, req, root)
+	res, fetched, err := ask(ctx, run, &req, root)
 	if err != nil {
 		return res, err
 	}
@@ -436,7 +436,7 @@ func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res R
 	return run.SaveMisdeclaredRuns(ctx, d.experiment, found)
 }
 
-func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
+func ask(ctx context.Context, run *store.Run, req *Request, root secret.Name) (Result, source.Fetched, error) {
 	res := Result{Source: req.Source.ID(), LeftOut: req.LeftOut}
 	if err := req.heldToRelease(); err != nil {
 		return res, source.Fetched{}, err
@@ -445,6 +445,7 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 	if err != nil {
 		return res, source.Fetched{}, err
 	}
+	req.tellRuns(accessions(held))
 	recorded, left := len(held) > 0, runsOf(req.LeftOut)
 	held = slices.DeleteFunc(held, func(s store.Sample) bool { return slices.Contains(left, s.Accession) })
 	answer, err := upstream.Fetch(ctx, req.Source, req.Accession, accessions(held))
@@ -462,7 +463,9 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 	if err != nil && (answer.Absent == nil || !recorded) {
 		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: run.Study().Shown(req.Accession), Err: err}
 	}
-	fetched, err := without(run.Study(), req.LeftOut, left, answer.Fetched)
+	req.tellRuns(runsNamed(answer.Fetched))
+	res.LeftOut = req.LeftOut
+	fetched, err := without(run.Study(), req.LeftOut, runsOf(req.LeftOut), answer.Fetched)
 	if err == nil {
 		err = req.heldToAssembly(fetched)
 	}
@@ -472,6 +475,30 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 	res.Experiment, res.Unlisted, res.SetAside = fetched.Experiment.ID, unlisted(answer, held), fetched.SetAside
 	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
 	return res, fetched, err
+}
+
+func (r *Request) tellRuns(runs []string) {
+	ids := map[fsaccess.Key]string{}
+	for _, id := range runs {
+		ids[fsaccess.KeyOf(secret.NewName(id).Raw)] = id
+	}
+	r.LeftOut = slices.Clone(r.LeftOut)
+	for i, l := range r.LeftOut {
+		if id := ids[fsaccess.KeyOf(l.File.Raw)]; l.Run == "" && id != "" {
+			r.LeftOut[i] = store.LeftOut{Run: id, Reason: l.Reason}
+		}
+	}
+}
+
+func runsNamed(fetched source.Fetched) []string {
+	var out []string
+	for _, s := range slices.Concat(fetched.Samples, fetched.SetAside) {
+		out = append(out, s.Accession)
+	}
+	for _, issue := range fetched.Issues {
+		out = append(out, issue.Subject)
+	}
+	return out
 }
 
 func (r Request) heldToRelease() error {
@@ -682,13 +709,7 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 				return swapped, err
 			}
 			res.Assets = append(res.Assets, asset)
-			if asset.Confidence != "confirmed" {
-				f.Err = &UnconfirmedError{Name: f.Name, Release: asset.Release}
-				if err := headerAgainst(f, asset); err != nil {
-					f.Err = err
-				}
-				res.Complete = false
-			}
+			res.Complete = res.Complete && f.Err == nil
 		}
 	}
 	return swapped, nil
@@ -1011,9 +1032,13 @@ func recordAsset(ctx context.Context, run *store.Run, experiment string, file st
 	if !ok {
 		return Asset{}, fmt.Errorf("%s is not a file this release declares", f.Declared.Name)
 	}
-	asset := Asset{Name: f.Name, Kind: described.Kind, Assembly: described.Assembly, Release: release.Label(), Confidence: "inferred"}
-	if confirmed(f.Facts.MD5Hex(), published, release) {
-		asset.Confidence = "confirmed"
+	asset := Asset{Name: f.Name, Kind: described.Kind, Assembly: described.Assembly, Release: release.Label(), Confidence: "confirmed"}
+	f.Err = headerAgainst(f, asset)
+	if f.Err == nil && republished(f.Facts.MD5Hex(), published, release) {
+		f.Err = &UnconfirmedError{Name: f.Name, Release: asset.Release}
+	}
+	if f.Err != nil {
+		asset.Confidence = "inferred"
 	}
 	saved := store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}
 	if convention := verifier.ConventionOf(*f.Facts); convention != "unknown" {
@@ -1028,13 +1053,15 @@ func recordAsset(ctx context.Context, run *store.Run, experiment string, file st
 	return asset, nil
 }
 
-func confirmed(md5, asset string, release gencode.Release) bool {
+func republished(md5, asset string, release gencode.Release) bool {
 	known, err := identity.KnownChecksums()
 	if err != nil {
-		return false
+		return true
 	}
-	entry, ok := identity.RecognizeChecksum(md5, known)
-	return ok && entry.Asset == asset && entry.Label == "GENCODE "+release.Organism()+" "+release.Number
+	label := "GENCODE " + release.Organism() + " " + release.Number
+	return slices.ContainsFunc(known, func(c identity.Checksum) bool {
+		return c.Label == label && c.Asset == asset && c.MD5 != md5
+	})
 }
 
 // ExitCode is the exit code of RELIABILITY.md §1 for the fetch: 0 when

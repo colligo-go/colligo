@@ -147,13 +147,18 @@ func Get(ctx context.Context, net transport.Transport, decl verifier.Declaration
 func Download(ctx context.Context, net transport.Transport, decl verifier.Declaration, opts Options) (Result, error) {
 	opts = opts.settled()
 	plan := planFiles(decl, opts)
-	need, err := stillToWrite(opts.FS, plan)
+	need, missing, err := stillToWrite(opts.FS, plan)
 	if err != nil {
 		return Result{}, err
 	}
 	space := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
 	if err := space.Check(); err != nil {
 		return Result{}, err
+	}
+	if missing > 0 {
+		if err := fsaccess.Probe(opts.FS, opts.Dir); err != nil {
+			return Result{}, &downloader.DiskError{Name: opts.Dir, Op: "take a download", Err: err}
+		}
 	}
 	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(space)}
 	if opts.Progress != nil {
@@ -273,15 +278,14 @@ func requestFor(s model.Sample, a model.Artifact, name secret.Name) downloader.R
 	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp, Identify: s.Layout == "REFERENCE"}
 }
 
-func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {
-	var need int64
+func stillToWrite(fsys fsaccess.FS, plan []planned) (need int64, missing int, err error) {
 	for _, p := range plan {
-		if p.file.Err != nil || p.file.Declared.Size <= 0 {
+		if p.file.Err != nil {
 			continue
 		}
 		there, err := fsys.Exists(p.file.Name.Raw)
 		if err != nil {
-			return 0, &downloader.DiskError{Name: p.file.Name, Op: "stat", Err: err}
+			return 0, 0, &downloader.DiskError{Name: p.file.Name, Op: "stat", Err: err}
 		}
 		if there {
 			continue
@@ -289,11 +293,12 @@ func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {
 		part := p.file.Name.WithSuffix(".part")
 		have, err := fsaccess.SizeOf(fsys, part.Raw)
 		if err != nil {
-			return 0, &downloader.DiskError{Name: part, Op: "stat", Err: err}
+			return 0, 0, &downloader.DiskError{Name: part, Op: "stat", Err: err}
 		}
+		missing++
 		need += max(p.file.Declared.Size-have, 0)
 	}
-	return need, nil
+	return need, missing, nil
 }
 
 func report(files []File, decl verifier.Declaration) verifier.Report {

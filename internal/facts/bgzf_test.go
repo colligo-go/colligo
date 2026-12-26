@@ -40,7 +40,7 @@ func TestBGZFEndToEnd(t *testing.T) {
 	raw := makeFastq(2000)
 	for _, withEOF := range []bool{true, false} {
 		data := bgzf(t, raw, withEOF)
-		res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}

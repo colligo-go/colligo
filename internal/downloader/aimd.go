@@ -118,7 +118,9 @@ func WithAIMD(a *AIMD) Option {
 	}
 }
 
-func (a *AIMD) ceiling(domain string) int {
+// Ceiling is the most connections that a domain, as transport.Client.Domain names
+// it, may have at once.
+func (a *AIMD) Ceiling(domain string) int {
 	if n, ok := a.ceilings[domain]; ok {
 		return n
 	}
@@ -173,7 +175,7 @@ func (a *AIMD) closeWindows(domain string, st *domainState, now time.Time) {
 		st.windowStart = st.windowStart.Add(aimdWindow)
 		switch {
 		case throughput > previous*aimdGrowth && throughput > 0:
-			a.decide(domain, st, min(st.limit+1, a.ceiling(domain)), "throughput grew", throughput)
+			a.decide(domain, st, min(st.limit+1, a.Ceiling(domain)), "throughput grew", throughput)
 		case previous > 0 && throughput < previous*aimdDrop:
 			a.decrease(domain, st, now, "throughput dropped", throughput)
 		}

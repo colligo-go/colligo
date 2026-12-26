@@ -15,7 +15,7 @@ func FuzzComputeGzip(f *testing.F) {
 	f.Add([]byte("<html>"))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}

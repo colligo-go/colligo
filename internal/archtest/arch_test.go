@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -238,73 +237,38 @@ func TestTransportDoesNotImportStoreOrSources(t *testing.T) {
 }
 
 func TestNoInitFunctions(t *testing.T) {
-	root := filepath.Join("..", "..")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	for _, path := range programFiles(t) {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git" || d.Name() == "docs") {
-			return fs.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		src, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
-		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" {
 				t.Errorf("%s declares init()", path)
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
 func TestNoWorkerEndsTheProgramWithThePanicOfAFile(t *testing.T) {
-	root := filepath.Join("..", "..")
 	own := []string{"internal/guard/guard.go", "internal/store/writer.go"}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git") {
-			return fs.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
+	for _, path := range programFiles(t) {
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
+		rel := inRepository(t, path)
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.GoStmt:
 				t.Errorf("%s starts a goroutine of its own: use guard.Go in an errgroup", rel)
 			case *ast.SelectorExpr:
-				if on, ok := n.X.(*ast.Ident); n.Sel.Name == "Go" && !(ok && on.Name == "guard") && !slices.Contains(own, filepath.ToSlash(rel)) {
+				if on, ok := n.X.(*ast.Ident); n.Sel.Name == "Go" && !(ok && on.Name == "guard") && !slices.Contains(own, rel) {
 					t.Errorf("%s starts a worker that a panic leaves with its message: use guard.Go", rel)
 				}
 			}
 			return true
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -313,7 +277,7 @@ func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 	if err != nil || len(workflows) == 0 {
 		t.Fatalf("no workflow found (%v)", err)
 	}
-	for _, path := range workflows {
+	for _, path := range append(workflows, filepath.Join("..", "..", "Makefile")) {
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -325,25 +289,19 @@ func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 }
 
 func TestEveryFuzzTargetRunsAndKeepsTheInputThatMakesItFail(t *testing.T) {
-	root := filepath.Join("..", "..")
 	declared := regexp.MustCompile(`(?m)^func (Fuzz\w+)\(`)
 	var targets []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !strings.HasSuffix(path, "_test.go") {
-			return err
-		}
+	for _, path := range goFiles(t) {
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		dir, err := filepath.Rel(root, filepath.Dir(path))
 		for _, found := range declared.FindAllStringSubmatch(string(src), -1) {
-			targets = append(targets, fmt.Sprintf("{ target: %s, package: ./%s }", found[1], filepath.ToSlash(dir)))
+			targets = append(targets, fmt.Sprintf("{ target: %s, package: ./%s }", found[1], inRepository(t, filepath.Dir(path))))
 		}
-		return err
-	})
-	if err != nil || len(targets) == 0 {
-		t.Fatalf("no fuzz target found (%v)", err)
+	}
+	if len(targets) == 0 {
+		t.Fatal("no fuzz target found")
 	}
 	for _, workflow := range []string{"ci.yml", "weekly.yml"} {
 		src, err := os.ReadFile(filepath.Join(root, ".github", "workflows", workflow))

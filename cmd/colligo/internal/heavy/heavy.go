@@ -43,7 +43,7 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest"}
+var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest", "doctor", "redact-report"}
 
 // Run runs a command of the heavy door. A panic ends it as any other failure of
 // colligo does.
@@ -80,6 +80,10 @@ func run(outside Adapters, command string, args []string, stdout, stderr io.Writ
 		return Lock(args, stdout, stderr)
 	case "manifest":
 		return Manifest(args, stdout, stderr)
+	case "doctor":
+		return doctorFrom(outside, args, stdout, stderr, nil)
+	case "redact-report":
+		return redactFrom(outside, args, stdout, stderr)
 	}
 	return fetchFrom(outside, args, stdout, stderr, nil)
 }
@@ -370,11 +374,11 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
-	jobs := given(fs, "jobs")
-	if jobs && s.jobs < 1 {
+	jobsGiven := given(fs, "jobs")
+	if jobsGiven && s.jobs < 1 {
 		return cfg, errors.New("--jobs takes a number of files above 0")
 	}
-	if jobs && s.command == "fetch" {
+	if jobsGiven && s.command == "fetch" {
 		flags.Jobs = s.jobs
 	}
 	if given(fs, "connections") {
@@ -387,7 +391,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	s.permissive = cfg.Study.Mode == "permissive"
-	if jobs && s.command != "fetch" {
+	if jobsGiven && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
 	db, err := cfg.Study.DB.Absolute()
@@ -488,6 +492,10 @@ func (a Adapters) targetsOf(args []string, cfg config.Config) ([]target, error) 
 		if err := classified(t.source, cfg); err != nil {
 			return nil, err
 		}
+		wrong := slices.IndexFunc(cfg.Experiment(t.accession).LeftOut, func(l config.LeftOut) bool { return !l.OfPublicArchive() })
+		if a[t.source] == nil && wrong >= 0 {
+			return nil, fmt.Errorf("left_out of argument %d: entry %d is no run of %s and no name of a file: an entry is one of them, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"", i+1, wrong+1, t.source)
+		}
 		out = append(out, t)
 	}
 	return out, nil
@@ -575,13 +583,17 @@ func openStudy(ctx context.Context, cfg config.Config, s *fetchSettings) (*store
 	if cfg.Restricted() {
 		classification = store.Restricted
 	}
-	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()})}
+	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(s.exposure())}
 	if cfg.JournalMode != "" {
 		opts = append(opts, store.WithJournalMode(store.JournalMode(cfg.JournalMode)))
 	}
 	st, err := store.Open(ctx, cfg.Study.DB, opts...)
 	s.study = st
 	return st, err
+}
+
+func (s *fetchSettings) exposure() store.Exposure {
+	return store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()}
 }
 
 func syncedFolders() []secret.Name {
@@ -757,11 +769,12 @@ func worse(a, b int) int {
 }
 
 type fileDoc struct {
-	Name        secret.Name  `json:"name"`
-	Status      model.Status `json:"status"`
-	Error       string       `json:"error,omitempty"`
-	Failed      []failedDoc  `json:"failed,omitempty"`
-	unconfirmed bool
+	Name             secret.Name  `json:"name"`
+	Status           model.Status `json:"status"`
+	Error            string       `json:"error,omitempty"`
+	Failed           []failedDoc  `json:"failed,omitempty"`
+	NoSourceChecksum bool         `json:"no_source_checksum,omitempty"`
+	unconfirmed      bool
 }
 
 type assetDoc struct {
@@ -853,6 +866,7 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, f := range o.result.Files {
 			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
+			d.NoSourceChecksum = f.Status == model.StatusDone && f.Err == nil && f.Declared.MD5 == "" && f.Declared.SHA256 == ""
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -950,18 +964,21 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	var lines []string
 	var left []manifest.LeftOut
-	decision, gone, empty, unconfirmed, failed, moves := "", false, false, false, false, false
+	decision, gone, empty, unconfirmed, failed, moves, uncompared := "", false, false, false, false, false, 0
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			moves = true
 			continue
 		}
-		done, held, inferred := 0, 0, 0
+		done, held, inferred, alone := 0, 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
 				held++
+			}
+			if f.NoSourceChecksum {
+				alone++
 			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
@@ -1007,7 +1024,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		case !e.Complete:
 			moves = true
 		}
-		left = append(left, e.LeftOut...)
+		left, uncompared = append(left, e.LeftOut...), uncompared+alone
 		line := fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut))
 		if e.heldBack {
 			line += ", and nothing was downloaded"
@@ -1018,7 +1035,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = slices.Concat(lines, problems, untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
+			lines = slices.Concat(lines, problems, uncomparedLines(alone), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
 				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
@@ -1029,7 +1046,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	last := verdict(code, stuck(decision, gone, empty, unconfirmed, failed, moves))
 	if code == verifier.ExitOK {
-		last += leavesOut(left)
+		last += notCompared(uncompared) + leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
 }
@@ -1129,7 +1146,7 @@ func stuck(decision string, gone, empty, unconfirmed, failed, moves bool) string
 	case empty:
 		return "the source lists nothing to download for a run above" + again + wayOut
 	case unconfirmed:
-		return "every file is downloaded and intact, but nothing in a file above confirms its release" + again
+		return "every file is downloaded and intact, but a file above is not the one that its release was published with" + again
 	case failed:
 		return "every file is downloaded and intact, but a check above failed" + again
 	}

@@ -3,6 +3,7 @@ package heavy
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/transport"
@@ -12,7 +13,10 @@ import (
 // that has the id of one of them is not used.
 type Adapters map[string]func(net transport.Transport) source.Source
 
-var sourceID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	sourceID   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	ownSources = []string{"ena", "encode", "gencode"}
+)
 
 // AdaptersOf gives each adapter its id. One that is no id, or that is already
 // taken, is an error.
@@ -23,7 +27,7 @@ func AdaptersOf(all []func(net transport.Transport) source.Source) (Adapters, er
 		switch {
 		case !sourceID.MatchString(id):
 			return nil, fmt.Errorf("the id %q of an adapter is not in lower-case letters, digits, _ and -", id)
-		case id == "ena" || id == "encode" || id == "gencode" || out[id] != nil:
+		case slices.Contains(ownSources, id) || out[id] != nil:
 			return nil, fmt.Errorf("the id %s of an adapter is already that of another", id)
 		}
 		out[id] = adapter

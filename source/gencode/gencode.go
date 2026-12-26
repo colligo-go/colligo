@@ -44,6 +44,7 @@ var (
 	releasePattern  = regexp.MustCompile(`^(?i)(?:gencode)?\s*[:_-]?\s*v?(M?)([1-9][0-9]{0,2})$`)
 	md5Line         = regexp.MustCompile(`^([0-9a-f]{32}) [ *]?(\S+)$`)
 	genomePattern   = regexp.MustCompile(`^(GRC[hm][0-9]+)\.primary_assembly\.genome\.fa\.gz$`)
+	patchedGenome   = regexp.MustCompile(`^((?:GRC[hm]|NCBIM)[0-9]+)(?:\.p[0-9]+)?\.genome\.fa\.gz$`)
 	annotationName  = "gencode.v%s.annotation.gtf.gz"
 	transcriptsName = "gencode.v%s.transcripts.fa.gz"
 )
@@ -186,7 +187,11 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 	for _, kind := range s.assets {
 		file, ok := fileFor(kind, release, sums)
 		if !ok {
-			return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: fmt.Sprintf("MD5SUMS of %s lists no %s file", release.Label(), kind)}
+			detail := fmt.Sprintf("MD5SUMS of %s lists no %s file", release.Label(), kind)
+			if kind == KindFASTA {
+				detail = fmt.Sprintf("MD5SUMS of %s lists no genome of the primary assembly, which GENCODE publishes since releases 22 and M5; ask for the gtf alone", release.Label())
+			}
+			return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: detail}
 		}
 		url := dir.Join(nil, file)
 		sample.Artifacts = append(sample.Artifacts, model.Artifact{
@@ -196,6 +201,9 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 			Format:       formatOf(kind),
 			SourceStatus: "public",
 		})
+	}
+	if AssemblyOf(fetched) == "" {
+		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: fmt.Sprintf("MD5SUMS of %s names no genome, so nothing says of which assembly its files are", release.Label())}
 	}
 	fetched.Samples = []model.Sample{sample}
 	return fetched, nil
@@ -230,9 +238,9 @@ func AssetOf(file string, release Release, assembly string) (Asset, bool) {
 	return Asset{}, false
 }
 
-// AssemblyOf returns the assembly of the primary genome of a release: from
-// its declared files, or, when the genome was not asked for, from the
-// MD5SUMS that Fetch read, which lists it.
+// AssemblyOf returns the assembly of a release, which is in the name of its
+// genome: from the declared files, or, when the genome was not asked for, from
+// the MD5SUMS that Fetch read. The oldest releases list only one with patches.
 func AssemblyOf(fetched source.Fetched) string {
 	var names []string
 	for _, s := range fetched.Samples {
@@ -249,9 +257,11 @@ func AssemblyOf(fetched source.Fetched) string {
 		sort.Strings(listed)
 		names = append(names, listed...)
 	}
-	for _, name := range names {
-		if m := genomePattern.FindStringSubmatch(name); m != nil {
-			return m[1]
+	for _, pattern := range []*regexp.Regexp{genomePattern, patchedGenome} {
+		for _, name := range names {
+			if m := pattern.FindStringSubmatch(name); m != nil {
+				return m[1]
+			}
 		}
 	}
 	return ""

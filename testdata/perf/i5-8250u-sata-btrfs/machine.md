@@ -31,7 +31,7 @@ Laptop. Everything below was in place for every measurement in `baseline.json` a
 ```
 export PATH="$HOME/.cargo/bin:$PATH" GOTOOLCHAIN=go1.26.3
 export COLLIGO_PERF=1 COLLIGO_PERF_DIR=<disk with 2 GiB free, not a tmpfs> COLLIGO_REQUIRE_B3SUM=1
-COLLIGO_PERF_MACHINE=i5-8250u-sata-btrfs go test ./facts -run 'TestPerformance' -v
+COLLIGO_PERF_MACHINE=i5-8250u-sata-btrfs go test ./internal/facts -run 'TestPerformance' -v
 ```
 
 The two tests take about 15 minutes together (5 rounds each). To record a new baseline, delete `baseline.json` and run each test 5 times with `COLLIGO_PERF_RECORD=1 COLLIGO_PERF_TOLERANCE_PERCENT=10`; each run appends one measurement.

@@ -256,7 +256,7 @@ func TestValidateSkipsHashesPairsAndCounts(t *testing.T) {
 	r1 := write(t, dir, "s_1.fastq", fastqText("SRR1", 10, "ACGT"))
 	r2 := write(t, dir, "s_2.fastq", fastqText("SRR1", 9, "ACGT"))
 	reads := int64(1)
-	rep := run(t, Options{Structure: true, Expected: Expected{Reads: &reads}}, r1, r2)
+	rep := run(t, Options{StructureOnly: true, Expected: Expected{Reads: &reads}}, r1, r2)
 	for _, f := range rep.Files {
 		if f.Status != StatusValid || f.MD5 != "" || len(failed(f)) != 0 {
 			t.Fatalf("%s %v", f.Status, failed(f))

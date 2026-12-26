@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/custody"
@@ -181,7 +182,7 @@ func emitManifest(w io.Writer, h holdings, verdict string, code int, quiet bool)
 			}
 		}
 		lines = append(lines, fmt.Sprintf("colligo manifest export: %d %s of the study %s: %s", len(h.held), plural(len(h.held), "file", "files"), studyID(h.cfg), strings.Join(parts, ", ")))
-		lines = append(append(lines, doubtedLines(h.report.Files)...), leftOutLines(h.report.LeftOut())...)
+		lines = slices.Concat(lines, doubtedLines(h.report.Files), uncomparedLines(uncompared(h.report.Files)), leftOutLines(h.report.LeftOut()))
 		for _, e := range h.report.Experiments {
 			if !e.Complete {
 				lines = append(lines, fmt.Sprintf("  ! %s  not complete: %s", experimentToken(e.Source, e.ID), e.Reason))
@@ -209,5 +210,5 @@ func manifestVerdict(r custody.Report, m manifest.Manifest, out secret.Name) str
 	if outboards > 0 {
 		verdict += fmt.Sprintf(", with the outboard of %d %s in %s", outboards, plural(outboards, "file", "files"), out.WithSuffix(manifest.OutboardSuffix))
 	}
-	return verdict + leavesOut(m.LeftOut)
+	return verdict + notCompared(uncompared(r.Files)) + leavesOut(m.LeftOut)
 }

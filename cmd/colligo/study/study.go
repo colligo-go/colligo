@@ -18,9 +18,9 @@ import (
 // called with a nil net, to ask the source for its ID, Hosts and Key.
 type Adapter = func(net transport.Transport) source.Source
 
-// Run runs fetch, adopt, verify, recheck, status, lock or manifest as colligo
-// does, and returns its exit code. What an adapter has is asked for as
-// <id>:<accession>, and its class is that of [sources.<id>].
+// Run runs a command of a study as colligo does, one of heavy.Commands such as
+// fetch or status, and returns its exit code. What an adapter has is asked for
+// as <id>:<accession>, and its class is that of [sources.<id>].
 func Run(args []string, stdout, stderr io.Writer, adapters ...Adapter) int {
 	outside, err := heavy.AdaptersOf(adapters)
 	if err != nil {

@@ -53,28 +53,16 @@ jobs:
       - name: No real fixture tracked
         run: test -z "$(git ls-files testdata/real)"
 
-      - name: gofmt
-        run: test -z "$(gofmt -l .)"
+      - run: make fmt
 
       - run: go build ./...
 
-      - run: go vet ./...
+      - name: make vet, for this system and the others
+        run: make vet
 
-      - name: The other systems still compile
-        run: |
-          for os in darwin windows; do
-            GOOS=$os go vet ./...
-          done
+      - run: make staticcheck
 
-      - name: staticcheck
-        run: |
-          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          "$(go env GOPATH)/bin/staticcheck" ./...
-
-      - name: noleak
-        run: |
-          go build -o "$RUNNER_TEMP/noleak" ./internal/noleak/cmd/noleak
-          go vet -vettool="$RUNNER_TEMP/noleak" ./...
+      - run: make noleak
 
   packages:
     name: packages (${{ matrix.part }})

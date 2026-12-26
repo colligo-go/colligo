@@ -45,22 +45,26 @@ type Gencode struct {
 }
 
 var gencodeDescription = regexp.MustCompile(
-	`^evidence-based annotation of the (\S+(?: \S+)*?) genome(?: \(([^)]+)\))?, version (M?[0-9]+)(?: \(Ensembl ([0-9]+)\))?$`)
+	`^evidence-based annotation of the (\S+(?: \S+)*?) genome(?: \((?:([^)]*[^0-9)][^)]*)|[0-9]+)\))?, version (M?)([0-9]+)(?: \(Ensembl ([0-9]+)\))?$`)
 
 // ParseGencode reads the ##description line of a GENCODE GTF, for example
 // "evidence-based annotation of the human genome (GRCh38), version 44
-// (Ensembl 110)". It reports false for any other line.
+// (Ensembl 110)". The releases M1 to M9 of the mouse are there without the M.
 func ParseGencode(h GTFHeader) (Gencode, bool) {
 	m := gencodeDescription.FindStringSubmatch(strings.TrimSpace(h.Description))
 	if m == nil {
 		return Gencode{}, false
 	}
+	release := m[3] + m[4]
+	if m[1] == "mouse" {
+		release = "M" + m[4]
+	}
 	return Gencode{
-		Label:    "GENCODE " + m[3],
-		Release:  m[3],
+		Label:    "GENCODE " + release,
+		Release:  release,
 		Organism: m[1],
 		Assembly: m[2],
-		Ensembl:  m[4],
+		Ensembl:  m[5],
 		Date:     h.Date,
 	}, true
 }

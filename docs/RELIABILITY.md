@@ -63,7 +63,7 @@ release  = "GENCODE 44"
 
 A reference file acquired without a determinable `release` gets `confidence = inferred` and is `blocking`. A reference without provenance is useless for reproducibility — this is exactly the problem that the reference-provenance literature documents.
 
-The declaration is confirmed by the content whenever possible (`colligo identify`): Sequence Collection digest for FASTA, `##description` header for GENCODE GTF, hash against official checksums for Ensembl. Confirmed by the content → `confidence = confirmed`. Content that contradicts the declaration → `fatal`.
+The declaration is confirmed by the content whenever possible (`colligo identify`): Sequence Collection digest for FASTA, `##description` header for GENCODE GTF, hash against the official list of the release. Confirmed by the content → `confidence = confirmed`. Content that contradicts the declaration → `fatal`. A file with another checksum than the one its release was published with is not confirmed, although the list of today has it (`TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking`).
 
 **An analysis pins its files** (`colligo lock`, `SPEC.md` §13). The annotation that gave a result is often replaced by the next release under the same name, and both pass every check of content. `colligo.lock`, kept in version control with the analysis, has the bytes of each file and the release that an official checksum confirmed, and `colligo check --lock` holds the files to it: other bytes are `lock_mismatch`, `fatal`; the pinned bytes with a line that says what the content does not are `lock_field_mismatch`, `blocking`, since the line was edited or merged by hand. What the lock says and this version cannot tell from the content is listed as not checked, never passed over. A lock with a line that is not understood is refused whole, because that line may pin a file nobody would check. Tests: `TestTradingOneReleaseForAnotherChangesOneLineOfTheLock` (`cmd/colligo`), `internal/verifier/lock_test.go`, `internal/lockfile/`.
 
@@ -112,19 +112,13 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the 
 | ----------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip        | `1f 8b`         | last member closes; ISIZE matches the decompressed size mod 2^32                                                                            |
 | bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; a missing EOF block is the `advisory` `bgzf_eof_missing`                                              |
-| bam         | `BAM\1` in bgzf | bgzf EOF block present                                                                                                                      |
-| cram        | `CRAM`          | EOF container present                                                                                                                       |
 | fastq / .gz | `@`             | line count a multiple of 4; last record complete; only bases (IUPAC, `.`, `0`–`3`) in a sequence and `!`–`~` in a quality; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
 | fasta       | `>`             | last line ends in a line break, or something else shows the file is whole (below); no name given to two sequences; `;` comment line rejected; UTF-8 BOM at the start rejected |
-| vcf / .gz   | `##fileformat`  | header present; last line has a valid field count                                                                                           |
 | gtf / gff3  | text            | every feature line up to `##FASTA` has 9 tab-separated fields; last line as in fasta; UTF-8 BOM at the start rejected                       |
-| hdf5 / h5ad | `\x89HDF\r\n`   | superblock intact; root opens                                                                                                               |
-| pdb         | text            | `END` record present                                                                                                                        |
-| mmcif       | `data_`         | last block closes                                                                                                                           |
-| rds         | RDS magic       | prefix only                                                                                                                                 |
-| tsv / csv   | —               | consistent field count; last line complete                                                                                                  |
 
-The declared format comes from the profile or the TOML. Inferred from the extension → `confidence = inferred` and `advisory`.
+No other format has a validator. BAM and CRAM are recognised and named (`input_alignment`), and what is neither one of them nor of the table is `format_unknown`: VCF, HDF5, RDS and tables. `check` calls none of them `verified`. `adopt` takes them under custody by their hashes, and checks the gzip or the BGZF around them.
+
+The declared format comes from the source, or from `--format`. Inferred from the extension → `confidence = inferred` and `advisory`.
 
 Structural validation failure → status `invalid`, severity `blocking`. The file never reaches `done`, therefore never counts toward completeness, therefore never leaks into the pipeline as if it were good.
 
@@ -249,13 +243,15 @@ Two independent implementations of the critical check is the only real defence a
 
 **What `get` does (session 3.5).** `downloader.SpaceGuard` holds what the run still has to write: the declared size of each file without a final name, less what its `.part` already holds, so a resumed study asks only for what is missing. Before the first request, free space (`statfs`, the blocks an unprivileged user may write) below that need plus 5% is `LowSpaceError`, exit 2, and nothing is requested. During the download, each time the bytes written cross a multiple of 1 GiB, the guard compares free space with what is still to write plus 5%; too little ends the download through the `ENOSPC` path (`LowSpaceError` unwraps to `syscall.ENOSPC`), so the safe offset is committed before the error propagates, and the verified groups stay for the next run once space is freed. Above 95% use, one warning per run. Where the system cannot tell the free space (not Linux today), one warning, and `ENOSPC` itself remains the defence. Tests: `TestSpaceCheckWantsWhatRemainsWithAFivePercentMargin`, `TestSpaceRecheckEndsTheDownloadBeforeTheDiskFillsAndKeepsWhatWasVerified`, `TestNotEnoughSpaceStopsBeforeAnyRequest` and `TestSpaceAlreadyDownloadedIsNotAskedForAgain`.
 
+**A folder that takes no download (session 7.2).** A `.part` takes its final name when the whole file has arrived and was verified, so a filesystem that cannot do it in one step, or a folder that became read-only, was found after hours. `get` and `fetch` now make, write, sync, rename and remove a small file there (`fsaccess.Probe`) after the check of the free space and before the first request: a step that fails is `DiskError`, exit 2, and its message says which. When every file is already in place nothing is tried, so a study on a full disk can still be read again. Test: `TestAFolderThatRefusesAFileStopsBeforeAnyRequest`.
+
 **What a study without room says (session 5.11).** A full disk stops the database too, and then the run cannot be recorded, whatever it found. `status`, `verify`, `adopt` and `recheck` end with exit 2 and `✗ FAILED  the run could not finish or be recorded in the study`, and the reason is on stderr. Before, the first three blamed a file that was as it should be, and `recheck` said `✓ NOTHING CHANGED` with exit 2. Test: `TestNoVerdictBlamesAFileWhenTheStudyCannotRecordTheRun` (`cmd/colligo/internal/heavy`).
 
 ### M11 — Divergent chromosome convention
 
 UCSC/GENCODE's `chr1` against Ensembl's `1`. If the conventions do not match between genome and annotation, quantification fails silently: no error, only wrong numbers.
 
-**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAReferenceWhoseReleaseNothingConfirmsIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
+**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
 
 Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the lengths also catch. The command compares names and lengths one by one, so that it can also judge a file with part of the sequences, or with no lengths (SPEC §16, "`compat`"). Tests: `TestTextGolden` (`compat-does-not-fit`) and `internal/compat`.
 
@@ -405,11 +401,13 @@ Every other commit may stay lazy. Losing a commit that adds a claim (a group `ve
 
 - **Atomic diary commit.** A commit is all or nothing and survives a killed process. Any SQLite transaction does. The state file of `get` is written to a temporary file, synced, renamed over the old one, and its directory synced.
 - **Durable commits where the order asks for them.** SQLite in WAL mode with `synchronous=NORMAL` (`CONTRACT.md` §2) keeps a commit across a crash of the process but can roll the last ones back on a power loss. The commits of rules 6 and 8 must be durable when they return, without changing the opening of `CONTRACT.md` §2 (a checkpoint, for example, syncs the WAL first); 3.6 picks the mechanism and measures it.
-- **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, checked by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
+- **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, tried before each download and by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
 - **The final name holds only what the protocol renamed there.** The model has a single file, so it cannot see another file already at the final path: an earlier download, or a file the user put there. Rule 10 reads the file under the final name for this reason; what `get` and `fetch` do when the final path already exists before a download is for 3.4 and 3.6 to decide.
 - **The `.part` holds only what the protocol wrote there.** The model has one `.part`, its own. The code must not take for it, or cut, a partial file another program left under that name.
 - **`fsync` semantics.** A successful `fsync` of the `.part` makes durable everything written to it before the call, truncation included. A failed one leaves unknown which writes reached the disk. A disk whose write cache ignores a flush breaks this premise; the reconciliation of rule 5 limits the damage, it does not remove it.
 - **A checksum, or a validator that changes with the content.** When the source declares no checksum of the whole file, its `ETag` or `Last-Modified` must change whenever the content does. The model shows a server that serves new content under the old validator, for a source with no checksum, producing a final file mixed from two versions that no check sees; with a checksum, the mismatch is caught and every group goes back to `pending`.
+
+A source without a checksum also leaves the end user with less: the file that came whole and the one that the server cut before announcing its size are the same to every check of bytes. The verdicts of `fetch`, `status`, `manifest export` and `attest` say how many files that is (SPEC §16, "A source without a checksum"; `TestAStudySaysWhichFilesItsSourcePublishesNoChecksumFor`).
 
 Inside these premises the diary never claims what the disk does not hold, so the reconciliation of rule 5 finds nothing to withdraw: the model checked with no damage between runs passes with it turned off. It exists for what lies outside them: a `.part` damaged or truncated between runs, a database restored from a backup, a disk that loses a flushed write.
 
@@ -425,7 +423,7 @@ Inside these premises the diary never claims what the disk does not hold, so the
 - **`fsync` semantics.** `session.syncGroup` syncs the `.part` and then commits the group, one group at a time whatever the connection it came over. A failed sync returns a fatal `DiskError` that ends the session: no connection commits a group after it (`TestAFailedFsyncStopsTheCommitsOfEveryConnection`), and the session commits the groups synced before it as the safe offset. Nothing in `get` can detect a write cache that lies; reconciliation limits the damage.
 - **A checksum, or a validator that changes with the content.** A strong `ETag`, or else `Last-Modified`, is the validator. A weak `ETag` never is. A source with neither a checksum nor a validator is never resumed: reconciliation drops every group, truncates the `.part` to zero, and the download starts again from byte 0. Each group is still `fsync`ed and committed, so a crash leaves a state that does not lie, but no group of an earlier session is trusted.
 
-The `internal/downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsaccess.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
+The `internal/downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsfake.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
 
 **What each premise became in `fetch` (`internal/store/`).**
 
@@ -470,7 +468,7 @@ Every export carries `custody_state`, `last_verified_at` and `verified_fraction`
 
 ## 4. `colligo doctor`
 
-Environment diagnosis. Runs at any time, and automatically before a long transfer.
+Environment diagnosis (session 7.2, SPEC §16 "`doctor`"). It runs when it is asked. What would waste a long transfer, the free space and a folder where a file cannot take its final name, `get` and `fetch` try by themselves before the first request.
 
 - Free space against the queue's expected size
 - Permissions of database, WAL, SHM and directory
@@ -481,7 +479,7 @@ Environment diagnosis. Runs at any time, and automatically before a long transfe
 - Clock sanity
 - Presence of a credential per configured source — **presence only**, never the value
 - Previous interrupted run
-- `.part` and final file on the same filesystem
+- `.part` and final file on the same filesystem: a file takes its final name in the folder in one step
 - Connectivity and effective limit per source
 
 Readable output and `--json`. Zero identifiers, so that it can be pasted in public.

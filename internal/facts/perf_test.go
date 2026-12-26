@@ -214,7 +214,7 @@ func TestPerformanceFloor(t *testing.T) {
 		ours := bestOf(func() {
 			f := openOrFail(t, path)
 			defer f.Close()
-			if _, err := Compute(context.Background(), f, Options{Hashes: true}); err != nil {
+			if _, err := Compute(context.Background(), f, Options{ComputeHashes: true}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -263,7 +263,7 @@ func TestPerformanceHash(t *testing.T) {
 		ours := bestOf(func() {
 			f := openOrFail(t, path)
 			defer f.Close()
-			if _, err := Compute(context.Background(), f, Options{Hashes: true}); err != nil {
+			if _, err := Compute(context.Background(), f, Options{ComputeHashes: true}); err != nil {
 				t.Fatal(err)
 			}
 		}).Seconds()

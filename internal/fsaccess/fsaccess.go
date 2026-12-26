@@ -25,14 +25,14 @@ func newFSAccess() FSAccess { return FSAccess{} }
 // Reveal is called as fsaccess.Reveal(name.Raw).
 func Reveal(fn func(FSAccess) string) string { return fn(newFSAccess()) }
 
-// Entry is one directory entry. A symbolic link to a directory has DirLink
-// set and Dir clear, so a walk never follows it. Special is a pipe, a socket
-// or a device, where opening or reading can wait forever.
+// Entry is one directory entry. A symbolic link to a directory has IsDirLink
+// set and IsDir clear, so a walk never follows it. IsSpecial is a pipe, a
+// socket or a device, where opening or reading can wait forever.
 type Entry struct {
-	Base    string
-	Dir     bool
-	DirLink bool
-	Special bool
+	Base      string
+	IsDir     bool
+	IsDirLink bool
+	IsSpecial bool
 }
 
 // Absolute returns name as an absolute path, for secret.Name.Absolute.
@@ -179,14 +179,14 @@ func ReadDir(name func(FSAccess) string) ([]Entry, error) {
 	out := make([]Entry, 0, len(items))
 	for _, it := range items {
 		mode := it.Type()
-		entry := Entry{Base: it.Name(), Dir: it.IsDir()}
+		entry := Entry{Base: it.Name(), IsDir: it.IsDir()}
 		if mode&os.ModeSymlink != 0 {
 			if target, err := os.Stat(filepath.Join(root, it.Name())); err == nil {
 				mode = target.Mode()
-				entry.DirLink = target.IsDir()
+				entry.IsDirLink = target.IsDir()
 			}
 		}
-		entry.Special = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
+		entry.IsSpecial = mode&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeIrregular) != 0
 		out = append(out, entry)
 	}
 	return out, nil

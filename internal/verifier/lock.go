@@ -142,8 +142,8 @@ func lockedFields(pinned, content lockfile.Entry, failed string) []model.Asserti
 func unreadContent(name secret.Name, res facts.Result) string {
 	_, promised := format.FromName(name)
 	_, _, recognised := commonMistake(res.Content)
-	page := res.Content == format.ContentHTML && fsaccess.HasSuffix(name.Raw, ".html")
-	if promised == "" && (recognised || page || res.Content == format.ContentUnknown) {
+	isPage := res.Content == format.ContentHTML && fsaccess.HasSuffix(name.Raw, ".html")
+	if promised == "" && (recognised || isPage || res.Content == format.ContentUnknown) {
 		return res.Content
 	}
 	return ""

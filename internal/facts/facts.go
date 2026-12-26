@@ -26,17 +26,17 @@ const (
 )
 
 type Options struct {
-	Format string
-	Hashes bool
+	Format        string
+	ComputeHashes bool
 	// Identify adds the identity facts, such as the seqcol digest of a
 	// FASTA, to the same read.
 	Identify bool
-	// MD5 computes the MD5 of the file without the rest of Hashes, for the
-	// comparison with the checksums a source publishes.
-	MD5 bool
-	// Tree computes the BLAKE3 root and its groups without the rest of Hashes,
-	// for the comparison with a root that is already known.
-	Tree bool
+	// ComputeMD5 takes the MD5 of the file without the rest of ComputeHashes,
+	// for the comparison with the checksums a source publishes.
+	ComputeMD5 bool
+	// ComputeTree takes the BLAKE3 root and its groups without the rest of
+	// ComputeHashes, for the comparison with a root that is already known.
+	ComputeTree bool
 	// Sinks receive every byte of the read, in order, each in its own
 	// goroutine beside the hashes and extractors: the .part writer of a
 	// download is one. An error from a sink ends the read and is returned.
@@ -109,13 +109,13 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 
 	var consumers []consumer
-	if opts.Hashes || opts.Tree {
+	if opts.ComputeHashes || opts.ComputeTree {
 		consumers = append(consumers, sink(&tree))
 	}
-	if opts.Hashes {
+	if opts.ComputeHashes {
 		consumers = append(consumers, sink(shah))
 	}
-	if opts.Hashes || opts.MD5 {
+	if opts.ComputeHashes || opts.ComputeMD5 {
 		consumers = append(consumers, sink(md5h))
 	}
 	for _, w := range opts.Sinks {
@@ -134,13 +134,13 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 	res.Size = size
 
-	if opts.Hashes || opts.MD5 {
+	if opts.ComputeHashes || opts.ComputeMD5 {
 		copy(res.MD5[:], md5h.Sum(nil))
 	}
-	if opts.Hashes || opts.Tree {
+	if opts.ComputeHashes || opts.ComputeTree {
 		res.Root, res.Groups = tree.sum()
 	}
-	if opts.Hashes {
+	if opts.ComputeHashes {
 		copy(res.SHA256[:], shah.Sum(nil))
 		digests, err := digestsFact(res)
 		if err != nil {

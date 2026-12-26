@@ -135,7 +135,7 @@ func TestComputeOfAHugelyCompressedGzipStaysUnderTheMemoryCeiling(t *testing.T) 
 	src := &countingReader{r: io.TeeReader(zeroGzipStream(t, zeroFileSize), sum)}
 	sampler := startHeapSampler(2 * time.Millisecond)
 	start := time.Now()
-	res, err := Compute(context.Background(), src, Options{Hashes: true})
+	res, err := Compute(context.Background(), src, Options{ComputeHashes: true})
 	peak := sampler.finish()
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestComputeOfTwentyMillionShortReadsKeepsFactsAndMemoryStable(t *testing.T)
 	src := &countingReader{r: io.TeeReader(newShortReads(reads), sum)}
 	sampler := startHeapSampler(20 * time.Millisecond)
 	start := time.Now()
-	res, err := Compute(context.Background(), src, Options{Hashes: true})
+	res, err := Compute(context.Background(), src, Options{ComputeHashes: true})
 	peak := sampler.finish()
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func changingFile(t *testing.T, size int, change func(path string)) (res Result,
 	defer f.Close()
 	var seen bytes.Buffer
 	src := &onProgress{r: io.TeeReader(f, &seen), at: size / 2, fire: func() { change(path) }}
-	res, err = Compute(context.Background(), src, Options{Hashes: true})
+	res, err = Compute(context.Background(), src, Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func allocationsOf(t *testing.T, data []byte) (mallocs, bytesAllocated int64) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	if _, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true}); err != nil {
+	if _, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true}); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)

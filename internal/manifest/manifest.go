@@ -47,24 +47,25 @@ type Manifest struct {
 // BLAKE3Root the study never read it, and only its custody is known. Outboard
 // is the file, relative to the manifest, that tells which group differs.
 type File struct {
-	ID             string          `json:"id"`
-	Name           secret.Name     `json:"name"`
-	Source         string          `json:"source"`
-	Experiment     string          `json:"experiment"`
-	Sample         string          `json:"sample"`
-	URL            secret.Endpoint `json:"url,omitzero"`
-	Size           *int64          `json:"size,omitempty"`
-	Format         string          `json:"format,omitempty"`
-	GroupSize      int64           `json:"group_size"`
-	BLAKE3Root     string          `json:"blake3_root,omitempty"`
-	Outboard       string          `json:"outboard,omitempty"`
-	MD5            string          `json:"md5,omitempty"`
-	SHA256         string          `json:"sha256,omitempty"`
-	Reads          *int64          `json:"reads,omitempty"`
-	Bases          *int64          `json:"bases,omitempty"`
-	CustodyState   string          `json:"custody_state"`
-	Signals        []Signal        `json:"signals,omitempty"`
-	LastVerifiedAt string          `json:"last_verified_at,omitempty"`
+	ID               string          `json:"id"`
+	Name             secret.Name     `json:"name"`
+	Source           string          `json:"source"`
+	Experiment       string          `json:"experiment"`
+	Sample           string          `json:"sample"`
+	URL              secret.Endpoint `json:"url,omitzero"`
+	Size             *int64          `json:"size,omitempty"`
+	Format           string          `json:"format,omitempty"`
+	GroupSize        int64           `json:"group_size"`
+	BLAKE3Root       string          `json:"blake3_root,omitempty"`
+	Outboard         string          `json:"outboard,omitempty"`
+	MD5              string          `json:"md5,omitempty"`
+	SHA256           string          `json:"sha256,omitempty"`
+	Reads            *int64          `json:"reads,omitempty"`
+	Bases            *int64          `json:"bases,omitempty"`
+	CustodyState     string          `json:"custody_state"`
+	NoSourceChecksum bool            `json:"no_source_checksum,omitempty"`
+	Signals          []Signal        `json:"signals,omitempty"`
+	LastVerifiedAt   string          `json:"last_verified_at,omitempty"`
 }
 
 // Signal is what Source observed of the content of a file after the pipeline of

@@ -14,7 +14,7 @@ import (
 
 func computed(t *testing.T, name secret.Name, data []byte) Computed {
 	t.Helper()
-	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{Hashes: true})
+	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}

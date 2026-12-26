@@ -459,21 +459,45 @@ func (r release) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
 }
 
-func TestAReferenceWhoseReleaseNothingConfirmsIsBlocking(t *testing.T) {
-	s := newStudy(t)
-	gtf := "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\"; gene_name \"DDX11L2\";\n"
-	fasta := ">chr1 1\nACGTACGTNN\n>chr2 2\nGGGGCCCC\n"
+func (s *study) gencode(number, header string) Request {
+	s.t.Helper()
+	gtf := "##description: evidence-based annotation of the human genome " + header + "\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\"; gene_name \"DDX11L2\";\n"
 	srv := httptest.NewServer(release{files: map[string][]byte{
-		"gencode.v44.annotation.gtf.gz":        gz(t, gtf),
-		"GRCh38.primary_assembly.genome.fa.gz": gz(t, fasta),
+		"gencode.v" + number + ".annotation.gtf.gz": gz(s.t, gtf),
+		"GRCh38.primary_assembly.genome.fa.gz":      gz(s.t, ">chr1 1\nACGTACGTNN\n>chr2 2\nGGGGCCCC\n"),
 	}})
-	defer srv.Close()
+	s.t.Cleanup(srv.Close)
 	base, err := secret.NewEndpoint(srv.URL)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.net = client(s.t, srv.Client())
+	return Request{Source: gencode.New(gencode.WithTransport(s.net), gencode.WithBaseURL(base)), Accession: number, Classification: "public"}
+}
+
+func TestTheOfficialListThatWasJustReadConfirmsAReleaseThatNoTableHas(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("45", "(GRCh38), version 45 (Ensembl 111)")
+	res, err := s.run(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.net = client(t, srv.Client())
-	req := Request{Source: gencode.New(gencode.WithTransport(s.net), gencode.WithBaseURL(base)), Accession: "44", Classification: "public"}
+	if len(res.Assets) != 2 || !res.Complete || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("assets %+v complete %v code %d", res.Assets, res.Complete, res.ExitCode(false))
+	}
+	for _, a := range res.Assets {
+		if a.Confidence != "confirmed" || a.Assembly != "GRCh38" || a.Release != "GENCODE 45" {
+			t.Errorf("asset %+v", a)
+		}
+	}
+	if got := s.openRows(); len(got) != 0 {
+		t.Errorf("open findings %v", got)
+	}
+}
+
+func TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("44", "(GRCh38), version 44 (Ensembl 110)")
 	res, err := s.run(req)
 	if err != nil {
 		t.Fatal(err)
@@ -553,20 +577,66 @@ func TestAReferenceAskedWithoutItsGenomeTakesTheAssemblyFromMD5SUMS(t *testing.T
 	}
 }
 
-func TestTheOfficialChecksumOfTheFileConfirmsItsRelease(t *testing.T) {
-	r44, _ := gencode.ParseRelease("44")
-	if !confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", r44) {
-		t.Fatal("the official MD5 of the 44 annotation did not confirm it")
+func TestOnlyAnotherChecksumForTheSameFileOfTheSameReleaseDoubtsIt(t *testing.T) {
+	const annotation, sum = "gencode.v44.annotation.gtf.gz", "ee330cfe6d0654ba9b9cf434d5c1bfb1"
+	other := strings.Repeat("0", 32)
+	for name, c := range map[string]struct {
+		md5, file, release string
+		want               bool
+	}{
+		"the file as it was published":        {sum, annotation, "44", false},
+		"the same file with another checksum": {other, annotation, "44", true},
+		"the genome with that of the GTF":     {sum, "GRCh38.primary_assembly.genome.fa.gz", "44", true},
+		"a release that the table has not":    {other, "gencode.v45.annotation.gtf.gz", "45", false},
+		"a file that the table has not":       {other, "gencode.v44.other.gtf.gz", "44", false},
+		"the genome of a mouse release":       {other, "GRCm39.primary_assembly.genome.fa.gz", "M33", true},
+		"the human genome in a mouse release": {other, "GRCh38.primary_assembly.genome.fa.gz", "M33", false},
+	} {
+		release, ok := gencode.ParseRelease(c.release)
+		if got := republished(c.md5, c.file, release); !ok || got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", gencode.Release{Number: "48"}) {
-		t.Fatal("the 44 annotation confirmed release 48")
+}
+
+func TestAReleaseThatAnOlderColligoDoubtedIsConfirmedByTheNextFetch(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("45", "(GRCh38), version 45 (Ensembl 111)")
+	if _, err := s.run(req); err != nil {
+		t.Fatal(err)
 	}
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "GRCh38.primary_assembly.genome.fa.gz", r44) {
-		t.Fatal("the MD5 of the annotation confirmed the genome")
+	s.exec(`UPDATE reference_assets SET release_confidence = 'inferred'`)
+	s.exec(`INSERT INTO discrepancies (experiment_id, file_id, run_id, field, declared, observed, severity, created_at)
+		SELECT 'GENCODE 45', id, (SELECT max(id) FROM tool_runs), 'release_unconfirmed', 'GENCODE 45', md5_expected, 'blocking', 1 FROM files`)
+	if got := s.openRows(); len(got) != 2 {
+		t.Fatalf("open findings before the fetch: %v", got)
 	}
-	m33, _ := gencode.ParseRelease("M33")
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", m33) {
-		t.Fatal("a human file confirmed a mouse release")
+	if res, err := s.run(req); err != nil || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("code %d (%v)", res.ExitCode(false), err)
+	}
+	var confirmed int
+	if err := s.query(`SELECT count(*) FROM reference_assets WHERE release_confidence = 'confirmed'`).Scan(&confirmed); err != nil || confirmed != 2 || len(s.openRows()) != 0 {
+		t.Fatalf("%d assets confirmed, open %v (%v)", confirmed, s.openRows(), err)
+	}
+}
+
+func TestAReferenceWhoseHeaderNamesAnotherReleaseIsFatalAndNeverConfirmed(t *testing.T) {
+	s := newStudy(t)
+	res, err := s.run(s.gencode("45", "(GRCh38), version 46 (Ensembl 112)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Complete || res.ExitCode(true) != verifier.ExitFatal {
+		t.Fatalf("complete %v code %d", res.Complete, res.ExitCode(true))
+	}
+	want := map[string]string{"gtf": "inferred", "fasta": "confirmed"}
+	for _, a := range res.Assets {
+		if a.Confidence != want[a.Kind] {
+			t.Errorf("asset %+v, want %s", a, want[a.Kind])
+		}
+	}
+	if got := s.openRows(); len(got) != 1 || !strings.HasPrefix(got[0], "reference_mismatch") {
+		t.Errorf("open findings %v", got)
 	}
 }
 

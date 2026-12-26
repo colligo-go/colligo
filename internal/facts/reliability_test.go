@@ -98,7 +98,7 @@ func TestComputeReaderFailureAtEveryRelevantPosition(t *testing.T) {
 			t.Run(name+"/"+label, func(t *testing.T) {
 				defer goleak.VerifyNone(t)
 				src := &failAt{r: bytes.NewReader(data), left: at}
-				_, err := Compute(context.Background(), src, Options{Hashes: true})
+				_, err := Compute(context.Background(), src, Options{ComputeHashes: true})
 				if !errors.Is(err, errInjected) {
 					t.Fatalf("err = %v", err)
 				}
@@ -114,9 +114,9 @@ func TestComputeCancellationAtEveryStage(t *testing.T) {
 		opts  Options
 		after int
 	}{
-		{"during the tree", randomBytes(2, 4*bufferSize), Options{Hashes: true}, bufferSize},
+		{"during the tree", randomBytes(2, 4*bufferSize), Options{ComputeHashes: true}, bufferSize},
 		{"during the inflate", gz(t, randomBytes(6, 4*bufferSize)), Options{}, bufferSize},
-		{"during tree and inflate", gz(t, randomBytes(7, 4*bufferSize)), Options{Hashes: true}, bufferSize},
+		{"during tree and inflate", gz(t, randomBytes(7, 4*bufferSize)), Options{ComputeHashes: true}, bufferSize},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestComputeCancelledBeforeTheFirstByte(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			cr := &countingReader{r: bytes.NewReader(data)}
-			_, err := Compute(ctx, cr, Options{Hashes: true})
+			_, err := Compute(ctx, cr, Options{ComputeHashes: true})
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("size %d run %d: err = %v", size, run, err)
 			}
@@ -157,7 +157,7 @@ func TestComputeCancelledByDeadline(t *testing.T) {
 	defer goleak.VerifyNone(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	_, err := Compute(ctx, slowReader{bytes.NewReader(make([]byte, 64<<20))}, Options{Hashes: true})
+	_, err := Compute(ctx, slowReader{bytes.NewReader(make([]byte, 64<<20))}, Options{ComputeHashes: true})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)
 	}
@@ -178,7 +178,7 @@ func TestEightConcurrentComputesDoNotInterfere(t *testing.T) {
 	var g errgroup.Group
 	for i, data := range inputs {
 		g.Go(func() error {
-			res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+			res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 			got[i] = res
 			return err
 		})
@@ -205,7 +205,7 @@ func TestEightConcurrentComputesOfTheSameBytes(t *testing.T) {
 	var g errgroup.Group
 	for i := range results {
 		g.Go(func() error {
-			res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+			res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 			results[i] = res
 			return err
 		})
@@ -317,7 +317,7 @@ func TestFactsArePureFunctionsOfContentForEveryFormat(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					res, err := Compute(context.Background(), wrap(f), Options{Hashes: true})
+					res, err := Compute(context.Background(), wrap(f), Options{ComputeHashes: true})
 					f.Close()
 					if err != nil {
 						t.Fatal(err)

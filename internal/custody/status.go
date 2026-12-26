@@ -44,6 +44,13 @@ type FileCustody struct {
 	Signals []store.Signal
 }
 
+// NoSourceChecksum reports whether f is held as verified while its source gave no
+// checksum of it: its content is the one that came, and nothing that the source
+// published says that it arrived whole.
+func (f FileCustody) NoSourceChecksum() bool {
+	return f.Custody == CustodyVerified && f.Expected.MD5 == "" && f.Expected.SHA256 == ""
+}
+
 // SupersededFile is a file the source swapped under the same URL
 // (RELIABILITY.md M2): it stays at Path, outside custody. By is the path of
 // the file that superseded it, empty when none does.
@@ -68,7 +75,7 @@ type Duplicate struct {
 // results, they are Expected of it, and Unprocessed is why it does not have them.
 type SampleSummary struct {
 	Accession   string
-	Reference   bool
+	IsReference bool
 	Declared    int
 	Downloaded  int
 	Verified    int
@@ -346,8 +353,8 @@ func failedCheck(d store.OpenDiscrepancy) bool {
 	if d.Step != "fetch" && d.Step != "recheck" {
 		return true
 	}
-	_, check := diagnoses.Lookup(d.Field)
-	return check || d.Severity == model.Fatal
+	_, isCheck := diagnoses.Lookup(d.Field)
+	return isCheck || d.Severity == model.Fatal
 }
 
 func declaredOf(field string, open []store.OpenDiscrepancy) map[string][]string {
@@ -484,7 +491,7 @@ func summarize(experiments []store.ExperimentRecord, files []FileCustody, holdin
 			if !ok {
 				i = len(s.Samples)
 				samples[f.Sample] = i
-				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, Reference: f.Role == "reference"})
+				s.Samples = append(s.Samples, SampleSummary{Accession: f.Sample, IsReference: f.Role == "reference"})
 			}
 			sample := &s.Samples[i]
 			sample.Declared++
@@ -557,7 +564,7 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 	case open("source_set_"):
 		return "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them"
 	case open("release_unconfirmed"):
-		return "nothing confirms the release of a reference"
+		return "a reference is not the file that its release was published with"
 	case len(pending) > 0:
 		return "a blocking finding is open"
 	case s.ExpectedFileCount < 0:

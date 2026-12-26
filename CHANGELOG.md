@@ -4,9 +4,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-26
-
-There is no 0.5.0: this version has slices 5 and 6.
+Slices 5, 6 and 7 go out together as 0.7.0: there is no 0.5.0 and no 0.6.0.
 
 ### Added
 
@@ -14,6 +12,9 @@ There is no 0.5.0: this version has slices 5 and 6.
 - `colligo manifest export` of a restricted study writes a manifest without a name, an accession or an address. `--names names.csv` writes apart the list of the file that each id stands for, and `colligo attest --names names.csv` checks a copy with the two.
 - Each study has a file of known content, `.colligo-canary`, that every command that records a run reads first. When it is read wrong, exit 2: the disk, the memory or colligo is suspect, and not your data.
 - Library: `cmd/colligo/study` runs the commands of a study with the source adapters of your own module, and `examples/clinic` is one to copy.
+- When the source of a study publishes no checksum for a file, `fetch`, `status`, `manifest export` and `attest` say so in the verdict: `every file is done and verified; the source publishes no checksum for 2 of them`. Nothing published tells such a file from one that the source cut before it sent it. JSON, and the manifest: `no_source_checksum`.
+- `colligo doctor`: examines where a study runs, and changes nothing in it. The disk, the folder, who may use it, the database, the clock, a run that did not end, and for each source its key, whether its servers answer and how much colligo asks of them. `--offline` asks nothing of the network. What it writes names no file, path or accession.
+- `colligo redact-report`: a report of a problem that is safe to publish. It has the versions, the state of the study and the kind of its last 20 failures, such as `file_failed, gave_up, status_503`, and never a name, a path, an address or a message.
 - Library: `sourcetest.Case` has `Sentinel`, a value of the answer that must not be in what the adapter returns. `secret.Name` and `secret.Endpoint` have `Restrict`, and `transport.WithRestricted` makes errors and the log show the host alone.
 - `colligo compat genome.fa annotation.gtf aligned.bam`: says whether files share their coordinates. It compares the names of the sequences, and their lengths where a format gives them, of FASTA, `.fai`, BAM, VCF, GTF, GFF3 and BED. A genome with `chr1` and calls with `1`, or GRCh37 with GRCh38, exit 3 with the sequences that differ: a pipeline takes such files and counts nothing, or counts wrong, without an error. Of a BAM only the header is read.
 - `[reference] release` and `assembly` in the configuration: the reference that the study is made with. `fetch gencode:45` over `release = "44"`, or a release of another assembly, is exit 2 and downloads nothing. A GTF whose header names another release than the one it was downloaded as is exit 2 too.
@@ -22,7 +23,7 @@ There is no 0.5.0: this version has slices 5 and 6.
 - `identify --json` has `coord_digest` in `seqcol`: the digest of the names and lengths alone, in any order (`sorted_name_length_pairs` of Sequence Collections).
 - `[sources.<id>]` takes `credential_file`, a file that only you can use, or `credential_env`, a variable: where the API key of the source is, never the key. No source takes one yet; NCBI will be the first. Library: an adapter that takes a key is a `source.Keyed`.
 - `check --source` finds that a run was withdrawn after you downloaded it. The ENA stops listing such a run, so it passed in silence, and its own number was only "not found". Now a run that your files name and the ENA does not list is looked for in the list of runs of the NCBI, and if it is there, suppressed or withdrawn, the check exits 3 and none of its files is `verified`. The run numbers in the file names go to the ENA for that, and only when it does not list them. `get` of a withdrawn run says its status. Library: `ena.Source.Withdrawn`.
-- `left_out` in `[experiments.<accession>]`: the runs that the study goes without, and why, such as `left_out = ["ERR0000002: suppressed by the archive"]`. A run that was withdrawn, has no file or has a record that cannot be used keeps a study incomplete for ever; this is the way out, one run at a time. A file is left out by its name when the source no longer declares it. Nothing is deleted. `fetch`, `status`, `lock` and `manifest export` name what is missing and the reason, and so does `attest` to who receives the manifest. JSON: `left_out` in `fetch`, `status` and `attest`, `files_left_out` in `status`, `study_left_out` in `lock`, and `left_out` in the manifest.
+- `left_out` in `[experiments.<accession>]`: the runs that the study goes without, and why, such as `left_out = ["ERR0000002: suppressed by the archive"]`. A run that was withdrawn, has no file or has a record that cannot be used keeps a study incomplete for ever; this is the way out, one run at a time. A run of an adapter of your own module is named by the id that the adapter gives it. A file is left out by its name when the source no longer declares it. Nothing is deleted. `fetch`, `status`, `lock` and `manifest export` name what is missing and the reason, and so does `attest` to who receives the manifest. JSON: `left_out` in `fetch`, `status` and `attest`, `files_left_out` in `status`, `study_left_out` in `lock`, and `left_out` in the manifest.
 - `colligo recheck --upstream`: asks the source of each experiment of a study again what it declares, and compares that with what the study holds: whether each run is still listed and public, the set of files, the size and the checksum of each one. It downloads nothing and reads no file, so it costs little to run every week. Anything that changed is exit 3 and stays open in the study, where `status` lists it, until a `recheck` or a `fetch` finds that it is no longer so. A file that its source swapped keeps its custody, and its experiment is incomplete until `fetch` downloads the new one. JSON: `files_swapped` in `status`.
 - `status` says when the source of an experiment last answered longer ago than `[upstream] recheck_window`, 30 days by default: until someone asks again, a study whose run was withdrawn looks complete. It changes no exit code. JSON: `last_asked_at` and `recheck_due`.
 - `colligo status --require-complete`: exits 3 when the study is not complete, for the first line of an analysis script. The verdict says why, and the JSON gives the `reason` of each experiment.
@@ -46,6 +47,8 @@ There is no 0.5.0: this version has slices 5 and 6.
 
 ### Changed
 
+- `get` and `fetch` try the folder before they download: a file has to take its final name there in one step. A read-only folder, or a filesystem that cannot do it, was found only when the first file ended, after hours.
+- A public study in a folder that a program copies to a cloud is opened with a warning: a copy taken while colligo writes may be a database that no longer opens.
 - `colligo manifest export` refuses a study that is not complete, exit 3: who receives 47 files of 50 and a manifest of 47 cannot see that three are missing. `--permissive`, or `mode = "permissive"` in `[study]`, writes the manifest, which says in `incomplete` why each experiment was not complete; `attest` repeats it, and its JSON has `incomplete`. An export over a damaged or missing file is exit 2, also with the flag. It wrote the manifest and exited 0 in every case.
 - `status` calls a study complete only when it has every file that its source declares, each one as it was last read, and nothing `blocking` is open. A study with a file that failed a check, was gone from its path or had changed on disk was `COMPLETE`, or `complete` in the JSON, while `fetch` called it incomplete.
 - Colligo asks nothing of a host that its source does not declare, not even when the metadata of the source or a redirect leads there: the file fails with the name of that host. ENA and GENCODE answer from `ebi.ac.uk`, and ENCODE from `www.encodeproject.org`, which sends each download to its storage at `s3.amazonaws.com`. For a run that the ENA no longer lists, `ftp.ncbi.nlm.nih.gov` and `ddbj.nig.ac.jp` are asked too.
@@ -64,6 +67,9 @@ There is no 0.5.0: this version has slices 5 and 6.
 
 ### Fixed
 
+- `fetch gencode:45` ends complete. Only the releases of an embedded list, eight of the 85, were ever confirmed: each other one was exit 3 with `release_unconfirmed`, at every `fetch`, although each file had the MD5 of the official list of its release. Now that list confirms it. A file that GENCODE published with another MD5 than the one it lists today is still exit 3, and a GTF whose header names another release is exit 2.
+- `identify` no longer takes the mouse releases M1 to M9 of GENCODE for human ones: their header writes `version 9` where the later ones write `version M39`.
+- `fetch gencode:19` with `assets = ["gtf"]`, the last annotation of GRCh37, works. It downloaded the file and then failed.
 - A pipe in the place of a file of a study, or of `.colligo-canary`, is an error. `verify` and `adopt` waited for ever for someone to write to it, and Ctrl-C did not stop them.
 - A source that answers 403 no longer has only `check the credential` as advice: a public source that is busy answers it too, and the message also says to try again later.
 - `verify --deep` and `verify --scrub` no longer fail an intact BAM that `adopt` took, exit 3 with `format_declared`. They reused what the study kept of its container, which does not say what is inside, and compared the declared format with nothing.
@@ -316,8 +322,7 @@ First release: slices 0 and 1, the light door. One command, no database, no conf
 - A performance baseline on a documented reference machine: a full `check` of a `.fastq.gz` at 106% of pure-Go gunzip (target 110%), and the three hashes at 110% of the slowest one alone (target 120%), measured as the median of 5 runs under recorded conditions.
 - Continuous integration on every pull request (gitleaks, gofmt, vet, `noleak`, `go test -race` with the Python verifier and `b3sum` required) plus a weekly job with the slow tests and 30 minutes of fuzzing per target.
 
-[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.6.0...HEAD
-[0.6.0]: https://github.com/colligo-go/colligo/compare/v0.4.0...v0.6.0
+[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/colligo-go/colligo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/colligo-go/colligo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/colligo-go/colligo/compare/v0.1.0...v0.2.0

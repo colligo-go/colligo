@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,11 +27,8 @@ func (r release) Get(_ context.Context, endpoint secret.Endpoint, _ *transport.B
 		return nil, r.err
 	}
 	url := endpoint.String()
-	name := "human_44.MD5SUMS"
-	if strings.Contains(url, "release_M33") {
-		name = "mouse_M33.MD5SUMS"
-	}
-	body, err := os.ReadFile(filepath.Join(references, name))
+	name := map[string]string{"release_19": "human_19", "release_44": "human_44", "release_M33": "mouse_M33"}[path.Base(path.Dir(url))]
+	body, err := os.ReadFile(filepath.Join(references, name+".MD5SUMS"))
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +47,7 @@ func executeGencode(t *testing.T, dir string, source transport.Transport) (int, 
 
 func TestUnchangedReleasesAreClean(t *testing.T) {
 	code, out, errOut := executeGencode(t, references, release{})
-	if code != exitClean || strings.Count(out, "ok     ") != 2 {
+	if code != exitClean || strings.Count(out, "ok     ") != 3 {
 		t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 	}
 }

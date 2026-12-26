@@ -156,6 +156,17 @@ func (c *Client) Domain(endpoint secret.Endpoint) string {
 	return domain
 }
 
+// Rate is the most requests per second that the client makes in the Domain of an
+// endpoint, and 0 for an endpoint it cannot fetch.
+func (c *Client) Rate(endpoint secret.Endpoint) int {
+	target, err := parseTarget(endpoint)
+	if err != nil {
+		return 0
+	}
+	_, perSecond := c.rateFor(strings.ToLower(target.Hostname()))
+	return perSecond
+}
+
 func parseTarget(endpoint secret.Endpoint) (*url.URL, error) {
 	target, err := url.Parse(endpoint.Reveal())
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Hostname() == "" {
@@ -304,8 +315,8 @@ func (c *Client) attempt(ctx context.Context, endpoint secret.Endpoint, target *
 	}
 }
 
-func (c *Client) attemptContext(ctx context.Context, data bool) (context.Context, context.CancelFunc, *watchdog) {
-	if !data {
+func (c *Client) attemptContext(ctx context.Context, isData bool) (context.Context, context.CancelFunc, *watchdog) {
+	if !isData {
 		attemptCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
 		return attemptCtx, cancel, nil
 	}

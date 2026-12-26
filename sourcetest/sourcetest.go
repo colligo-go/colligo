@@ -472,8 +472,8 @@ func Run(t *testing.T, c Case) {
 		if err == nil {
 			t.Fatal("a transport that failed gave no error")
 		}
-		var se *model.SourceError
-		if !errors.As(err, &se) {
+		var sourceErr *model.SourceError
+		if !errors.As(err, &sourceErr) {
 			t.Fatalf("a transport failure gave %T, want model.SourceError", err)
 		}
 		if len(fetched.Samples) != 0 {

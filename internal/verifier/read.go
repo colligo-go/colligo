@@ -33,7 +33,7 @@ func Tree(ctx context.Context, name secret.Name, progress *Progress) (facts.Resu
 		return facts.Result{}, err
 	}
 	defer f.Close()
-	return readOnce(ctx, name, countingSource{readSource: f, progress: progress}, facts.Options{Tree: true, SkipExtractors: true})
+	return readOnce(ctx, name, countingSource{readSource: f, progress: progress}, facts.Options{ComputeTree: true, SkipExtractors: true})
 }
 
 func readOnce(ctx context.Context, name secret.Name, f readSource, opts facts.Options) (facts.Result, error) {
