@@ -171,6 +171,23 @@ func TestAdoptFindsTheTypeOfItsExperimentInAnyLetterCase(t *testing.T) {
 	}
 }
 
+func TestADeepVerifyKnowsAgainAFormatThatHasNoExtractor(t *testing.T) {
+	c := newCLI(t, publicEGA)
+	c.put("raw/a.bam", enafake.Gzip(t, []byte("BAM\x01\x00\x00\x00\x00\x00\x00\x00\x00")))
+	c.put("raw/b.vcf.gz", enafake.Gzip(t, []byte("##fileformat=VCFv4.2\n")))
+	list := c.put("raw/list.csv", []byte("path,sample,format\na.bam,S1,bam\nb.vcf.gz,S1,vcf\n"))
+	if code, stdout, stderr := c.adopt("--source", "ega", "--experiment", "EGAD1", "--manifest", list); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	for range 2 {
+		code, stdout, stderr := c.verify("--config", c.conf, "--deep")
+		if code != verifier.ExitOK {
+			t.Fatalf("exit %d for files that nobody touched\n%s%s", code, stdout, stderr)
+		}
+		contains(t, stdout, "2 verified")
+	}
+}
+
 func TestAdoptOfFilesGivenOneByOne(t *testing.T) {
 	c := newCLI(t, publicEGA)
 	data := enafake.Gzip(t, enafake.FASTQ("S1", 20, 50, 'A'))

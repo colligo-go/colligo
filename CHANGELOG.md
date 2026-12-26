@@ -60,6 +60,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- `verify --deep` and `verify --scrub` no longer fail an intact BAM that `adopt` took, exit 3 with `format_declared`. They reused what the study kept of its container, which does not say what is inside, and compared the declared format with nothing.
 - `check --source` and `get` fail a run with fewer reads than its source declares when the source declares no bases for it, exit 3 with `count_mismatch`. It was only the advisory `read_count_unexplained`, which said that the bases agree with the source. A run whose every file has the published MD5 keeps the advisory.
 - `[experiments.44]` holds for `gencode:v44` and `gencode:GENCODE 44` as it does for `gencode:44`.
 - `[experiments.gse12345]` holds for the experiment `GSE12345`, as the accession does on the command line. The section was accepted and then ignored without a word. Two sections that differ only in letter case are refused, with the line of the second.

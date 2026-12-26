@@ -72,6 +72,21 @@ func TestFactsOfAnOlderExtractorAreNotReusable(t *testing.T) {
 	}
 }
 
+func TestAContentThatNoFactNamesIsReadAgain(t *testing.T) {
+	for name, data := range map[string][]byte{
+		"a BAM":           bgzf(t, []byte("BAM\x01\x00\x00\x00\x00\x00\x00\x00\x00"), true),
+		"unknown content": gz(t, []byte("neither a read nor a sequence\n")),
+	} {
+		full, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if Reusable(full.Facts) {
+			t.Errorf("%s: only its container has a fact, and a read without extractors would not know that it holds %s", name, full.Content)
+		}
+	}
+}
+
 func TestWhatIsKeptOfAContentIsWhatItsReadFound(t *testing.T) {
 	full, err := Compute(context.Background(), bytes.NewReader(gz(t, makeFastq(50))), Options{Hashes: true})
 	if err != nil {
