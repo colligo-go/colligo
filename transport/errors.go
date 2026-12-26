@@ -26,7 +26,7 @@ type AuthError struct {
 }
 
 func (e *AuthError) Error() string {
-	return fmt.Sprintf("%s: access refused (status %d); check the credential", e.Endpoint, e.Status)
+	return fmt.Sprintf("%s: access refused (status %d); check the credential, or try again later when the source is public", e.Endpoint, e.Status)
 }
 
 func (*AuthError) Severity() model.Severity { return model.Blocking }

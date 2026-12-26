@@ -248,7 +248,7 @@ func TestARestrictedStudyAsksOnlyTheHostsOfItsSources(t *testing.T) {
 	w.do(verifier.ExitOK, fetch, "--config", w.conf, "ena:PRJEB0001")
 	w.do(verifier.ExitOK, Status, "--config", w.conf)
 	w.do(verifier.ExitOK, Verify, "--config", w.conf, "--deep")
-	if said := w.do(verifier.ExitFatal, fetch, "--config", w.conf, "ena:PRJEB0403"); strings.Contains(said, "PRJEB0403") || !strings.Contains(said, "https://www.ebi.ac.uk/[REDACTED]: access refused (status 403)") {
+	if said := w.do(verifier.ExitFatal, fetch, "--config", w.conf, "ena:PRJEB0403"); strings.Contains(said, "PRJEB0403") || !strings.Contains(said, "https://www.ebi.ac.uk/[REDACTED]: access refused (status 403); check the credential, or try again later when the source is public") {
 		t.Errorf("a refusal says %s", said)
 	}
 	allowed := ena.New().Hosts()
