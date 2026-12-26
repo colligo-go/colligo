@@ -61,10 +61,7 @@ func (s *Store) checkExposure(o options) error {
 	if o.platform == "windows" {
 		return &ExposedError{Reason: "native Windows has no permissions that keep it for its owner alone; use Linux, macOS or WSL"}
 	}
-	synced := false
-	for _, name := range []secret.Name{s.name, s.file} {
-		synced = synced || Synced(name, o.exposure.SyncedFolders)
-	}
+	synced := s.isSynced(o)
 	switch {
 	case synced && !o.exposure.SyncedFolder:
 		return &ExposedError{Reason: "it is in a folder that is copied to a cloud; move it out, or --allow-synced-path goes on and is recorded"}
@@ -88,6 +85,10 @@ func (s *Store) checkExposure(o options) error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) isSynced(o options) bool {
+	return Synced(s.name, o.exposure.SyncedFolders) || Synced(s.file, o.exposure.SyncedFolders)
 }
 
 // Synced reports whether name is in a folder that is copied to a cloud: one

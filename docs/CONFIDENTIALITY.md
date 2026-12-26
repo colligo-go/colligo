@@ -168,7 +168,7 @@ On opening a restricted study:
 
 On opening and in `doctor`, the study path is compared, part by part and without regard to letter case, against known cloud-sync patterns (`Dropbox`, `Google Drive`, `OneDrive`, `iCloud Drive`, `Sync`, `Nextcloud`, and the folders of `COLLIGO_SYNC_DIRS`, separated as in `PATH`).
 
-Restricted study inside one of them → **error**. Override `--allow-synced-path`, recorded.
+Restricted study inside one of them → **error**. Override `--allow-synced-path`, recorded. A public study is opened, with a warning: nothing leaks, but a copy taken while the database is written may be one that no longer opens.
 
 This is not paranoia: it is the most common vector of accidental leakage of research data.
 
