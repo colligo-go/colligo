@@ -118,6 +118,41 @@ func TestADiskThatIsFullOrRefusesAFileIsSaid(t *testing.T) {
 	}
 }
 
+func TestWhatIsStillToComeIsSaidAndIsNoFault(t *testing.T) {
+	name, st := studyWith(t, 0)
+	run, err := st.BeginRun(context.Background(), store.RunMeta{Step: "fetch", ArgvShape: "fetch <arg>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beside, err := store.Open(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer beside.Close()
+	roomy := disk{FS: fsaccess.OS{}, space: fsaccess.Space{Free: 9e9, Total: 10e9}}
+	for what, c := range map[string]struct {
+		o     Options
+		id    string
+		state State
+		says  string
+	}{
+		"a folder that no command made": {Options{DB: name.Dir().Join(secret.NewName("later")).Join(name.Base()), FS: roomy}, "folder", NotChecked, "is not there yet: fetch and adopt make it"},
+		"a file without a size":         {Options{DB: name, FS: roomy, Study: beside}, "disk_space", OK, "still to download, in 1 file, 1 of them without a declared size"},
+		"a fetch in another process":    {Options{DB: name, FS: roomy, Study: beside}, "earlier_run", OK, "a fetch is running now"},
+	} {
+		r, err := Examine(context.Background(), c.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := find(t, r, c.id); got.State != c.state || !strings.Contains(got.Detail, c.says) {
+			t.Errorf("%s: %+v, want %s with %q", what, got, c.state, c.says)
+		}
+	}
+	if err := run.End(verifier.ExitOK); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestADatabaseThatDidNotOpenIsExplainedWithoutItsName(t *testing.T) {
 	name, _ := studyWith(t, 1)
 	hidden := secret.NewName("/" + sentineltest.Text)
