@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -281,7 +282,7 @@ func modesOf(held []store.FileRecord, found map[store.FileID][]store.OpenDiscrep
 			break
 		}
 		modes[c.index] = Deep
-		file, err := fsaccess.Open(held[c.index].Name.Raw)
+		file, err := openRegular(held[c.index].Name)
 		if err != nil {
 			continue
 		}
@@ -447,11 +448,22 @@ func expected(d store.Declared) verifier.Expected {
 // ErrChanged is a file that another program wrote while it was read.
 var ErrChanged = errors.New("it changed during the read, so the read describes no single version of it")
 
+func openRegular(name secret.Name) (*os.File, error) {
+	info, err := fsaccess.Stat(name.Raw)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("it is not a regular file")
+	}
+	return fsaccess.Open(name.Raw)
+}
+
 // ReadOnce reads a file once, on one descriptor, and returns its facts and the
 // baseline that read stands for. With reuse no extractor runs. A stat that
 // differs before and after the read is ErrChanged.
 func ReadOnce(ctx context.Context, name secret.Name, declared string, reuse bool) (facts.Result, store.Baseline, error) {
-	file, err := fsaccess.Open(name.Raw)
+	file, err := openRegular(name)
 	if err != nil {
 		return facts.Result{}, store.Baseline{}, fmt.Errorf("cannot be opened: %w", err)
 	}

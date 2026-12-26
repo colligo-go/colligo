@@ -60,6 +60,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- A pipe in the place of a file of a study, or of `.colligo-canary`, is an error. `verify` and `adopt` waited for ever for someone to write to it, and Ctrl-C did not stop them.
 - A source that answers 403 no longer has only `check the credential` as advice: a public source that is busy answers it too, and the message also says to try again later.
 - `verify --deep` and `verify --scrub` no longer fail an intact BAM that `adopt` took, exit 3 with `format_declared`. They reused what the study kept of its container, which does not say what is inside, and compared the declared format with nothing.
 - `check --source` and `get` fail a run with fewer reads than its source declares when the source declares no bases for it, exit 3 with `count_mismatch`. It was only the advisory `read_count_unexplained`, which said that the bases agree with the source. A run whose every file has the published MD5 keeps the advisory.
