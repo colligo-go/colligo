@@ -200,6 +200,8 @@ jobs:
           - { target: FuzzValidateFastq, package: ./internal/format }
           - { target: FuzzValidateFasta, package: ./internal/format }
           - { target: FuzzValidateGTF, package: ./internal/format }
+          - { target: FuzzValidateCIF, package: ./internal/format }
+          - { target: FuzzValidatePDB, package: ./internal/format }
           - { target: FuzzCollectorChunking, package: ./internal/identity }
           - { target: FuzzParse, package: ./internal/config }
           - { target: FuzzList, package: ./internal/md5sum }

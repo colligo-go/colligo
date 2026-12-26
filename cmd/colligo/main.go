@@ -42,7 +42,8 @@ commands:
   attest     compare the files of a folder with the manifest that came with
              them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
-  identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
+  identify   name a FASTA, GTF, CIF or PDB by its content: seqcol digest,
+             GENCODE header, entry of an archive, official checksum
   compat     say whether files share their coordinates: the names and lengths
              of the sequences of a FASTA, .fai, BAM, VCF, GTF, GFF3 or BED
   fetch      download runs of ENA and ENCODE and releases of GENCODE into a
@@ -154,7 +155,7 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 	s.presentation.bind(fs)
 	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures; nothing is hidden")
 	fs.BoolVar(&s.recursive, "recursive", false, "descend into subdirectories")
-	fs.StringVar(&s.format, "format", "", "declare the format: fastq, fasta, gtf, gzip or bgzf")
+	fs.StringVar(&s.format, "format", "", "declare the format: fastq, fasta, gtf, cif, pdb, gzip or bgzf")
 	fs.IntVar(&s.jobs, "jobs", 2, "files read at the same time")
 	fs.StringVar(&s.filesFrom, "files-from", "", "read the paths to check from this file, one per line; - reads them from standard input")
 	if !structureOnly {

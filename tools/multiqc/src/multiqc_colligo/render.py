@@ -117,7 +117,7 @@ def files_table(views):
         numeric=(3, 5, 6, 7, 8),
     ) + (
         '<p class="colligo-dim">Reads and Bases are what Colligo counted in the one read of each FASTQ file. '
-        "They are blank for a file that was not read whole (<code>--quick</code>), for FASTA and GTF, and for a file that was unreadable or invalid. "
+        "They are blank for a file that was not read whole (<code>--quick</code>), for any format but FASTQ, and for a file that was unreadable or invalid. "
         "A report written before the report carried them shows the reads of the pair check, for paired files only.</p>"
     )
 

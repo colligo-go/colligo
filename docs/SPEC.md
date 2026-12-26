@@ -332,13 +332,14 @@ Fact kinds of v1:
 | ------------- | ------------------------------------------------------------ |
 | `digests`     | MD5, SHA-256, size                                           |
 | `bsd_sum`     | the checksum of the command `sum -r`: 16 bits (`sum`) and the count of blocks of 1 KiB (`blocks`). Taken only when the source declares one |
-| `structure`   | detected format, valid or not, reason, offset of the problem; `no_final_newline` when the last line has no line break |
-| `records`     | count of records and bases, length histogram                 |
+| `structure`   | detected format, valid or not, reason, offset of the problem; `no_final_newline` when the last line has no line break; `ended` when a CIF or a PDB file shows its own end (`RELIABILITY.md` M4) |
+| `records`     | count of records and bases, length histogram; of a structure, the count of atoms |
 | `read_ends`   | first and last read ID, without pair suffix; `mate`, 1 or 2 when every read says it is that mate, else 0; `reads`, BLAKE3 of the first 1,000 sequences, empty when they hold no called base |
 | `read_order`  | BLAKE3 of every read ID in file order, without pair suffix, each followed by `\n` |
 | `seq_names`   | sampled sequence names; inferred chromosome convention; `repeated`, the first name a FASTA gives to two sequences |
 | `seqcol`      | Sequence Collection digest, the digest of `names`, `lengths` and `sequences`, `coord_digest`, the one of `sorted_name_length_pairs`, and the count of sequences |
 | `gtf_header`  | pragmas of the GTF/GFF3 header                               |
+| `entry`       | the entry of an archive that a CIF or a PDB file says it is: `id`, `revision` and `date`. Absent when it says none |
 | `read_header` | instrument, run, flowcell and lanes observed in the read IDs |
 | `barcode`     | where the T after a 10x barcode and its UMI begins: `after_umi_10`, the reads of 28 bases or more and how many have T at 27 and 28; `after_umi_12`, the ones of 31 or more and how many have T at 29 to 31 but not at both 27 and 28 |
 | `matrix`      | (postponed, `BACKLOG.md`) column names, row count, gene ID namespace |
@@ -1124,7 +1125,7 @@ The adapter of the ENCODE portal, for the FASTQ files of an experiment (session 
 
 Every command and flag of the two tables exists, except where its row says otherwise. The "Slice" column says when each one arrived (`ROADMAP.md`). `colligo <command> -h` lists the flags of a command.
 
-`--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
+`--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `cif`, `pdb`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
 
 **Light door** — no database, no TOML, no state. It does not import `store`.
 
@@ -1244,14 +1245,14 @@ The `--json` document of `get` (`internal/render/json.GetSchemaVersion`, 1) is a
 
 ### `identify`
 
-`colligo identify [--json] [--files-from <file>] <path>...` reads each file once and names it by its content. No database, no TOML; it does not import `store`. Three signals can name a file, from the weakest to the strongest: the header of a GENCODE GTF (`declared`), the digest of a sequence collection and the checksum its source published (`identified`).
+`colligo identify [--json] [--files-from <file>] <path>...` reads each file once and names it by its content. No database, no TOML; it does not import `store`. Three signals can name a file, from the weakest to the strongest: what the file says of itself, in the header of a GENCODE GTF or as the entry of a structure (`declared`), the digest of a sequence collection and the checksum its source published (`identified`).
 
 **Status.**
 
 | `status`         | Meaning                                                                                                                                  | Exit |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `identified`     | the content matches something official: an entry of the checksum table or of the table of sequence collections                          | 0    |
-| `declared`       | the file says what it is, in a GENCODE header, and nothing in the content contradicts it. A header can be edited: this is not a proof   | 0    |
+| `declared`       | the file says what it is, in a GENCODE header or as an entry of an archive, and nothing in the content contradicts it. A file can be edited: this is not a proof | 0    |
 | `conflict`       | the header says GENCODE and the content says otherwise                                                                                   | 3    |
 | `not_identified` | no signal names the file, or it is a format that has no identity to derive. Not an error                                                 | 0    |
 | `invalid`        | the file, or its gzip or BGZF container, has a structural problem: a truncated or broken file must not look like an answer               | 3    |
@@ -1270,6 +1271,8 @@ The `##description` line of GENCODE (`evidence-based annotation of the human gen
 
 A GTF without the line is `not_identified`: that includes an Ensembl GTF (`#!genome-build`), whose release is not in the header, a header with `##provider: GENCODE` but no release, a header whose description comes after the limit and a description that comes after the first feature. No table names an Ensembl GTF either (§17, "Resolved in Slice 7").
 
+**CIF and PDB.** The file of a structure says which entry of an archive it is, and the validator keeps it in the `entry` fact: of a CIF, `_entry.id` and the last row of `_pdbx_audit_revision_history` whose content is the `Structure model`, with its revision (`4.3`) and its date; of a PDB file, the four characters of `HEADER` and the date of the first `REVDAT`, since the format has no number for the revision. Such a file is `declared`, as a GENCODE header is, and one without an entry is `not_identified`: a model of a program, a crystal of a small molecule, a dictionary. The archive publishes no checksum, so no table names the exact file.
+
 **FASTA.** For a FASTA, plain or inside gzip or BGZF, the same read that validates the structure produces the **Sequence Collection digest** of GA4GH Refget Sequence Collections v1.0.0, level 0:
 
 - `names`: the first word of each header, in file order.
@@ -1285,7 +1288,7 @@ The digest is compared with the embedded table of known references (`identity.Kn
 
 Before any digest is trusted, `identity.Verify` checks the `sha512t24u` known vectors, like `checksum.Verify` does for the hashes, and the embedded checksum table. A file that changes during the read is `unreadable`, never identified.
 
-`--json` writes its own document, with its own `schema_version` (today 1, since `identify` is not released yet and these fields were added before it was), independent of the one of `check`: `files[]` (`path`, `status`, `content`, `size`, `seqcol` with `digest`, `names_digest`, `lengths_digest`, `sequences_digest`, `coord_digest` and `sequences`, `reference` with `name`, `digest` and `source`, `checksum` with `name`, `file`, `md5`, `origin` and `retrieved`, `gencode` with `label`, `release`, `organism`, `assembly`, `ensembl` and `date`, `reason`) and `exit_code`. `status` is `identified`, `declared`, `conflict`, `not_identified`, `invalid` or `unreadable`. `identify` raises no assertion, so the `internal/diagnoses/` catalogue has no entry for it: its `reason` is the sentence.
+`--json` writes its own document, with its own `schema_version` (today 1, since `identify` is not released yet and these fields were added before it was), independent of the one of `check`: `files[]` (`path`, `status`, `content`, `size`, `seqcol` with `digest`, `names_digest`, `lengths_digest`, `sequences_digest`, `coord_digest` and `sequences`, `reference` with `name`, `digest` and `source`, `checksum` with `name`, `file`, `md5`, `origin` and `retrieved`, `gencode` with `label`, `release`, `organism`, `assembly`, `ensembl` and `date`, `entry` with `id`, `revision` and `date`, `reason`) and `exit_code`. `status` is `identified`, `declared`, `conflict`, `not_identified`, `invalid` or `unreadable`. `identify` raises no assertion, so the `internal/diagnoses/` catalogue has no entry for it: its `reason` is the sentence.
 
 ### `compat`
 
@@ -1334,7 +1337,7 @@ Implemented in Slice 2. The same rule as the output: Colligo may help to read wh
 
 **Forms.**
 
-1. **Paths and folders**, as before: a folder is read whole, `--recursive` descends into subfolders. A path named more than once, by two arguments, by a folder and an argument or by a list, is one file, checked once, with every place that named it (`request.Merge`): read twice, it would compete with itself for its mate (`RELIABILITY.md` M5). Two paths are the same when their absolute forms are, whatever `.` and `..` they hold; two links to one file are two paths. In a folder, a file is checked when its content is one of the formats Colligo names, or when its name says it should be one: `.fastq`, `.fa`, `.gtf` and the like, with or without `.gz`, a compressed name over content that is not compressed, and any of these followed by `.part`. Every other file is skipped, counted in the footer and listed by `--verbose`: a README, a VCF, a table, a compressed file whose content is none of the formats. A pipe, a socket or a device is skipped without being opened. The files colligo writes are not counted. An argument that does not exist is `read_failed` (exit 2) and the others are still checked; when none of them exists, nothing is read and the exit code is 1.
+1. **Paths and folders**, as before: a folder is read whole, `--recursive` descends into subfolders. A path named more than once, by two arguments, by a folder and an argument or by a list, is one file, checked once, with every place that named it (`request.Merge`): read twice, it would compete with itself for its mate (`RELIABILITY.md` M5). Two paths are the same when their absolute forms are, whatever `.` and `..` they hold; two links to one file are two paths. In a folder, a file is checked when its content is one of the formats Colligo names, or when its name says it should be one: `.fastq`, `.fa`, `.gtf`, `.cif`, `.pdb` and the like, with or without `.gz`, a compressed name over content that is not compressed, and any of these followed by `.part`. Every other file is skipped, counted in the footer and listed by `--verbose`: a README, a VCF, a table, a compressed file whose content is none of the formats. A pipe, a socket or a device is skipped without being opened. The files colligo writes are not counted. An argument that does not exist is `read_failed` (exit 2) and the others are still checked; when none of them exists, nothing is read and the exit code is 1.
 2. **`--files-from <file>`**: one path per line; blank lines and lines starting with `#` are skipped, a UTF-8 byte order mark and Windows line endings are accepted, and surrounding spaces are removed (a file whose name starts with `#` is written `./#name`). A relative path is relative to the folder of the list; `-` reads the list from standard input (`find … | colligo check --files-from -`), with paths relative to the working directory. A path listed twice is read once and keeps every line. A line whose file does not exist is `read_failed` (exit 2) with `list line N` in the report, and the other files are still checked, as with a samplesheet. Lines are counted as an editor shows them.
    - Usage errors (exit 1), nothing read: a list that does not exist; a line that names a folder (whether to descend is the guess Colligo does not make: list the files or give the folder as an argument); a line with binary content or longer than 1 MiB (a data file given as a list); a list that names no file.
    - `identify --files-from` follows the same rules: the files are the arguments followed by the list, a path listed twice is identified once, and a line whose file does not exist is `unreadable` (exit 2) with `list line N` in the reason. The list is resolved by the same `internal/request/` resolver.
@@ -1389,7 +1392,7 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 
 **`colligo explain <id>`** prints the long explanation of a diagnosis: what it means, why it happens, what to do and how to confirm. It reads the `internal/diagnoses/` catalogue, which has a long text for every entry (a test fails when one has none), and needs no network. An unknown id is a usage error (exit 1) that lists the similar ids. The report ends with the command for each failed assertion.
 
-**Tests.** Golden files: each case (verified, blocking, advisory, not declared, not checked, unreadable, a samplesheet with swapped mates, and `identify` of a FASTA and of a GTF) has its expected text recorded, with colour off and on, so any change of the text shows in the diff of the pull request; the elapsed time is normalised to `<time>`. The input cases (a link accepted, an accession deduced, a list with a missing line for `check` and for `identify`, an SRA archive, a samplesheet with `--source` verified and with swapped lines, mates whose reads are reordered in the middle) have text and `--json` goldens, and the usage errors (two runs to deduce from, a study file name, a link that is not the ENA's or has no accession, an unknown flag, no path, a spreadsheet as samplesheet, a list with a samplesheet, an `identify` list that does not exist or names no file) have goldens of stderr and exit code. `--json` has a golden test of its own, which the styling must never change, and a test checks that the colour output is the plain output with escapes added. The summary table of several runs is covered by unit tests of `internal/render/text`, which build the report by hand.
+**Tests.** Golden files: each case (verified, blocking, advisory, not declared, not checked, unreadable, a samplesheet with swapped mates, and `identify` of a FASTA, of a GTF and of the entry of a structure) has its expected text recorded, with colour off and on, so any change of the text shows in the diff of the pull request; the elapsed time is normalised to `<time>`. The input cases (a link accepted, an accession deduced, a list with a missing line for `check` and for `identify`, an SRA archive, a samplesheet with `--source` verified and with swapped lines, mates whose reads are reordered in the middle) have text and `--json` goldens, and the usage errors (two runs to deduce from, a study file name, a link that is not the ENA's or has no accession, an unknown flag, no path, a spreadsheet as samplesheet, a list with a samplesheet, an `identify` list that does not exist or names no file) have goldens of stderr and exit code. `--json` has a golden test of its own, which the styling must never change, and a test checks that the colour output is the plain output with escapes added. The summary table of several runs is covered by unit tests of `internal/render/text`, which build the report by hand.
 
 **Heavy door** — study with a database.
 

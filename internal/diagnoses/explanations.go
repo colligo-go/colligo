@@ -60,7 +60,7 @@ var explanations = map[string]Explanation{
 	StructureInvalid: {
 		Means:   "The file is the right kind of file, but its inside is broken: it ends too early or holds damaged records.",
 		Why:     "Usually an interrupted download or copy, a disk that filled up while writing, or a compression error. Many tools accept such a file silently and give results that look fine but rest on part of the data.",
-		Do:      "Download or copy the file again. Do not analyse the damaged one. A FASTA or a GTF whose last line has no line break fails too, because a file cut in the middle of a line looks the same: if you made the file and know it is whole, add the line break with 'echo >> file.fa'.",
+		Do:      "Download or copy the file again. Do not analyse the damaged one. A FASTA or a GTF whose last line has no line break fails too, because a file cut in the middle of a line looks the same: if you made the file and know it is whole, add the line break with 'echo >> file.fa'. So does a file of the PDB without its END record, or a CIF without the # that ends each of its other categories.",
 		Confirm: "For a gzip file, 'gzip -t file.gz' prints an error such as 'unexpected end of file' when it is cut. For FASTQ, the number of lines must be a multiple of 4: 'zcat file.gz | wc -l'.",
 	},
 	SequenceNameRepeated: {
@@ -76,15 +76,15 @@ var explanations = map[string]Explanation{
 		Confirm: "Print the last 28 bytes: 'tail -c 28 file.fastq.gz | od -An -tx1'. With the block they are 1f 8b 08 04 00 00 00 00 00 ff 06 00 42 43 02 00 1b 00 03 00 00 00 00 00 00 00 00 00; anything else means it is missing.",
 	},
 	FinalNewlineMissing: {
-		Means:   "The last line of the file does not end in a line break. The last record is whole: in a FASTQ the last quality line is as long as its sequence, and in a FASTA or a GTF a checksum, the declared size or the gzip around it shows that nothing was cut.",
-		Why:     "Some programs do not end the last line. A FASTA or a GTF without the line break and without anything that shows it is whole is reported as structure_invalid instead, because a file cut in the middle of a line looks the same.",
+		Means:   "The last line of the file does not end in a line break. The last record is whole: in a FASTQ the last quality line is as long as its sequence, and in any other format a checksum, the declared size or the gzip around it shows that nothing was cut.",
+		Why:     "Some programs do not end the last line. A file of another format without the line break and without anything that shows it is whole is reported as structure_invalid instead, because a file cut in the middle of a line looks the same.",
 		Do:      "Nothing, to use the file alone. Before joining files with cat, add the line break, or the last line and the first line of the next file become one line.",
 		Confirm: "'tail -c 1 file | od -An -c' prints \\n when the line break is there.",
 	},
 	FormatUnknown: {
 		Means:   "Colligo could not tell what kind of data the file holds.",
-		Why:     "The file is not FASTQ, FASTA or GTF, which are the formats this version understands, or it is empty, or it is damaged at its start.",
-		Do:      "If you know the format, say it with --format (fastq, fasta, gtf, gzip or bgzf). Otherwise check where the file came from.",
+		Why:     "The file is not FASTQ, FASTA, GTF, CIF or PDB, which are the formats this version understands, or it is empty, or it is damaged at its start.",
+		Do:      "If you know the format, say it with --format (fastq, fasta, gtf, cif, pdb, gzip or bgzf). Otherwise check where the file came from.",
 		Confirm: "Read the first lines ('head file', or 'zcat file.gz | head'): FASTQ records start with @ and FASTA records start with >.",
 	},
 	InputPartial: {

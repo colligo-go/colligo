@@ -45,3 +45,11 @@ func FuzzValidateFasta(f *testing.F) {
 func FuzzValidateGTF(f *testing.F) {
 	fuzzValidator(f, gtfValidator{}, "#h\n1\ta\tb\t1\t2\t.\t+\t.\tx\n", "1\ta\n", "\n\n")
 }
+
+func FuzzValidateCIF(f *testing.F) {
+	fuzzValidator(f, cifValidator{}, entryCIF, "data_x\nloop_\n_a\n1\n", "data_x\nsave_y\n_a 'b'\nsave_\n", "data_x\n_a\n;b\n;", "loop_", "'")
+}
+
+func FuzzValidatePDB(f *testing.F) {
+	fuzzValidator(f, pdbValidator{}, entryPDB, atomsPDB, "MODEL 1\nEND", "ATOM", "REVDAT")
+}

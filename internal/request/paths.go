@@ -124,7 +124,7 @@ func looksLikeData(name secret.Name) bool {
 	n, _ := io.ReadFull(f, head)
 	container, content := format.Sniff(head[:n])
 	switch content {
-	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
+	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentCIF, format.ContentPDB, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
 		return true
 	}
 	nameContainer, nameContent := format.FromName(name.WithoutSuffix(partialSuffix))

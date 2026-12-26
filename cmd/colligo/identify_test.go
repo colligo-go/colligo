@@ -91,6 +91,33 @@ const cliGencodeHeader = "##description: evidence-based annotation of the human 
 
 const cliGencodeGene = "\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\"; gene_name \"DDX11L2\"; level 2;\n"
 
+const cliCIF = `data_4HHB
+# 
+_entry.id   4HHB 
+# 
+loop_
+_pdbx_audit_revision_history.data_content_type 
+_pdbx_audit_revision_history.major_revision 
+_pdbx_audit_revision_history.minor_revision 
+_pdbx_audit_revision_history.revision_date 
+'Structure model' 1 0 1984-07-17 
+'Structure model' 4 3 2026-08-12 
+# 
+loop_
+_atom_site.group_PDB 
+_atom_site.id 
+_atom_site.Cartn_x 
+ATOM   1 19.323 
+HETATM 2 7.112  
+# 
+`
+
+const cliPDB = `HEADER    OXYGEN TRANSPORT                        07-MAR-84   4HHB              
+REVDAT   9   12-AUG-26 4HHB    1       REMARK                                   
+ATOM      1  N   VAL A   1      19.323  29.727  42.781  1.00 49.05           N  
+END                                                                             
+`
+
 func TestIdentifyGtfEndToEndThroughTheCommand(t *testing.T) {
 	dir := t.TempDir()
 	declared := []byte(cliGencodeHeader + "chr1" + cliGencodeGene)

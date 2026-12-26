@@ -276,6 +276,24 @@ func TestDetection(t *testing.T) {
 		"##description: evidence\n":    ContentGTF,
 		"# a\n##provider: GENCODE\r\n": ContentGTF,
 
+		entryCIF: ContentCIF,
+		"#---\n#$Date: 2016-03-24 $\n\ndata_4500000\r\nloop_\r\n_publ_author_name\r\n": ContentCIF,
+		"DATA_x\nSAVE_y\n":                         ContentCIF,
+		"data_mmcif.dic\n\n\n_datablock.id a\n":    ContentCIF,
+		"data_a\ndata_b\n":                         ContentCIF,
+		"data_4HHB":                                ContentUnknown,
+		"data_id\tvalue\n_a\n":                     ContentUnknown,
+		"data_id\nfirst line of a table\n":         ContentUnknown,
+		"_entry.id 4HHB\n":                         ContentUnknown,
+		"#\\#CIF_2.0\ndata_core\n_a 1\n":           ContentUnknown,
+		entryPDB:                                   ContentPDB,
+		atomsPDB:                                   ContentPDB,
+		atomsPDB[:83]:                              ContentPDB,
+		"HETATM    1  C   ACE A   1":               ContentPDB,
+		"\r\nCRYST1   63.150\r\n\r\nMODEL 1\r\n":   ContentPDB,
+		"REMARK of the author\nand another line\n": ContentUnknown,
+		"ROOT\nATOM      1  C\n":                   ContentUnknown,
+
 		"@SQ\tSN:chr1\tLN:248956422\n":        ContentSAM,
 		"@HD\tVN:1.6\tSO:coordinate\n":        ContentSAM,
 		"@SQ1:30:FC\nACGT\n+\nFFFF\n":         ContentFastq,
@@ -299,6 +317,14 @@ func TestFromNameAndPairKey(t *testing.T) {
 	c, f := FromName(secret.NewName("dir/x.fastq.gz"))
 	if c != ContainerGzip || f != ContentFastq {
 		t.Errorf("%s %s", c, f)
+	}
+	for name, want := range map[string]string{
+		"4hhb.cif": "none cif", "pdb_00004hhb_xyz_v4-3.cif.gz": "gzip cif", "model.MMCIF": "none cif", "4hhb.pdb.gz": "gzip pdb",
+		"pdb4hhb.ent.gz": "gzip ", "r4hhbsf.ent": "none ", "4hhb.pdb1.gz": "gzip ",
+	} {
+		if container, content := FromName(secret.NewName(name)); container+" "+content != want {
+			t.Errorf("%s: %s %s, want %s", name, container, content, want)
+		}
 	}
 	type want struct {
 		mate int
@@ -498,9 +524,9 @@ func TestFastaCRLF(t *testing.T) {
 }
 
 func TestOneEnormousLineNeverFillsMemory(t *testing.T) {
-	for name, v := range map[string]FormatValidator{"fasta": fastaValidator{}, "fastq": fastqValidator{}, "gtf": gtfValidator{}} {
+	for name, v := range map[string]FormatValidator{"fasta": fastaValidator{}, "fastq": fastqValidator{}, "gtf": gtfValidator{}, "cif": cifValidator{}, "pdb": pdbValidator{}} {
 		e := v.NewExtractor()
-		first := map[string]string{"fasta": ">chr1\n", "fastq": "@r\n", "gtf": ""}[name]
+		first := map[string]string{"fasta": ">chr1\n", "fastq": "@r\n", "gtf": "", "cif": "data_x\n_a ", "pdb": "REMARK "}[name]
 		e.Write([]byte(first))
 		block := bytes.Repeat([]byte("A"), 1<<20)
 		for i := 0; i < 64; i++ {
@@ -513,6 +539,10 @@ func TestOneEnormousLineNeverFillsMemory(t *testing.T) {
 		case *fastqExtractor:
 			kept = cap(x.lines.carry)
 		case *gtfExtractor:
+			kept = cap(x.lines.carry)
+		case *cifExtractor:
+			kept = cap(x.lines.carry)
+		case *pdbExtractor:
 			kept = cap(x.lines.carry)
 		}
 		if kept > 2*maxKeptLine {

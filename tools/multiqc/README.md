@@ -52,7 +52,7 @@ A skipped assertion, a count the source does not declare (`not declared`) and a 
 
 ### Limits
 
-- **Reads** and **Bases** are the `reads` and `bases` of each file in the report: what Colligo counted in the one read of a FASTQ. They are blank (never 0) for a file that was not read whole (`--quick`), for FASTA and GTF, and for a file that was unreadable or invalid. A report written before the report carried them shows, for paired files only, the count of the pair check (`pair_count`) as Reads, and no Bases.
+- **Reads** and **Bases** are the `reads` and `bases` of each file in the report: what Colligo counted in the one read of a FASTQ. They are blank (never 0) for a file that was not read whole (`--quick`), for any format but FASTQ, and for a file that was unreadable or invalid. A report written before the report carried them shows, for paired files only, the count of the pair check (`pair_count`) as Reads, and no Bases.
 - MultiQC skips files larger than its `log_filesize_limit` (50 MB by default).
 
 ## Plugin now, MultiQC later

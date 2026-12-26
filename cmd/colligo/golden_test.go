@@ -317,6 +317,9 @@ func goldenCases() []goldenCase {
 			}}}
 			return identifyRun(table, []string{path})
 		}},
+		{"identify-entries", func(t *testing.T, dir string) goldenRun {
+			return identifyRun(identity.Table{}, []string{put(t, dir, "4hhb.cif", []byte(cliCIF)), put(t, dir, "4hhb.pdb", []byte(cliPDB))})
+		}},
 		{"compat-fits", compatCase("annotation.gtf", "genome.fa", "genome.fa.fai")},
 		{"compat-does-not-fit", compatCase("genome.fa", "ensembl.vcf", "older.vcf", "peaks.bed", "annotation.gtf")},
 		{"compat-without-coordinates", compatCase("genome.fa", "reads.fastq")},

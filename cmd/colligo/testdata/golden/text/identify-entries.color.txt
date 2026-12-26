@@ -1,0 +1,20 @@
+[33m! NOT CONFIRMED[0m  2 files: 2 declared  [2mexit 0[0m
+
+[33m! 4hhb.cif[0m[2m  declared[0m
+  [2mfile says[0m  entry 4HHB
+  [2mrevision [0m  4.3
+  [2mdate     [0m  2026-08-12
+  [2mnote     [0m  the file declares entry 4HHB, revision 4.3, and a file can be edited: no official checksum matches this one
+
+[33m! 4hhb.pdb[0m[2m  declared[0m
+  [2mfile says[0m  entry 4HHB
+  [2mdate     [0m  2026-08-12
+  [2mnote     [0m  the file declares entry 4HHB, and a file can be edited: no official checksum matches this one
+
+[1mChecked[0m
+  [32m✓[0m MD5 of 2 files against the official checksums Colligo carries
+
+[1mNot checked[0m
+  [2m–[0m that 2 files are the entries they declare: only a matching official checksum proves it
+
+[2m2 files: 2 declared · 717 B · <time>[0m

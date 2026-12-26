@@ -77,6 +77,8 @@ func TestUTF8BOMAtTheStartIsSniffedButRejected(t *testing.T) {
 		ContentFastq: "@r1\nAC\n+\nII\n",
 		ContentFasta: ">s\nAC\n",
 		ContentGTF:   gtfLine(9, 0) + "\n",
+		ContentCIF:   "data_x\n_a 1\n",
+		ContentPDB:   atomsPDB,
 	}
 	for label, body := range cases {
 		data := "\xef\xbb\xbf" + body

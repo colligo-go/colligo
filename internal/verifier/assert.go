@@ -173,6 +173,7 @@ type structureFact struct {
 	Offset         int64  `json:"offset"`
 	Blank          int64  `json:"trailing_blank_lines"`
 	NoFinalNewline bool   `json:"no_final_newline,omitempty"`
+	Ended          bool   `json:"ended,omitempty"`
 	EOFBlock       *bool  `json:"eof_block,omitempty"`
 }
 
@@ -184,7 +185,7 @@ func (s *structureFact) verdict(whole bool) (valid bool, observed string) {
 	switch {
 	case !s.Valid:
 		return false, fmt.Sprintf("%s (at byte %d)", s.Reason, s.Offset)
-	case s.NoFinalNewline && s.Format != format.ContentFastq && !whole:
+	case s.NoFinalNewline && !s.Ended && s.Format != format.ContentFastq && !whole:
 		return false, "the last line has no line break, as in a file cut short"
 	}
 	return true, "valid"
@@ -268,7 +269,7 @@ func structureStage(file secret.Name, res facts.Result, declared, confirmedBy st
 	if container != nil && container.EOFBlock != nil {
 		out = append(out, eofBlockAssertion(*container.EOFBlock, confirmedBy))
 	}
-	if content != nil {
+	if content != nil && !content.Ended {
 		observed := "present"
 		if content.NoFinalNewline {
 			observed = "absent"

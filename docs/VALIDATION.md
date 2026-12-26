@@ -277,6 +277,24 @@ On 2026-12-26 the folders of the families of twelve releases, 2.0 to 4.0, were r
 - **What it found.** The library and the peptides of 3.9 and of 4.0 have the same MD5: the new release changed the families, and not these two files. Some files are uploaded again long after their release, such as the library of 3.8, ten months later, so a study may hold a file that the source has swapped since; `recheck` finds it by its MD5.
 - **What was not downloaded.** The profiles and the records of 4.0, 1,710,522,577 and 30,902,108 bytes: only the first 8 KiB of each were read, to know their format.
 
+## PDB
+
+On 2026-12-26, to write the validators of CIF and PDB, 378 files were read. The 168 entries of the archive are eight well-known ones and 160 drawn at random from the 265,176 that were current: 333 MiB decompressed.
+
+| Files | Outcome |
+| --- | --- |
+| the versioned mmCIF of the 168 entries, and the PDB file of the 159 that have one | valid, each with its end |
+| 7 others of the archive: an assembly, a ligand, structure factors, a validation report, an ensemble of NMR | valid |
+| 18 of AlphaFold, PDBe, PDB-REDO, SWISS-MODEL, ModelArchive, PDB-IHM, the COD and the monomer library of CCP4 | valid |
+| 24 that gemmi 0.7.5 and Biopython 1.89 wrote of three entries | valid |
+| the dictionary of PDB-IHM, and the core one of the IUCr | the first is valid; the second is CIF 2.0, and is `format_unknown` |
+
+- **Independent counts.** gemmi counts in 376 of these files the 3,286,486 atoms that Colligo counts, file by file, and reads the same entry in each one, with the same revision and date in each CIF. It refuses the dictionary of PDB-IHM, for a frame that is there twice: Colligo does not look at that.
+- **The revision.** The one that each mmCIF says of itself is the one of its name and of the metadata of the archive, in the 168.
+- **Cuts.** The files of the archive of at most 6 MiB were cut 6,480 times, half of them at a random byte and half at a random line break. Two were not seen: a PDB file that lost only spaces after its `END`, and an mmCIF cut at byte 700, before its second loop.
+- **What is not seen.** ModelArchive, the COD, the library of CCP4 and gemmi as it comes write no `#` after each category, and a PDB file without `REVDAT` may have no `END`. When one of these is cut exactly between two lines, only a checksum shows it.
+- **Speed.** On the laptop of `TESTING.md` §7.1, one core reads 148 MB of CIF or 441 MB of PDB a second, counted decompressed.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.
