@@ -235,7 +235,7 @@ func planFiles(decl verifier.Declaration, opts Options) []planned {
 			} else if count[fsaccess.KeyOf(a.Name.Raw)] > 1 {
 				f.Err = &NameError{Run: s.Accession, Name: a.Name, Reason: "the source lists more than once"}
 			}
-			plan = append(plan, planned{file: f, request: requestFor(a, name)})
+			plan = append(plan, planned{file: f, request: requestFor(s, a, name)})
 		}
 	}
 	return plan
@@ -258,7 +258,7 @@ func unsafeName(name secret.Name) string {
 	return ""
 }
 
-func requestFor(a model.Artifact, name secret.Name) downloader.Request {
+func requestFor(s model.Sample, a model.Artifact, name secret.Name) downloader.Request {
 	container, content := format.FromName(name)
 	declared := content
 	if container != format.ContainerNone {
@@ -269,7 +269,7 @@ func requestFor(a model.Artifact, name secret.Name) downloader.Request {
 		size := a.Size
 		exp.Size = &size
 	}
-	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp}
+	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp, Identify: s.Layout == "REFERENCE"}
 }
 
 func stillToWrite(fsys fsaccess.FS, plan []planned) (int64, error) {

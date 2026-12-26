@@ -179,7 +179,7 @@ func noGencodeReason(header identity.GTFHeader) string {
 
 func gencodeContradictions(res facts.Result, header identity.GTFHeader) []string {
 	var out []string
-	switch sequenceConvention(res) {
+	switch ConventionOf(res) {
 	case "ensembl":
 		out = append(out, "the sequence names follow the Ensembl convention (1, X, MT), and GENCODE names start with chr")
 	case "mixed":
@@ -191,7 +191,9 @@ func gencodeContradictions(res facts.Result, header identity.GTFHeader) []string
 	return out
 }
 
-func sequenceConvention(res facts.Result) string {
+// ConventionOf is how the sequences of a FASTA or GTF are named: ucsc, ensembl,
+// mixed or unknown, and empty when the read found no name.
+func ConventionOf(res facts.Result) string {
 	fact, ok := res.Fact("seq_names")
 	if !ok {
 		return ""

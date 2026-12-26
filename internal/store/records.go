@@ -60,34 +60,40 @@ func (s *Store) RawResponse(ctx context.Context, source, accession string) ([]by
 }
 
 // ReferenceAsset is a row of reference_assets: a file of a reference
-// release, what it is and how sure the study is of its release.
+// release, what it is and how sure the study is of its release. Convention and
+// the digests come from its content, and are empty when it does not have them.
 type ReferenceAsset struct {
-	File       FileID
-	Experiment string
-	Kind       string
-	Assembly   string
-	Release    string
-	Confidence string
+	File        FileID
+	Experiment  string
+	Kind        string
+	Assembly    string
+	Release     string
+	Confidence  string
+	Convention  string
+	Seqcol      string
+	Coordinates string
 }
 
 // SaveReferenceAsset records the asset of a file, whose id is the asset id,
-// or updates its confidence, which is confirmed or inferred.
+// or updates its confidence, confirmed or inferred, and what its content says.
 func (r *Run) SaveReferenceAsset(ctx context.Context, a ReferenceAsset) error {
 	if a.Confidence != "confirmed" && a.Confidence != "inferred" {
 		return &SchemaError{Reason: fmt.Sprintf("release confidence %q is neither confirmed nor inferred", a.Confidence)}
 	}
 	return r.write(ctx, lazy, func(ctx context.Context, tx *sql.Tx, _ int64) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO reference_assets (id, experiment_id, asset_kind, assembly, release, release_confidence, file_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET release_confidence = excluded.release_confidence`,
-			string(a.File), a.Experiment, a.Kind, a.Assembly, nullable(a.Release), a.Confidence, string(a.File))
+		_, err := tx.ExecContext(ctx, `INSERT INTO reference_assets (id, experiment_id, asset_kind, assembly, release, release_confidence, chromosome_naming, seqcol_digest, coord_digest, file_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET release_confidence = excluded.release_confidence, chromosome_naming = excluded.chromosome_naming,
+				seqcol_digest = excluded.seqcol_digest, coord_digest = excluded.coord_digest`,
+			string(a.File), a.Experiment, a.Kind, a.Assembly, nullable(a.Release), a.Confidence, nullable(a.Convention), nullable(a.Seqcol), nullable(a.Coordinates), string(a.File))
 		return err
 	})
 }
 
 // ReferenceAssets returns the asset of each file of a reference release.
 func (s *Store) ReferenceAssets(ctx context.Context) (map[FileID]ReferenceAsset, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT file_id, experiment_id, asset_kind, assembly, coalesce(release, ''), release_confidence FROM reference_assets`)
+	rows, err := s.db.QueryContext(ctx, `SELECT file_id, experiment_id, asset_kind, assembly, coalesce(release, ''), release_confidence,
+		coalesce(chromosome_naming, ''), coalesce(seqcol_digest, ''), coalesce(coord_digest, '') FROM reference_assets`)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +101,7 @@ func (s *Store) ReferenceAssets(ctx context.Context) (map[FileID]ReferenceAsset,
 	out := map[FileID]ReferenceAsset{}
 	for rows.Next() {
 		var a ReferenceAsset
-		if err := rows.Scan(&a.File, &a.Experiment, &a.Kind, &a.Assembly, &a.Release, &a.Confidence); err != nil {
+		if err := rows.Scan(&a.File, &a.Experiment, &a.Kind, &a.Assembly, &a.Release, &a.Confidence, &a.Convention, &a.Seqcol, &a.Coordinates); err != nil {
 			return nil, err
 		}
 		out[a.File] = a

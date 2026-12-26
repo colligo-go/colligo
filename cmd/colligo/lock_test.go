@@ -223,8 +223,8 @@ func TestALockHoldsAGenomeToItsSequences(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, out, errb)
 	}
 	line := lines(t, lock)[1]
-	put(t, dir, "colligo.lock", []byte("colligo-lock 1\n"+line+" coord=0123\n"))
-	if code, out, errb := invoke("check", "--lock", lock); code != verifier.ExitOK || !strings.Contains(out, "is the one it pins, with gaps: see Not checked") || !strings.Contains(out, "coord of 1 file: the lock says it") {
+	put(t, dir, "colligo.lock", []byte("colligo-lock 1\n"+line+" release=gencode-99\n"))
+	if code, out, errb := invoke("check", "--lock", lock); code != verifier.ExitOK || !strings.Contains(out, "is the one it pins, with gaps: see Not checked") || !strings.Contains(out, "release of 1 file: the lock says it") {
 		t.Fatalf("exit %d for what this colligo cannot derive: %s%s", code, out, errb)
 	}
 	put(t, dir, "colligo.lock", []byte("colligo-lock 1\n"+line[:strings.Index(line, " seqcol=")]+" seqcol=another\n"))

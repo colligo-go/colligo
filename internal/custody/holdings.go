@@ -153,7 +153,8 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 		}
 		m.Files = append(m.Files, file)
 		if h.Asset != nil {
-			m.References = append(m.References, manifest.Reference{ID: file.ID, Kind: h.Asset.Kind, Assembly: h.Asset.Assembly, Release: h.Asset.Release, ReleaseConfidence: h.Asset.Confidence})
+			m.References = append(m.References, manifest.Reference{ID: file.ID, Kind: h.Asset.Kind, Assembly: h.Asset.Assembly, Release: h.Asset.Release, ReleaseConfidence: h.Asset.Confidence,
+				ChromosomeNaming: h.Asset.Convention, SeqcolDigest: h.Asset.Seqcol, CoordDigest: h.Asset.Coordinates})
 		}
 	}
 	return m, m.Write(out)

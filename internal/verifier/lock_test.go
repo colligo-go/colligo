@@ -96,7 +96,8 @@ func TestWhatALockSaysOfAFileIsHeldToItsContent(t *testing.T) {
 	fasta := []byte(">chr1\nACGTACGT\n>chr2\nTTTT\n")
 	reads := gzipped(t, fastqText("SRR1", 20, "ACGTACGT"))
 	table := checksumTable("GENCODE human 44", gtf)
-	seqcol := identify(t, write(t, t.TempDir(), "x.fa", fasta)).Seqcol.Digest
+	collection := identify(t, write(t, t.TempDir(), "x.fa", fasta)).Seqcol
+	seqcol, coord := collection.Digest, collection.CoordDigest
 	for name, c := range map[string]struct {
 		file, fields string
 		data         []byte
@@ -110,8 +111,10 @@ func TestWhatALockSaysOfAFileIsHeldToItsContent(t *testing.T) {
 		"another release":          {"a.gtf", "release=gencode-45", gtf, "release=gencode-45", "release=gencode-44", ""},
 		"a collection":             {"a.fa", "format=fasta seqcol=" + seqcol, fasta, "", "", ""},
 		"another collection":       {"a.fa", "seqcol=x", fasta, "seqcol=x", "seqcol=" + seqcol, ""},
-		"what this version cannot": {"a.fa", "format=fasta release=gencode-99 coord=abc", fasta, "", "", "release=gencode-99 coord=abc"},
-		"both":                     {"a.fa", "format=gtf coord=abc", fasta, "format=gtf", "format=fasta", "coord=abc"},
+		"its coordinates":          {"a.fa", "seqcol=" + seqcol + " coord=" + coord, fasta, "", "", ""},
+		"other coordinates":        {"a.fa", "seqcol=" + seqcol + " coord=x", fasta, "coord=x", "coord=" + coord, ""},
+		"what this version cannot": {"a.fa", "format=fasta reads=5 release=gencode-99", fasta, "", "", "reads=5 release=gencode-99"},
+		"both":                     {"a.fa", "format=gtf reads=5", fasta, "format=gtf", "format=fasta", "reads=5"},
 		"nothing but the bytes":    {"a.fa", "", fasta, "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

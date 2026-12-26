@@ -896,7 +896,14 @@ func recordAsset(ctx context.Context, run *store.Run, experiment string, file st
 	if confirmed(f.Facts.MD5Hex(), f.Declared.Name.String(), release) {
 		asset.Confidence = "confirmed"
 	}
-	if err := run.SaveReferenceAsset(ctx, store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}); err != nil {
+	saved := store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}
+	if convention := verifier.ConventionOf(*f.Facts); convention != "unknown" {
+		saved.Convention = convention
+	}
+	if seqcol, ok := verifier.CollectionOf(*f.Facts); ok {
+		saved.Seqcol, saved.Coordinates = seqcol.Digest, seqcol.CoordDigest
+	}
+	if err := run.SaveReferenceAsset(ctx, saved); err != nil {
 		return asset, err
 	}
 	return asset, nil

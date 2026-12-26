@@ -500,6 +500,17 @@ func TestAReferenceWhoseReleaseNothingConfirmsIsBlocking(t *testing.T) {
 	if err := s.query(`SELECT r.asset_kind, f.path FROM reference_assets r JOIN files f ON f.id = r.file_id WHERE r.asset_kind = 'gtf'`).Scan(&kind, &path); err != nil || path != "gencode/GENCODE_44/gencode.v44.annotation.gtf.gz" {
 		t.Fatalf("asset %s at %s (%v)", kind, path, err)
 	}
+	columns := map[string][3]string{}
+	for _, kind := range []string{"gtf", "fasta"} {
+		var c [3]string
+		if err := s.query(`SELECT coalesce(chromosome_naming, ''), coalesce(seqcol_digest, ''), coalesce(coord_digest, '') FROM reference_assets WHERE asset_kind = ?`, kind).Scan(&c[0], &c[1], &c[2]); err != nil {
+			t.Fatal(err)
+		}
+		columns[kind] = c
+	}
+	if fasta, gtf := columns["fasta"], columns["gtf"]; fasta[0] != "ucsc" || len(fasta[1]) != 32 || len(fasta[2]) != 32 || gtf != [3]string{"ucsc", "", ""} {
+		t.Fatalf("what the content says: %v", columns)
+	}
 	var role string
 	if err := s.query(`SELECT role FROM samples`).Scan(&role); err != nil || role != "reference" {
 		t.Fatalf("role %q (%v)", role, err)

@@ -82,6 +82,9 @@ type Reference struct {
 	Assembly          string `json:"assembly"`
 	Release           string `json:"release,omitempty"`
 	ReleaseConfidence string `json:"release_confidence"`
+	ChromosomeNaming  string `json:"chromosome_naming,omitempty"`
+	SeqcolDigest      string `json:"seqcol_digest,omitempty"`
+	CoordDigest       string `json:"coord_digest,omitempty"`
 }
 
 // LeftOut is a run, or one file, that the configuration of the study takes out

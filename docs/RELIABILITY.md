@@ -251,9 +251,9 @@ Two independent implementations of the critical check is the only real defence a
 
 UCSC/GENCODE's `chr1` against Ensembl's `1`. If the conventions do not match between genome and annotation, quantification fails silently: no error, only wrong numbers.
 
-**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
+**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAReferenceWhoseReleaseNothingConfirmsIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
 
-Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the digest also catches.
+Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the lengths also catch. The command compares names and lengths one by one, so that it can also judge a file with part of the sequences, or with no lengths (SPEC §16, "`compat`"). Tests: `TestTheGoldenFiles` (`compat-does-not-fit`) and `internal/compat`.
 
 ### M12 — Derived artifact without provenance
 

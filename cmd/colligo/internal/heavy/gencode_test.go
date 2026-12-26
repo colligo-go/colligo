@@ -12,11 +12,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -142,6 +145,34 @@ func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
 	for _, a := range doc.Experiments[0].Assets {
 		if a.Assembly != "GRCh38" || a.Release != "GENCODE 44" || a.Confidence != "inferred" || (a.Kind != "gtf" && a.Kind != "fasta") {
 			t.Fatalf("asset %+v", a)
+		}
+	}
+}
+
+func TestTheManifestAndTheLockOfAStudyCarryTheCoordinatesOfItsGenome(t *testing.T) {
+	c := gencodeCLI(t)
+	c.fetch("--config", c.conf, "gencode:44")
+	out := filepath.Join(c.dir, "m.json")
+	if code, stdout, stderr := c.manifest("--out", out, "--permissive"); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	m, err := manifest.Read(secret.NewName(out))
+	if err != nil || len(m.References) != 2 {
+		t.Fatalf("%+v (%v)", m.References, err)
+	}
+	lock := filepath.Join(c.dir, "colligo.lock")
+	if code, stdout, stderr := c.lock("--out", lock); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	data, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := string(data)
+	for _, r := range m.References {
+		digests := " seqcol=" + r.SeqcolDigest + " coord=" + r.CoordDigest + "\n"
+		if r.ChromosomeNaming != "ucsc" || r.Kind == "fasta" && (r.CoordDigest == "" || !strings.Contains(pinned, digests)) || r.Kind == "gtf" && r.SeqcolDigest+r.CoordDigest != "" {
+			t.Errorf("%+v\n%s", r, pinned)
 		}
 	}
 }
