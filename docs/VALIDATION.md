@@ -236,6 +236,19 @@ Before session 4.5 the second night ended with exit 0 and "every file under cust
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
 
+### Every release
+
+On 2026-12-26 the adapter read the `MD5SUMS` of the 85 releases, 5 to 50 and M1 to M39, and the header of the annotation of each one was read from the first bytes of its GTF. Nothing else was downloaded.
+
+| Releases | Genome in the list | Outcome |
+| --- | --- | --- |
+| 22 to 50, M5 to M39 | the primary assembly | `gtf` and `fasta` |
+| 17 to 21, M1 to M4 | only the one with patches | `gtf`; `fasta` is refused |
+| 5 to 16 | none | refused before any download, since nothing says of which assembly the files are |
+
+- **The headers.** All 85 name the release that was asked for, and 84 the assembly that the list gives. M1 to M9 leave out the `M`, and M8 has `(38)` for the assembly.
+- **What it found.** Until this survey `identify` took M1 to M9 for human releases, and a release without a genome of the primary assembly was downloaded and then failed.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.
