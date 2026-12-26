@@ -1129,7 +1129,7 @@ func stuck(decision string, gone, empty, unconfirmed, failed, moves bool) string
 	case empty:
 		return "the source lists nothing to download for a run above" + again + wayOut
 	case unconfirmed:
-		return "every file is downloaded and intact, but nothing in a file above confirms its release" + again
+		return "every file is downloaded and intact, but a file above is not the one that its release was published with" + again
 	case failed:
 		return "every file is downloaded and intact, but a check above failed" + again
 	}

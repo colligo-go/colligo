@@ -75,10 +75,15 @@ func gencodeCLI(t *testing.T) *cli {
 
 func gencodeCLIOf(t *testing.T, header string) *cli {
 	t.Helper()
+	return releaseCLI(t, "44", header)
+}
+
+func releaseCLI(t *testing.T, number, header string) *cli {
+	t.Helper()
 	c := newCLI(t, "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n")
 	srv := httptest.NewServer(gencodeRelease{
-		"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
-		"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
+		"gencode.v" + number + ".annotation.gtf.gz": gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
+		"GRCh38.primary_assembly.genome.fa.gz":      gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
 	t.Cleanup(srv.Close)
 	net, err := transport.New(gencode.New().Hosts(),
@@ -110,21 +115,21 @@ func TestTheConfigurationOfAReleaseHoldsForEverySpellingOfIt(t *testing.T) {
 		contains(t, stdout, "gencode:44  incomplete: 1 file (1 declared by the source, without GRCh38.primary_assembly.genome.fa.gz) → 1 downloaded → 1 verified\n")
 	}
 	_, stdout, _ := c.status("--config", c.conf)
-	contains(t, stdout, "INCOMPLETE  nothing confirms the release of a reference  exit 0 (3 with --require-complete)\n")
+	contains(t, stdout, "INCOMPLETE  a reference is not the file that its release was published with  exit 0 (3 with --require-complete)\n")
 }
 
 func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
 	c := gencodeCLI(t)
 	code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
 	if code != verifier.ExitIncomplete {
-		t.Fatalf("exit %d: nothing confirms these synthetic files as release 44, so the run is blocking\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("exit %d: release 44 was published with other files than these synthetic ones, so the run is blocking\n%s\n%s", code, stdout, stderr)
 	}
 	for _, want := range []string{
 		"2 of 2 files done",
-		"release not confirmed: nothing in the file confirms that it is GENCODE 44",
+		"release not confirmed: the source published GENCODE 44 with another MD5 for this file, so only the directory it was downloaded from says that it is of this release",
 		"gencode.v44.annotation.gtf.gz: gtf, GRCh38, release GENCODE 44, inferred",
 		"GRCh38.primary_assembly.genome.fa.gz: fasta, GRCh38, release GENCODE 44, inferred",
-		"nothing in a file above confirms its release, and running colligo fetch again will not change that",
+		"but a file above is not the one that its release was published with, and running colligo fetch again will not change that",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("no %q in:\n%s", want, stdout)
@@ -151,6 +156,25 @@ func TestFetchOfAGencodeReleaseNamesEachAssetWithItsConfidence(t *testing.T) {
 		if a.Assembly != "GRCh38" || a.Release != "GENCODE 44" || a.Confidence != "inferred" || (a.Kind != "gtf" && a.Kind != "fasta") {
 			t.Fatalf("asset %+v", a)
 		}
+	}
+}
+
+func TestAReleaseThatColligoHasNoTableOfEndsComplete(t *testing.T) {
+	c := releaseCLI(t, "45", "(GRCh38), version 45 (Ensembl 111)")
+	code, stdout, stderr := c.fetch("--config", c.conf, "gencode:45")
+	if code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	contains(t, stdout, "gencode.v45.annotation.gtf.gz: gtf, GRCh38, release GENCODE 45, confirmed\n", "GRCh38.primary_assembly.genome.fa.gz: fasta, GRCh38, release GENCODE 45, confirmed\n")
+	if code, stdout, _ := c.status("--config", c.conf, "--require-complete"); code != verifier.ExitOK {
+		t.Errorf("status: exit %d\n%s", code, stdout)
+	}
+	lock := filepath.Join(c.dir, "colligo.lock")
+	if code, stdout, stderr := c.lock("--out", lock); code != verifier.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	if pinned, err := os.ReadFile(lock); err != nil || strings.Count(string(pinned), " release=gencode-45") != 2 {
+		t.Errorf("the lock does not pin the release (%v)\n%s", err, pinned)
 	}
 }
 

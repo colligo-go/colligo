@@ -63,6 +63,9 @@ There is no 0.5.0: this version has slices 5 and 6.
 - The bioconda recipe draft pins the `v0.4.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.4.0`.
 
 ### Fixed
+- `fetch gencode:45` ends complete. Only the releases of an embedded list, eight of the 85, were ever confirmed: each other one was exit 3 with `release_unconfirmed`, at every `fetch`, although each file had the MD5 of the official list of its release. Now that list confirms it. A file that GENCODE published with another MD5 than the one it lists today is still exit 3, and a GTF whose header names another release is exit 2.
+- `identify` no longer takes the mouse releases M1 to M9 of GENCODE for human ones: their header writes `version 9` where the later ones write `version M39`.
+- `fetch gencode:19` with `assets = ["gtf"]`, the last annotation of GRCh37, works. It downloaded the file and then failed.
 
 - A pipe in the place of a file of a study, or of `.colligo-canary`, is an error. `verify` and `adopt` waited for ever for someone to write to it, and Ctrl-C did not stop them.
 - A source that answers 403 no longer has only `check the credential` as advice: a public source that is busy answers it too, and the message also says to try again later.

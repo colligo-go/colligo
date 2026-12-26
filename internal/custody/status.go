@@ -557,7 +557,7 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 	case open("source_set_"):
 		return "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them"
 	case open("release_unconfirmed"):
-		return "nothing confirms the release of a reference"
+		return "a reference is not the file that its release was published with"
 	case len(pending) > 0:
 		return "a blocking finding is open"
 	case s.ExpectedFileCount < 0:

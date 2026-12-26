@@ -119,6 +119,40 @@ func TestTheAssemblyComesFromMD5SUMSWhenTheGenomeIsNotAsked(t *testing.T) {
 	}
 }
 
+const human19 = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_19/"
+
+func TestAReleaseWithoutAGenomeOfThePrimaryAssemblyGivesItsAnnotation(t *testing.T) {
+	fetched, err := New(WithTransport(serving(t, human19, "human_19.MD5SUMS")), WithAssets(KindGTF)).Fetch(context.Background(), "19")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, _ := ParseRelease("19")
+	files := fetched.Samples[0].Artifacts
+	if len(files) != 1 || files[0].Name.String() != "gencode.v19.annotation.gtf.gz" || files[0].MD5 != "bd83e28270e595d3bde6bfcb21c9748f" {
+		t.Fatalf("files %+v", files)
+	}
+	if asset, ok := AssetOf(files[0].Name.String(), release, AssemblyOf(fetched)); !ok || asset.Assembly != "GRCh37" {
+		t.Errorf("asset %+v (%v)", asset, ok)
+	}
+
+	_, err = New(WithTransport(serving(t, human19, "human_19.MD5SUMS"))).Fetch(context.Background(), "19")
+	var failed *model.SourceError
+	if !errors.As(err, &failed) || failed.Kind != model.SourceNoUsableRuns || !strings.Contains(failed.Detail, "lists no genome of the primary assembly, which GENCODE publishes since releases 22 and M5") {
+		t.Errorf("with the genome: %v", err)
+	}
+}
+
+func TestAReleaseWhoseListNamesNoGenomeIsRefusedBeforeAnyDownload(t *testing.T) {
+	net := serving(t, human19, "human_19.MD5SUMS")
+	list := human19 + "MD5SUMS"
+	net.bodies[list] = []byte(strings.ReplaceAll(string(net.bodies[list]), "GRCh37.p13.genome.fa.gz", "GRCh37.p13.other.fa.gz"))
+	_, err := New(WithTransport(net), WithAssets(KindGTF)).Fetch(context.Background(), "19")
+	var failed *model.SourceError
+	if !errors.As(err, &failed) || failed.Kind != model.SourceNoUsableRuns || !strings.Contains(failed.Detail, "names no genome") || len(net.requests) != 1 {
+		t.Errorf("%d requests (%v)", len(net.requests), err)
+	}
+}
+
 func TestTheRecordedChecksumsAreTheOnesIdentifyKnows(t *testing.T) {
 	known, err := identity.KnownChecksums()
 	if err != nil {
