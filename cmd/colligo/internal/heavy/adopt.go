@@ -58,9 +58,9 @@ exit codes:
      given: nothing was adopted
   2  fatal: a file does not have its MD5, cannot be read, or is not the one
      the study took before; or the database failed
-  3  blocking: a check of a file or of a pair failed, the clock is behind,
-     or [reference] changed since the files of the study came
-     the last event of the study
+  3  blocking: a check of a file or of a pair failed, the clock is behind
+     the last event of the study, or [reference] changed since the files of
+     the study came
   4  interrupted: run the same command again
 
 flags:
