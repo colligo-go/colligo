@@ -136,7 +136,7 @@ Declaring `release = "GENCODE 44"` in the TOML is necessary, but it is a declara
 
 - **FASTA:** Sequence Collection digest (refget, GA4GH). It is independent of compression, line width and header text. It identifies the collection by what it contains.
 - **GENCODE GTF:** the version is in the `##description` line of the header.
-- **Ensembl GTF:** the header carries `#!genome-build` and dates, with no release number. Here the identification is by hash against the official checksum files of each release.
+- **Ensembl GTF:** the header carries `#!genome-build` and dates, with no release number, and the only checksum that Ensembl publishes has 16 bits, which many files share. The content does not say the release: it is known only of a file that `fetch` took from the folder of that release.
 
 Confirmed by the content, `release_confidence` becomes `confirmed`. It also solves the orphan file on the server that nobody knows the release of: `colligo identify file.gtf.gz`.
 

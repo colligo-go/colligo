@@ -249,6 +249,21 @@ On 2026-12-26 the adapter read the `MD5SUMS` of the 85 releases, 5 to 50 and M1 
 - **The headers.** All 85 name the release that was asked for, and 84 the assembly that the list gives. M1 to M9 leave out the `M`, and M8 has `(38)` for the assembly.
 - **What it found.** Until this survey `identify` took M1 to M9 for human releases, and a release without a genome of the primary assembly was downloaded and then failed.
 
+## Ensembl
+
+On 2026-12-26 the three lists of each of the 359 species of release 116 were read, those of the annotation, the genome and the transcripts, 1,077 in all, and nothing else was downloaded.
+
+| What | Outcome |
+| --- | --- |
+| Lines | every one is a sum, a count of blocks and a name |
+| Files of each species | one annotation, one genome from its `toplevel`, and one file of transcripts, all with the same assembly in the name |
+| `primary_assembly` | only the human, the mouse and the zebrafish have one |
+| Number in the name of the annotation | 116 for 356 species, and 63 for the fly, the worm and the yeast |
+
+- **The headers.** The first 2 KiB of 92 annotations were read: 60 species of release 116, and the human, the mouse, the fly and the yeast in eight releases from 75 to 115. In each one `#!genome-version` is the assembly in the name of the file.
+- **The older releases.** The lists of the human were read in 26 releases, from 43 to 117. An annotation is in a list since release 72, a genome since 67, and 117 does not exist. The list of the human genome has up to 73 KB until release 82, one line per chromosome and patch, and 5 KB since 83.
+- **What it found.** The limit of 64 KiB that GENCODE has would refuse the human genome of release 80, so the one of Ensembl is 1 MiB.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.

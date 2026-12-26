@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ensembl.org/pub/release-75/gtf/homo_sapiens/CHECKSUMS",
+  "accession": "homo_sapiens-75",
+  "captured_at": "2026-12-26",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "8057530a0021fbf688d79c4bc5bf15278a78d6ed2a0a3b784cd091e4a0da513b"
+}

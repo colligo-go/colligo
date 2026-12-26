@@ -56,7 +56,7 @@ func TestAChangedChecksumOfAPublishedReleaseIsDrift(t *testing.T) {
 	code, out, _ := executeGencode(t, references, release{mutate: func(b []byte) []byte {
 		return bytes.Replace(b, []byte("ee330cfe6d0654ba9b9cf434d5c1bfb1"), []byte("00000000000000000000000000000000"), 1)
 	}})
-	if code != exitDrift || !strings.Contains(out, "DRIFT  human_44.MD5SUMS") || !strings.Contains(out, "md5 of gencode.v44.annotation.gtf.gz") || !strings.Contains(out, "body: the MD5SUMS") {
+	if code != exitDrift || !strings.Contains(out, "DRIFT  human_44.MD5SUMS") || !strings.Contains(out, "md5 of gencode.v44.annotation.gtf.gz") || !strings.Contains(out, "body: the checksums of a published release changed") {
 		t.Fatalf("code %d\n%s", code, out)
 	}
 }

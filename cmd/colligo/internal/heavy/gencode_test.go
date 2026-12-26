@@ -20,6 +20,7 @@ import (
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -80,18 +81,26 @@ func gencodeCLIOf(t *testing.T, header string) *cli {
 
 func releaseCLI(t *testing.T, number, header string) *cli {
 	t.Helper()
-	c := newCLI(t, "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n")
-	srv := httptest.NewServer(gencodeRelease{
+	return referenceCLI(t, gencode.New(), gencodeRelease{
 		"gencode.v" + number + ".annotation.gtf.gz": gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
 		"GRCh38.primary_assembly.genome.fa.gz":      gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
+}
+
+func referenceCLI(t *testing.T, adapter source.Source, server http.Handler) *cli {
+	t.Helper()
+	c := newCLI(t, "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources."+adapter.ID()+"]\nclassification = \"public\"\n")
+	srv := httptest.NewServer(server)
 	t.Cleanup(srv.Close)
-	net, err := transport.New(gencode.New().Hosts(),
+	opts := []transport.Option{
 		transport.WithHTTPClient(&http.Client{Transport: toServer{host: strings.TrimPrefix(srv.URL, "http://"), next: srv.Client().Transport}}),
 		transport.WithDefaultRate(1000),
-		transport.WithRate("ebi.ac.uk", 1000),
 		transport.WithMaxAttempts(1),
-	)
+	}
+	for _, host := range adapter.Hosts() {
+		opts = append(opts, transport.WithRate(host, 1000))
+	}
+	net, err := transport.New(adapter.Hosts(), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,9 +215,9 @@ func TestTheManifestAndTheLockOfAStudyCarryTheCoordinatesOfItsGenome(t *testing.
 	}
 }
 
-func (c *cli) reference(lines string) {
+func (c *cli) reference(id, lines string) {
 	c.t.Helper()
-	toml := "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources.gencode]\nclassification = \"public\"\n\n[reference]\n" + lines
+	toml := "[study]\nname = \"ref\"\ndb = \"study.db\"\n\n[sources." + id + "]\nclassification = \"public\"\n\n[reference]\n" + lines
 	if err := os.WriteFile(c.conf, []byte(toml), 0o644); err != nil {
 		c.t.Fatal(err)
 	}
@@ -221,20 +230,20 @@ func TestAReferenceThatIsNotTheDeclaredOneIsFatalAndNothingIsDownloaded(t *testi
 		"assembly = \"GRCh37\"\n": "[reference] assembly declares GRCh37, and this is GRCh38; nothing of it was downloaded",
 	} {
 		c := gencodeCLI(t)
-		c.reference(lines)
+		c.reference("gencode", lines)
 		if code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitFatal || !strings.Contains(stdout+stderr, says) {
 			t.Errorf("%s: exit %d\n%s%s", lines, code, stdout, stderr)
 		}
 		if _, err := os.Stat(filepath.Join(c.dir, "gencode")); !os.IsNotExist(err) {
 			t.Errorf("%s: the experiment has a folder (%v)", lines, err)
 		}
-		c.reference("release = \"GENCODE 44\"\nassembly = \"grch38\"\n")
+		c.reference("gencode", "release = \"GENCODE 44\"\nassembly = \"grch38\"\n")
 		if code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitIncomplete || strings.Contains(stderr, "configuration changed") || !strings.Contains(stdout, "2 of 2 files done") {
 			t.Errorf("after the correction: exit %d\n%s%s", code, stdout, stderr)
 		}
 	}
 	c := gencodeCLI(t)
-	c.reference("release = \"GRCh38\"\n")
+	c.reference("gencode", "release = \"GRCh38\"\n")
 	if code, _, stderr := c.fetch("--config", c.conf, "gencode:44"); code != verifier.ExitUsage || !strings.Contains(stderr, "[reference] release is not one of GENCODE") {
 		t.Errorf("exit %d\n%s", code, stderr)
 	}
@@ -258,10 +267,10 @@ func TestAHeaderOfAnotherReleaseIsFatal(t *testing.T) {
 
 func TestAChangeOfTheDeclaredReferenceStopsAStudyUntilItIsAccepted(t *testing.T) {
 	c := gencodeCLI(t)
-	c.reference("release = \"44\"\n")
+	c.reference("gencode", "release = \"44\"\n")
 	c.fetch("--config", c.conf, "gencode:44")
 	step, _, exit := c.lastRun()
-	c.reference("assets = [\"gtf\"]\n")
+	c.reference("gencode", "assets = [\"gtf\"]\n")
 	code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
 	if code != verifier.ExitIncomplete || stdout != "" || !strings.Contains(stderr, ": [reference] release, [reference] assets; with another [reference] release") {
 		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)

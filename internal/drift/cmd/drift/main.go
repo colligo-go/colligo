@@ -21,6 +21,7 @@ import (
 	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/source/encode"
+	"github.com/colligo-go/colligo/source/ensembl"
 	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
@@ -65,24 +66,43 @@ var (
 		source: "ENCODE", ending: ".json",
 		adapter: func(net transport.Transport) source.Source { return encode.New(encode.WithTransport(net)) },
 	}
+	ofEnsembl = []recorded{
+		listOfEnsembl("gtf", ensembl.KindGTF),
+		listOfEnsembl("dna", ensembl.KindFASTA),
+		listOfEnsembl("cdna", ensembl.KindTranscripts),
+	}
 )
+
+func listOfEnsembl(folder, kind string) recorded {
+	return recorded{
+		source: "Ensembl", ending: "." + folder + ".CHECKSUMS", body: sameBytes,
+		adapter: func(net transport.Transport) source.Source {
+			return ensembl.New(ensembl.WithTransport(net), ensembl.WithAssets(kind))
+		},
+	}
+}
 
 func main() {
 	fixtures := flag.String("fixtures", "source/ena/testdata", "directory with the recorded ENA responses")
 	references := flag.String("gencode-fixtures", "source/gencode/testdata", "directory with the recorded GENCODE MD5SUMS")
 	experiments := flag.String("encode-fixtures", "source/encode/testdata", "directory with the recorded searches of ENCODE")
+	species := flag.String("ensembl-fixtures", "source/ensembl/testdata", "directory with the recorded CHECKSUMS of Ensembl")
 	flag.Parse()
-	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts()))
+	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts(), ensembl.New().Hosts()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)
 	}
-	os.Exit(verdict(
+	codes := []int{
 		ofENA.compare(*fixtures, client, os.Stdout, os.Stderr),
 		ofGENCODE.compare(*references, client, os.Stdout, os.Stderr),
 		ofENCODE.compare(*experiments, client, os.Stdout, os.Stderr),
 		runWithdrawn(client, os.Stdout, os.Stderr),
-	))
+	}
+	for _, list := range ofEnsembl {
+		codes = append(codes, list.compare(*species, client, os.Stdout, os.Stderr))
+	}
+	os.Exit(verdict(codes...))
 }
 
 func verdict(codes ...int) int {
@@ -181,7 +201,7 @@ func sameTable(was []byte, now model.RawResponse) (lines, notes []string) {
 
 func sameBytes(was []byte, now model.RawResponse) (lines, notes []string) {
 	if !bytes.Equal(was, now.Body) {
-		lines = append(lines, fmt.Sprintf("body: the MD5SUMS of a published release changed (%d bytes recorded, %d today)", len(was), len(now.Body)))
+		lines = append(lines, fmt.Sprintf("body: the checksums of a published release changed (%d bytes recorded, %d today)", len(was), len(now.Body)))
 	}
 	return lines, nil
 }

@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/dna/CHECKSUMS",
+  "accession": "homo_sapiens-116",
+  "captured_at": "2026-12-26",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "f413b69588fe36008a61ac509d02c09fe0f3b967b4838b4a172fa5d237af26c8"
+}

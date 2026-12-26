@@ -85,6 +85,7 @@ func diffRun(was, now listed) []string {
 		}
 		field("size of "+a.Name.String(), strconv.FormatInt(a.Size, 10), strconv.FormatInt(b.Size, 10))
 		field("md5 of "+a.Name.String(), a.MD5, b.MD5)
+		field("sum of "+a.Name.String(), a.BSDSum, b.BSDSum)
 		field("status of "+a.Name.String(), a.SourceStatus, b.SourceStatus)
 	}
 	for _, b := range now.Artifacts {

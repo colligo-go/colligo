@@ -197,6 +197,7 @@ func TestAnAccessionThatIsNotListedSaysWhatItMayBe(t *testing.T) {
 	for from, says := range map[string]string{
 		"encode":  "or be that of an experiment that has no FASTQ files",
 		"gencode": "the release may be mistyped, or not published yet",
+		"ensembl": "ftp.ensembl.org ends at release 116",
 	} {
 		absent := &model.NotFoundError{Source: from, Accession: "X"}
 		answer, err := upstream.Fetch(context.Background(), listing{err: absent}, "X", []string{"Y"})

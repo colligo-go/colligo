@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ensembl.org/pub/release-116/gtf/drosophila_melanogaster/CHECKSUMS",
+  "accession": "drosophila_melanogaster-116",
+  "captured_at": "2026-12-26",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "14bc941e067cdf99349f03f54f0841d1a050b1ec6e2b6ed519d8a5d8d5a75c6e"
+}

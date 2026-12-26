@@ -96,7 +96,7 @@ func (a Adapters) examination(ctx context.Context, cfg config.Config, s *fetchSe
 	var ours []source.Source
 	var theirs []string
 	for _, id := range slices.Sorted(maps.Keys(cfg.Sources)) {
-		if slices.Contains(ownSources, id) {
+		if isOwn(id) {
 			ours = append(ours, a.adapter(id, nil, cfg))
 		} else {
 			theirs = append(theirs, id)

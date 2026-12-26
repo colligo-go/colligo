@@ -39,7 +39,6 @@ import (
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
-	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -116,7 +115,8 @@ Downloads what a source declares for each accession into the study, with the
 study database keeping the progress of every file, its facts and the
 responses of the source: ena:<accession> (a run, experiment, sample or study,
 or a series or sample of GEO, such as GSE12345), encode:<experiment>, such as
-encode:ENCSR000AEM, and gencode:<release> (GENCODE 44, 44, M33). An accession of
+encode:ENCSR000AEM, gencode:<release> (GENCODE 44, 44, M33), and
+ensembl:<species>-<release>, such as ensembl:homo_sapiens-116. An accession of
 the first two may come bare, or as the address of its page. Every source needs
 its classification in the configuration:
 
@@ -428,7 +428,7 @@ func unsupported(cfg config.Config) error {
 		return errors.New("[download] resume = false is not supported: fetch always resumes from the bytes already verified")
 	}
 	if cfg.Reference.Release != "" && releaseOf(cfg.Reference.Release) == "" {
-		return errors.New("[reference] release is not one of GENCODE: write it as 44, or as M33 for the mouse")
+		return errors.New("[reference] release is not one of GENCODE nor of Ensembl: write it as 44, as M33 for the mouse, or as Ensembl 116")
 	}
 	for id, src := range cfg.Sources {
 		if askedAt[id] == "" && src.RateLimit > 0 {
@@ -520,13 +520,6 @@ func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 	return req
 }
 
-func releaseOf(declared string) string {
-	if r, ok := gencode.ParseRelease(declared); ok {
-		return r.Label()
-	}
-	return ""
-}
-
 func classified(id string, cfg config.Config) error {
 	_, ok := cfg.Sources[id]
 	if !ok {
@@ -543,19 +536,17 @@ func (a Adapters) targetOf(arg string) (target, error) {
 		}
 		return target{source: id, accession: release}, nil
 	}
-	if strings.EqualFold(id, "gencode") {
+	id = strings.ToLower(id)
+	if r, ok := references[id]; ok {
 		release = strings.TrimSpace(release)
 		if release == "" {
-			return target{}, fmt.Errorf("%q names no release, such as gencode:44", arg)
+			return target{}, fmt.Errorf("%q names no release, such as %s", arg, r.example)
 		}
-		if r, ok := gencode.ParseRelease(release); ok {
-			release = r.Number
-		}
-		return target{source: "gencode", accession: release}, nil
+		return target{source: id, accession: r.accession(release)}, nil
 	}
 	ref, err := doors.Accession(arg)
 	if err != nil {
-		return target{}, fmt.Errorf("%w; a GENCODE release is written gencode:44", err)
+		return target{}, fmt.Errorf("%w; a release of GENCODE is written gencode:44, and one of Ensembl ensembl:homo_sapiens-116", err)
 	}
 	return target{source: ref.ID, accession: ref.Accession}, nil
 }
@@ -564,12 +555,8 @@ func (a Adapters) adapter(id string, net transport.Transport, cfg config.Config)
 	if a[id] != nil {
 		return a[id](net)
 	}
-	if id == "gencode" {
-		assets := cfg.Reference.Assets
-		if len(assets) == 0 {
-			assets = gencode.DefaultAssets
-		}
-		return gencode.New(gencode.WithTransport(net), gencode.WithAssets(assets...))
+	if r, ok := references[id]; ok {
+		return r.adapter(net, cfg.Reference.Assets)
 	}
 	return doors.Adapter(id, net)
 }
@@ -648,12 +635,11 @@ func argvShape(fs *flag.FlagSet, argument string, arguments int) string {
 }
 
 func resumeToken(e store.ExperimentRef) string {
-	if e.Source == "gencode" {
-		if r, ok := gencode.ParseRelease(e.ID); ok {
-			return "gencode:" + r.Number
-		}
+	id := e.ID
+	if r, ok := references[e.Source]; ok {
+		id = r.accession(id)
 	}
-	return e.Source + ":" + e.ID
+	return e.Source + ":" + id
 }
 
 func interruption(in *store.Interruption, s *fetchSettings) []string {
@@ -1133,7 +1119,7 @@ func leavesOut(left []manifest.LeftOut) string {
 }
 
 func nothingListed(source string) string {
-	if source == "gencode" {
+	if _, ok := references[source]; ok {
 		return "file"
 	}
 	return "FASTQ file"
