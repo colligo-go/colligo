@@ -6,3 +6,8 @@ id = "key-in-address"
 description = "API key in the query of an address, the way NCBI takes it"
 regex = '''[?&]api[_-]?key=([0-9A-Za-z_-]{16,})'''
 keywords = ["key="]
+
+[[allowlists]]
+description = "a species of Ensembl beside a colon or a comma: generic-api-key finds the word api in sapiens, and access in accession"
+targetRules = ["generic-api-key"]
+regexes = ['''(?i)^(?:homo_sapiens|drosophila_melanogaster)[-.][0-9a-z_.]+$''']
