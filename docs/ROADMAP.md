@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 7 — Breadth, minimal derivatives, benchmark and polish.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`, Slices 5 and 6 as `v0.6.0`. Nothing outside Slice 7 should be built yet.
+> **Current slice: 7 — Breadth, minimal derivatives, benchmark and polish.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Slices 5 and 6 are closed and wait for this one: the three go out together as `v0.7.0`. Nothing outside Slice 7 should be built yet, and `BACKLOG.md` is for 0.8 and later.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -144,7 +144,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation (closed, `v0.6.0`)
+## Slice 5 — Watching the source, GEO, two-phase validation (closed, goes out with Slice 7)
 
 Scope:
 
@@ -164,9 +164,9 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ---
 
-## Slice 6 — Reference, `compat` and the first restricted source (closed, `v0.6.0`)
+## Slice 6 — Reference, `compat` and the first restricted source (closed, goes out with Slice 7)
 
-The trial on real data of slices 5 and 6 (`VALIDATION.md`) and one release, `v0.6.0`, closed the two together.
+The trial on real data of slices 5 and 6 (`VALIDATION.md`) closed the two together. They have no release of their own.
 
 Scope:
 
@@ -182,7 +182,25 @@ Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatib
 
 ## Slice 7 — Breadth, minimal derivatives, benchmark and polish (current)
 
-Scope: `source/cbioportal/`, `source/pdb/`, `source/dfam/`, `source/ensembl/`; `structure` profile; isolated FTP; `drs://`; minimal `derived_files`; `exporter/` with custody; parallel BGZF decompression; `doctor` and `redact-report`; complete silent-failure benchmark (`TESTING.md` §7); GoDoc; executable examples; README with a real study.
+Scope:
+
+- What was wrong or missing in slices 3 to 6 (7.1): a GENCODE release is confirmed by the list of its source and not only by an embedded table; `left_out` takes the id of any source; the verdicts say which files came without a checksum of their source; the documents promise nothing that does not exist, and a test holds them to it.
+- `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12).
+- `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type.
+- `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12).
+- Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7).
+- GoDoc, executable examples, a README with a real study, and the trial on real data.
+
+cBioPortal, FTP and `drs://` were in this scope and went to `BACKLOG.md`.
+
+Criterion:
+
+- `fetch gencode:45`, a release that no embedded table has, exits 0, and a wrong MD5 still stops it (done in 7.1, `TestAReleaseThatColligoHasNoTableOfEndsComplete`).
+- A FASTA of GENCODE and a GTF of Ensembl as the parents of one derived file are `fatal`.
+- `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind.
+- `redact-report` and `export` of a restricted study let out none of the names planted in it.
+- Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 cores.
+- Each class of the benchmark that Colligo claims to catch is caught, and `matrix-colswap`, which it does not catch, is in the table as a miss.
 
 ---
 
@@ -206,7 +224,7 @@ v1.0.0 — public interface frozen, strict semver
 
 It stays at v0 until the interface is stable and tested in real use. The light door can get its own v0 releases from Slice 1.
 
-**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`, Slice 4 → `v0.4.0`, Slices 5 and 6 → `v0.6.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
+**The version comes only from the git tag.** There is no version constant in the code. Each closed slice bumps the minor: Slice 1 → `v0.1.0`, Slice 2 → `v0.2.0`, Slice 3 → `v0.3.0`, Slice 4 → `v0.4.0`, Slices 5, 6 and 7 → `v0.7.0`. A fix published over a release bumps the patch: `v0.1.1`. Between tags, the binary identifies itself by Go's pseudo-version, with date and commit (`v0.0.0-20261029173537-1d27b8e84ac6` before the first tag), and with `+dirty` when it was built with an uncommitted change. `colligo version` and every certificate record version and commit, so that any result points to the exact code that produced it. A build from a release tarball, which has no `.git` and so no VCS stamp (the bioconda recipe), receives the tag's version and commit through `-ldflags -X`; the stamp always wins when it exists, and the code holds no default value.
 
 Tag only from `main` with green CI, annotated, with the release notes taken from `CHANGELOG.md`.
 
