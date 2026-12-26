@@ -5,6 +5,7 @@ package fetch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,6 +39,8 @@ type Request struct {
 	Type           string
 	Chemistry      string
 	LeftOut        []store.LeftOut
+	Assembly       string
+	Release        string
 }
 
 // Options of a fetch. Root is the directory of the study, where each
@@ -180,6 +183,25 @@ func (e *UnconfirmedError) Error() string {
 }
 
 func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
+
+// ReferenceError is a reference that is not the one declared (SPEC §14,
+// [reference]): What is its release or assembly. Name is the file whose header says so,
+// and empty when the release asked for already differs from the configuration.
+type ReferenceError struct {
+	Name     secret.Name
+	What     string
+	Declared string
+	Observed string
+}
+
+func (e *ReferenceError) Error() string {
+	if e.Name == (secret.Name{}) {
+		return fmt.Sprintf("[reference] %s declares %s, and this is %s; nothing of it was downloaded", e.What, e.Declared, e.Observed)
+	}
+	return fmt.Sprintf("%s: its header says %s %s, and it was downloaded as %s", e.Name, e.What, e.Observed, e.Declared)
+}
+
+func (*ReferenceError) Severity() model.Severity { return model.Fatal }
 
 // SwappedError is a done file whose source now declares, under the same URL,
 // values its bytes do not have (RELIABILITY.md M2). The file is kept;
@@ -416,6 +438,9 @@ func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res R
 
 func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Result, source.Fetched, error) {
 	res := Result{Source: req.Source.ID(), LeftOut: req.LeftOut}
+	if err := req.heldToRelease(); err != nil {
+		return res, source.Fetched{}, err
+	}
 	held, err := run.RunsHeld(ctx, req.Accession)
 	if err != nil {
 		return res, source.Fetched{}, err
@@ -438,12 +463,57 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: req.Accession, Err: err}
 	}
 	fetched, err := without(req.LeftOut, left, answer.Fetched)
+	if err == nil {
+		err = req.heldToAssembly(fetched)
+	}
 	if err != nil {
 		return res, fetched, err
 	}
 	res.Experiment, res.Unlisted, res.SetAside = fetched.Experiment.ID, unlisted(answer, held), fetched.SetAside
 	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
 	return res, fetched, err
+}
+
+func (r Request) heldToRelease() error {
+	if r.Source.ID() != "gencode" || r.Release == "" {
+		return nil
+	}
+	asked, _ := gencode.ParseRelease(r.Accession)
+	if declared, ok := gencode.ParseRelease(r.Release); !ok || declared != asked {
+		return &ReferenceError{What: "release", Declared: r.Release, Observed: asked.Label()}
+	}
+	return nil
+}
+
+func (r Request) heldToAssembly(fetched source.Fetched) error {
+	if r.Source.ID() != "gencode" || r.Assembly == "" {
+		return nil
+	}
+	if observed := gencode.AssemblyOf(fetched); !strings.EqualFold(observed, r.Assembly) {
+		return &ReferenceError{What: "assembly", Declared: r.Assembly, Observed: observed}
+	}
+	return nil
+}
+
+func headerAgainst(f *acquire.File, asset Asset) error {
+	fact, ok := f.Facts.Fact(identity.GTFHeaderKind)
+	if !ok {
+		return nil
+	}
+	var header identity.GTFHeader
+	if err := json.Unmarshal(fact.Value, &header); err != nil {
+		return nil
+	}
+	says, ok := identity.ParseGencode(header)
+	switch {
+	case !ok:
+		return nil
+	case says.Label != asset.Release:
+		return &ReferenceError{Name: f.Name, What: "release", Declared: asset.Release, Observed: says.Label}
+	case says.Assembly != "" && !strings.EqualFold(says.Assembly, asset.Assembly):
+		return &ReferenceError{Name: f.Name, What: "assembly", Declared: asset.Assembly, Observed: says.Assembly}
+	}
+	return nil
 }
 
 func runsOf(left []store.LeftOut) []string {
@@ -534,6 +604,10 @@ func (d *declaration) saveChecks(ctx context.Context, run *store.Run, res Result
 		if errors.As(f.Err, &release) {
 			failed[id] = append(failed[id], model.Assertion{ID: "release_unconfirmed", Declared: release.Release, Observed: f.Facts.MD5Hex(), Severity: model.Blocking})
 		}
+		var other *ReferenceError
+		if errors.As(f.Err, &other) {
+			failed[id] = append(failed[id], model.Assertion{ID: "reference_mismatch", Declared: other.Declared, Observed: other.Observed, Severity: model.Fatal})
+		}
 	}
 	for _, failure := range res.Failures() {
 		for _, name := range failure.Files {
@@ -610,6 +684,9 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 			res.Assets = append(res.Assets, asset)
 			if asset.Confidence != "confirmed" {
 				f.Err = &UnconfirmedError{Name: f.Name, Release: asset.Release}
+				if err := headerAgainst(f, asset); err != nil {
+					f.Err = err
+				}
 				res.Complete = false
 			}
 		}

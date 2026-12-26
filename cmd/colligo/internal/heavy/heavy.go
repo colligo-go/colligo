@@ -119,11 +119,13 @@ exit codes:
   1  usage or configuration error, left_out names a file that the source
      declares, or another colligo process is working on the study: nothing
      was downloaded
-  2  fatal: a file, the disk or the database failed
+  2  fatal: a file, the disk or the database failed, or a reference is not of
+     the release or the assembly of [reference]
   3  blocking: a file is not done, a check failed, the source no longer lists
      a run or a file of the study, a record of the source could not be used,
      a run does not fit the type or the chemistry declared, or is there
-     beside the one that took its place, or a release is not confirmed
+     beside the one that took its place, a release is not confirmed, or
+     [reference] changed since the files of the study came
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -240,12 +242,53 @@ func begin(ctx context.Context, cfg config.Config, s *fetchSettings, shape, noth
 	if err != nil {
 		return refuse(errors.Join(err, st.Close()))
 	}
-	run, err := st.BeginRun(ctx, store.RunMeta{Step: s.command, ArgvShape: shape, ConfigHash: hash, Permissive: s.permissive})
+	canonical, err := cfg.Canonical()
+	if err != nil {
+		return refuse(errors.Join(err, st.Close()))
+	}
+	if s.command == "fetch" || s.command == "adopt" {
+		changed, err := changedSince(ctx, st, cfg)
+		if changed != nil && len(changed.Binding) > 0 && !s.permissive {
+			err = changed
+		}
+		if err != nil {
+			return refuse(errors.Join(err, st.Close()))
+		}
+		if changed != nil {
+			fmt.Fprintf(stderr, "colligo: %v\n", changed)
+		}
+	}
+	run, err := st.BeginRun(ctx, store.RunMeta{Step: s.command, ArgvShape: shape, ConfigHash: hash, Configuration: canonical, Permissive: s.permissive})
 	if err != nil {
 		return refuse(errors.Join(err, st.Close()))
 	}
 	announce(st, s, stderr)
 	return st, run, verifier.ExitOK
+}
+
+type configurationChanged struct {
+	config.Change
+	since string
+}
+
+func (e *configurationChanged) Error() string {
+	msg := fmt.Sprintf("the configuration changed since the last fetch or adopt, of %s: %s", e.since, strings.Join(slices.Concat(e.Binding, e.Other), ", "))
+	if len(e.Binding) > 0 {
+		msg += fmt.Sprintf("; with another %s the study holds files made for two references: use a new study, or --permissive to go on in this one", strings.Join(e.Binding, " and "))
+	}
+	return msg
+}
+
+func changedSince(ctx context.Context, st *store.Store, cfg config.Config) (*configurationChanged, error) {
+	before, since, err := st.LastConfiguration(ctx)
+	if err != nil || before == nil {
+		return nil, err
+	}
+	change, err := cfg.Changed(before)
+	if err != nil || len(change.Binding)+len(change.Other) == 0 {
+		return nil, err
+	}
+	return &configurationChanged{Change: change, since: since}, nil
 }
 
 func announce(st *store.Store, s *fetchSettings, stderr io.Writer) {
@@ -316,6 +359,9 @@ func given(fs *flag.FlagSet, flagName string) bool {
 func unsupported(cfg config.Config) error {
 	if !cfg.Download.Resume {
 		return errors.New("[download] resume = false is not supported: fetch always resumes from the bytes already verified")
+	}
+	if _, ok := gencode.ParseRelease(cfg.Reference.Release); cfg.Reference.Release != "" && !ok {
+		return errors.New("[reference] release is not one of GENCODE: write it as 44, or as M33 for the mouse")
 	}
 	for id, src := range cfg.Sources {
 		if askedAt[id] == "" && src.RateLimit > 0 {
@@ -390,7 +436,7 @@ func sourcesOf(targets []target, adapter func(string, transport.Transport, confi
 
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 	declared := cfg.Experiment(t.accession)
-	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry}
+	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: cfg.Reference.Release}
 	for _, l := range declared.LeftOut {
 		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
 	}
@@ -461,10 +507,11 @@ func codeOf(err error) int {
 	var mode *store.JournalModeError
 	var busy *store.BusyError
 	var behind *store.ClockError
+	var changed *configurationChanged
 	switch {
 	case errors.As(err, &busy) || errors.As(err, &mode):
 		return verifier.ExitUsage
-	case errors.As(err, &behind):
+	case errors.As(err, &behind) || errors.As(err, &changed):
 		return verifier.ExitIncomplete
 	}
 	return verifier.ExitFatal
