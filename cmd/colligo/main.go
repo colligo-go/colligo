@@ -43,6 +43,8 @@ commands:
              them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
   identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
+  compat     say whether files share their coordinates: the names and lengths
+             of the sequences of a FASTA, .fai, BAM, VCF, GTF, GFF3 or BED
   fetch      download runs of ENA and ENCODE and releases of GENCODE into a
              study database, which keeps the progress of every file and its
              facts
@@ -91,6 +93,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return verifier.ExitFatal
 		}
 		return runIdentify(args[1:], stdout, stderr, table)
+	case "compat":
+		return runCompat(args[1:], stdout, stderr)
 	case "lock":
 		if givesStudy(args[1:]) {
 			break

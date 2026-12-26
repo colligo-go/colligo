@@ -1,0 +1,10 @@
+[31m✗ FAILED[0m  [1m1 file could not be read[0m  [2mexit 2[0m
+
+[32m✓ genome.fa[0m[2m  reference[0m
+  [2mholds      [0m  FASTA, 3 sequences, named as chr1
+  [2mcoordinates[0m  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+[31m✗ gone.bam[0m[2m  unreadable[0m
+  [2mproblem[0m  open: no such file or directory
+
+[2m2 files, 1 unreadable · <time>[0m

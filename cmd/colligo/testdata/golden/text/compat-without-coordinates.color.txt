@@ -1,0 +1,10 @@
+[31m✗ FAILED[0m  [1m1 file has no coordinates to compare[0m  [2mexit 3[0m
+
+[32m✓ genome.fa[0m[2m  reference[0m
+  [2mholds      [0m  FASTA, 3 sequences, named as chr1
+  [2mcoordinates[0m  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+[31m✗ reads.fastq[0m[2m  invalid[0m
+  [2mproblem[0m  a fastq file is not one that compat reads: give a FASTA, its .fai, a BAM, a VCF, a GTF, a GFF3 or a BED
+
+[2m2 files, 1 invalid · <time>[0m

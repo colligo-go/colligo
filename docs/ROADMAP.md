@@ -166,10 +166,12 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ## Slice 6 — Reference, `compat` and the first restricted source
 
+It begins before the release of Slice 5: the trial on real data of both and one release, `v0.6.0`, close them together.
+
 Scope:
 
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest.
-- `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED.
+- `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED (done).
 - The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
 - First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary.
 - The changed keys of M8: `tool_runs.config_hash` exists since Slice 3, but listing which keys changed needs the effective configuration stored, not only its hash; a changed key that affects integrity is `blocking`. It comes with the reference, whose release declared in the TOML is the first such key.

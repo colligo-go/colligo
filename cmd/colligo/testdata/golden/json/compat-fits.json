@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "<dir>/annotation.gtf",
+      "status": "compatible",
+      "format": "gtf",
+      "sequences": 2,
+      "chromosome_naming": "ucsc",
+      "header_only": false,
+      "comparison": {
+        "compatible": true,
+        "relation": "subset",
+        "common": 2,
+        "unmeasured": 2,
+        "length_conflicts": [],
+        "only_in_file": [],
+        "only_in_reference": [
+          "chrM"
+        ],
+        "renamed": 0,
+        "order_differs": false
+      }
+    },
+    {
+      "path": "<dir>/genome.fa",
+      "status": "reference",
+      "format": "fasta",
+      "sequences": 3,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf",
+      "header_only": false
+    },
+    {
+      "path": "<dir>/genome.fa.fai",
+      "status": "compatible",
+      "format": "fai",
+      "sequences": 3,
+      "chromosome_naming": "ucsc",
+      "coord_digest": "HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf",
+      "header_only": false,
+      "comparison": {
+        "compatible": true,
+        "relation": "same",
+        "common": 3,
+        "unmeasured": 0,
+        "length_conflicts": [],
+        "only_in_file": [],
+        "only_in_reference": [],
+        "renamed": 0,
+        "order_differs": true
+      }
+    }
+  ],
+  "exit_code": 0
+}

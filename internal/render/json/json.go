@@ -146,6 +146,16 @@ func Identify(w io.Writer, r verifier.IdentifyReport) error {
 	return encode(w, identifyDocument{SchemaVersion: verifier.IdentifySchemaVersion, Files: files, ExitCode: r.ExitCode()})
 }
 
+type compatDocument struct {
+	SchemaVersion int                     `json:"schema_version"`
+	Files         []*verifier.Coordinates `json:"files"`
+	ExitCode      int                     `json:"exit_code"`
+}
+
+func Compat(w io.Writer, r verifier.CompatReport) error {
+	return encode(w, compatDocument{SchemaVersion: verifier.CompatSchemaVersion, Files: r.Files, ExitCode: r.ExitCode()})
+}
+
 func encode(w io.Writer, document any) error {
 	enc := stdjson.NewEncoder(w)
 	enc.SetIndent("", "  ")

@@ -1,0 +1,10 @@
+✗ FAILED  1 file has no coordinates to compare  exit 3
+
+✓ genome.fa  reference
+  holds        FASTA, 3 sequences, named as chr1
+  coordinates  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+✗ reads.fastq  invalid
+  problem  a fastq file is not one that compat reads: give a FASTA, its .fai, a BAM, a VCF, a GTF, a GFF3 or a BED
+
+2 files, 1 invalid · <time>

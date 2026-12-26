@@ -1,0 +1,22 @@
+✓ COMPATIBLE  2 files fit the coordinates of genome.fa  exit 0
+
+✓ annotation.gtf  compatible
+  holds  GTF, 2 sequences, named as chr1
+
+✓ genome.fa  reference
+  holds        FASTA, 3 sequences, named as chr1
+  coordinates  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+
+✓ genome.fa.fai  compatible
+  holds        FAI, 3 sequences, named as chr1
+  coordinates  HoZnXQgLqxtr1jOoW4WdWFmqs9qQrCcf
+  note         the sequences come in another order than in genome.fa, which some tools refuse
+
+Checked
+  ✓ names of the sequences, and the lengths that both files give, of 2 files against genome.fa
+
+Not checked
+  – the bases: two files on the same coordinates may still differ in sequence, which colligo identify tells of a FASTA
+  – every length of 1 file: where a file only names a sequence, another assembly with the same names is not seen
+
+3 files, 2 compatible · <time>
