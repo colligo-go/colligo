@@ -93,11 +93,18 @@ type Experiment struct {
 }
 
 // LeftOut is what the study goes without, and why: a Run, or a File that its
-// source no longer declares. Only one of the two is set.
+// source no longer declares. Only one of the two is set. A name with a dot is a
+// File here, and the run of a source of another module may have such an id.
 type LeftOut struct {
 	Run    string
 	File   secret.Name
 	Reason string
+}
+
+// OfPublicArchive reports whether l is a file or a run as the public archives
+// number them, the only runs that a source of colligo lists.
+func (l LeftOut) OfPublicArchive() bool {
+	return l.Run == "" || publicRun.MatchString(l.Run)
 }
 
 // Config is the effective configuration: the defaults, then the TOML, then
@@ -181,7 +188,7 @@ const notInUse = "no command of this version uses it: remove it, so that nobody 
 var (
 	durationValue = regexp.MustCompile(`^[1-9][0-9]*[smhd]$`)
 	sizeValue     = regexp.MustCompile(`^[1-9][0-9]*(B|KB|MB|GB|TB)$`)
-	runAccession  = regexp.MustCompile(`^(?:[SED]RR[0-9]+|ENCFF[0-9]{3}[A-Z]{3})$`)
+	publicRun     = regexp.MustCompile(`^(?:[SED]RR[0-9]+|ENCFF[0-9]{3}[A-Z]{3})$`)
 )
 
 type field struct {
@@ -453,14 +460,14 @@ func (e *Experiment) leaveOut(entry string) error {
 	l, file := LeftOut{Reason: strings.TrimSpace(reason)}, secret.NewName(name)
 	malformed := errors.New("must be a run or the name of a file, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"")
 	switch {
-	case l.Reason == "" || strings.ContainsFunc(l.Reason, unicode.IsControl):
+	case l.Reason == "" || strings.ContainsFunc(l.Reason, unicode.IsControl) || fsaccess.CheckFileName(file.Raw) != nil:
 		return malformed
-	case runAccession.MatchString(name):
-		l.Run = name
-	case strings.Contains(name, ".") && fsaccess.CheckFileName(file.Raw) == nil:
+	case strings.Contains(name, "."):
 		l.File = file
-	default:
+	case strings.ContainsFunc(name, unicode.IsSpace):
 		return malformed
+	default:
+		l.Run = name
 	}
 	if slices.ContainsFunc(e.LeftOut, func(o LeftOut) bool { return o.Run == l.Run && o.File == l.File }) {
 		return errors.New("names what an earlier one does")

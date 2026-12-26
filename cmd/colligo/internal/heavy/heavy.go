@@ -488,6 +488,10 @@ func (a Adapters) targetsOf(args []string, cfg config.Config) ([]target, error) 
 		if err := classified(t.source, cfg); err != nil {
 			return nil, err
 		}
+		wrong := slices.IndexFunc(cfg.Experiment(t.accession).LeftOut, func(l config.LeftOut) bool { return !l.OfPublicArchive() })
+		if a[t.source] == nil && wrong >= 0 {
+			return nil, fmt.Errorf("left_out of argument %d: entry %d is no run of %s and no name of a file: an entry is one of them, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"", i+1, wrong+1, t.source)
+		}
 		out = append(out, t)
 	}
 	return out, nil
