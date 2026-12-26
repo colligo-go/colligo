@@ -140,6 +140,17 @@ func TestASectionOfAnExperimentIsFoundInAnyLetterCase(t *testing.T) {
 	}
 }
 
+func TestAnAccessionWithADotIsNamedInQuotes(t *testing.T) {
+	cfg, err := Parse([]byte("[experiments.\"4.0-hmm\"]\nleft_out = [\"a.hmm.gz: the source took it away\"]\n"), base)
+	if err != nil || len(cfg.Experiment("4.0-HMM").LeftOut) != 1 {
+		t.Errorf("%+v (%v)", cfg.Experiments, err)
+	}
+	_, err = Parse([]byte("[experiments.4.0]\n"), base)
+	if err == nil || !strings.Contains(err.Error(), `a name with a dot goes in quotes, as in [experiments."4.0"]`) {
+		t.Errorf("without the quotes: %v", err)
+	}
+}
+
 func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
 	declaring := func(typ string) (Config, error) {
 		return Parse([]byte("[experiments.PRJEB1]\ntype = \""+typ+"\"\n"), base)
@@ -216,6 +227,11 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"too deep":           {"[sources.a.b]\n", 1},
 		"unnamed source":     {"[sources]\nclassification = \"public\"\n", 1},
 		"named study":        {"[study.x]\n", 1},
+		"quoted space":       {"[experiments.\"GENCODE 44\"]\n", 1},
+		"quoted for nothing": {"[experiments.\"GSE1\"]\n", 1},
+		"quoted source":      {"[sources.\"a.b\"]\nclassification = \"public\"\n", 1},
+		"quoted letter":      {"[experiments.\"4.\u0142\"]\n", 1},
+		"quoted unclosed":    {"[experiments.\"4.0]\n", 1},
 		"unknown key":        {"[study]\n\nnmae = \"x\"\n", 3},
 		"wrong type":         {"[download]\nworkers = \"8\"\n", 2},
 		"zero workers":       {"[download]\nworkers = 0\n", 2},
@@ -306,6 +322,7 @@ func TestNoMessageOfTheConfigurationShowsAValue(t *testing.T) {
 		"as a duration":              "[verify]\nscrub_window = \"" + key + "\"\n",
 		"as a size":                  "[verify]\nscrub_io_cap = \"" + key + "\"\n",
 		"in the header of a section": "[sources.\"" + key + "\"]\n",
+		"in the one of an accession": "[experiments.\"" + key + "\"]\n",
 		"after the header":           "[study] " + key + "\n",
 	} {
 		_, err := Parse([]byte(src), base)
