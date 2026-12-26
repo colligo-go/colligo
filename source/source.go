@@ -48,6 +48,20 @@ type Asset struct {
 	Release  string
 }
 
+// Structures is a Source of the entries of an archive of structures. Entry says
+// which one a file that it declared has to say that it is, by the name that the
+// source gives to the file, and false for a file that says none.
+type Structures interface {
+	Source
+	Entry(fetched Fetched, file secret.Name) (Entry, bool)
+}
+
+// Entry is an entry of an archive in one of its revisions, such as 4HHB in 4.3.
+type Entry struct {
+	ID       string
+	Revision string
+}
+
 // Fetched is what the metadata part of an adapter returns. Raw is filled even
 // when Fetch also returns an error, so the response that failed is kept.
 type Fetched struct {

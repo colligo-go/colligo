@@ -109,7 +109,7 @@ func TestAReleaseOfEnsemblThatIsNotTheDeclaredOneIsFatal(t *testing.T) {
 func TestAnArgumentThatIsNoReleaseSaysHowOneIsWritten(t *testing.T) {
 	c := referenceCLI(t, ensembl.New(), ensemblRelease(t))
 	for arg, says := range map[string]string{
-		"ensembl:":       `"ensembl:" names no release, such as ensembl:homo_sapiens-116`,
+		"ensembl:":       `"ensembl:" does not say what to take, such as ensembl:homo_sapiens-116`,
 		"ensembl:116":    "the accession is not a species and a release of Ensembl, such as homo_sapiens-116",
 		"ensemble:human": "a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0",
 	} {

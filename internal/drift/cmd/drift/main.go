@@ -24,6 +24,7 @@ import (
 	"github.com/colligo-go/colligo/source/encode"
 	"github.com/colligo-go/colligo/source/ensembl"
 	"github.com/colligo-go/colligo/source/gencode"
+	"github.com/colligo-go/colligo/source/pdb"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -48,6 +49,7 @@ type fixture struct {
 type recorded struct {
 	source  string
 	ending  string
+	revised bool
 	adapter func(transport.Transport) source.Source
 	body    func(was []byte, now model.RawResponse) (lines, notes []string)
 }
@@ -73,6 +75,10 @@ var (
 		listOfEnsembl("cdna", ensembl.KindTranscripts),
 	}
 	ofDfam = []recorded{sumOfDfam(".md5"), sumOfDfam(".md5sum")}
+	ofPDB  = recorded{
+		source: "the PDB", ending: ".entry.json", revised: true,
+		adapter: func(net transport.Transport) source.Source { return pdb.New(pdb.WithTransport(net)) },
+	}
 )
 
 func listOfEnsembl(folder, kind string) recorded {
@@ -97,8 +103,9 @@ func main() {
 	experiments := flag.String("encode-fixtures", "source/encode/testdata", "directory with the recorded searches of ENCODE")
 	species := flag.String("ensembl-fixtures", "source/ensembl/testdata", "directory with the recorded CHECKSUMS of Ensembl")
 	repeats := flag.String("dfam-fixtures", "source/dfam/testdata", "directory with the recorded MD5 of the files of Dfam")
+	structures := flag.String("pdb-fixtures", "source/pdb/testdata", "directory with the recorded entries of the PDB")
 	flag.Parse()
-	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts(), ensembl.New().Hosts(), dfam.New().Hosts()))
+	client, err := transport.New(slices.Concat(ena.New().Hosts(), gencode.New().Hosts(), encode.New().Hosts(), ensembl.New().Hosts(), dfam.New().Hosts(), pdb.New().Hosts()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "drift:", err)
 		os.Exit(exitFailure)
@@ -107,7 +114,9 @@ func main() {
 		ofENA.compare(*fixtures, client, os.Stdout, os.Stderr),
 		ofGENCODE.compare(*references, client, os.Stdout, os.Stderr),
 		ofENCODE.compare(*experiments, client, os.Stdout, os.Stderr),
-		runWithdrawn(client, os.Stdout, os.Stderr),
+		ofPDB.compare(*structures, client, os.Stdout, os.Stderr),
+		knownRuns.ask(client, os.Stdout, os.Stderr),
+		knownEntries.ask(client, os.Stdout, os.Stderr),
 	}
 	for _, list := range ofEnsembl {
 		codes = append(codes, list.compare(*species, client, os.Stdout, os.Stderr))
@@ -125,18 +134,46 @@ func verdict(codes ...int) int {
 	return slices.Max(codes)
 }
 
-var knownRuns = []struct{ accession, word, about string }{
-	{"SRR3544617", "suppressed", "out of the public at the NCBI"},
-	{"DRR000235", "suppressed", "out of the public at the NCBI and at the DDBJ"},
-	{"DRR016182", "", "out of the public at the NCBI, public at the DDBJ"},
-	{"ERR5693995", "", "out of the public at the NCBI, public at the ENA"},
-	{"ERR0000001", "", "a number that no archive gave to a run"},
+type withdrawals interface {
+	Withdrawn(ctx context.Context, accessions []string) (map[string]string, []model.RawResponse, error)
 }
 
-func runWithdrawn(archives transport.Transport, stdout, stderr io.Writer) int {
-	live := ena.New(ena.WithTransport(archives))
+type knownWords struct {
+	what    string
+	adapter func(transport.Transport) withdrawals
+	said    []saidOf
+}
+
+type saidOf struct{ accession, word, about string }
+
+var (
+	knownRuns = knownWords{
+		what:    "runs",
+		adapter: func(net transport.Transport) withdrawals { return ena.New(ena.WithTransport(net)) },
+		said: []saidOf{
+			{"SRR3544617", "suppressed", "out of the public at the NCBI"},
+			{"DRR000235", "suppressed", "out of the public at the NCBI and at the DDBJ"},
+			{"DRR016182", "", "out of the public at the NCBI, public at the DDBJ"},
+			{"ERR5693995", "", "out of the public at the NCBI, public at the ENA"},
+			{"ERR0000001", "", "a number that no archive gave to a run"},
+		},
+	}
+	knownEntries = knownWords{
+		what:    "entries",
+		adapter: func(net transport.Transport) withdrawals { return pdb.New(pdb.WithTransport(net)) },
+		said: []saidOf{
+			{"1HHB", "obsolete, replaced by 4HHB", "taken out of the PDB for another entry"},
+			{"1DU8", "obsolete", "taken out of the PDB and not replaced"},
+			{"2AOL", "transferred to another archive", "a model, which the PDB keeps no more"},
+			{"4HHB", "", "in the PDB"},
+		},
+	}
+)
+
+func (k knownWords) ask(net transport.Transport, stdout, stderr io.Writer) int {
+	live := k.adapter(net)
 	drifted := 0
-	for _, known := range knownRuns {
+	for _, known := range k.said {
 		words, _, err := live.Withdrawn(context.Background(), []string{known.accession})
 		if drift.IsOutage(err) {
 			fmt.Fprintf(stderr, "drift: %s: an archive did not answer properly, this is not drift: %v\n", known.accession, err)
@@ -151,7 +188,7 @@ func runWithdrawn(archives transport.Transport, stdout, stderr io.Writer) int {
 		}
 	}
 	if drifted > 0 {
-		fmt.Fprintf(stdout, "\n%d of %d known runs are no longer what the archives said of them.\n", drifted, len(knownRuns))
+		fmt.Fprintf(stdout, "\n%d of %d known %s are no longer what the archives said of them.\n", drifted, len(k.said), k.what)
 		return exitDrift
 	}
 	return exitClean
@@ -193,7 +230,7 @@ func (r recorded) compare(dir string, net transport.Transport, stdout, stderr io
 			bodyLines, bodyNotes := r.body(f.body, nowFetched.Raw[0])
 			lines, notes = append(lines, bodyLines...), bodyNotes
 		}
-		if was.Result == now.Result {
+		if was.Result == now.Result && !r.revised {
 			lines = append(lines, drift.DiffValues(wasFetched, nowFetched)...)
 		}
 		if report(stdout, f.name, lines, notes) {

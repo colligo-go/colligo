@@ -14,7 +14,7 @@ Adapters are pure: they do not receive a `Store`, do not receive a disk path, do
 
 ### Running `sourcetest`
 
-`sourcetest.Run(t, sourcetest.Case{...})` goes in a test of your adapter's package. `Case.New` builds the adapter over the transport the suite gives, `Found` and `FoundBody` are an accession and a recorded answer that lists at least one file, `NotFound` and `NotFoundBody` an accession and an answer without any row, or a nil body when your source answers 404 for what it does not have, and `ContentType` the media type your source answers with. The test cannot be a parallel one, since the suite changes the environment of the process while it runs. `source/ena/ena_test.go` and `source/gencode/gencode_test.go` are the examples:
+`sourcetest.Run(t, sourcetest.Case{...})` goes in a test of your adapter's package. `Case.New` builds the adapter over the transport the suite gives, `Found` and `FoundBody` are an accession and a recorded answer that lists at least one file, `NotFound` and `NotFoundBody` an accession and an answer without any row, or a nil body when your source answers 404 for what it does not have, and `ContentType` the media type your source answers with. When `FoundBody` has the name of no file, because the adapter makes it, `MadeFrom` is the value that it makes it from, such as the number of an entry. The test cannot be a parallel one, since the suite changes the environment of the process while it runs. `source/ena/ena_test.go` and `source/gencode/gencode_test.go` are the examples:
 
 ```go
 func TestTheAdapterPassesTheConformanceSuite(t *testing.T) {

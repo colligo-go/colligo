@@ -186,7 +186,7 @@ Scope:
 
 - What was wrong or missing in slices 3 to 6 (7.1): a GENCODE release is confirmed by the list of its source and not only by an embedded table; `left_out` takes the id of any source; the verdicts say which files came without a checksum of their source; the documents promise nothing that does not exist, and a test holds them to it.
 - `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12) (done in 7.2).
-- `source/ensembl/` and `source/dfam/` (done in 7.3), and `source/pdb/`, with the `structure` type.
+- `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type and the validators of CIF and PDB (done in 7.3).
 - `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12).
 - Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7).
 - GoDoc, executable examples, a README with a real study, and the trial on real data.

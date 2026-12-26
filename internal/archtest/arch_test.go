@@ -90,7 +90,7 @@ func TestARuleAboutAPackageThatDoesNotExistIsAnError(t *testing.T) {
 }
 
 func TestOnlyWhatAnAdapterNeedsIsPublic(t *testing.T) {
-	want := []string{"logf", "model", "secret", "source", "source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode", "sourcetest", "transport"}
+	want := []string{"logf", "model", "secret", "source", "source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode", "source/pdb", "sourcetest", "transport"}
 	var public []string
 	for path := range load(t) {
 		name, ours := strings.CutPrefix(path, module+"/")
@@ -340,7 +340,7 @@ func TestIdentityIsPure(t *testing.T) {
 
 func TestTheAdaptersStayPure(t *testing.T) {
 	all := load(t)
-	for _, name := range []string{"source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode"} {
+	for _, name := range []string{"source/dfam", "source/ena", "source/encode", "source/ensembl", "source/gencode", "source/pdb"} {
 		adapter, ok := all[module+"/"+name]
 		if !ok {
 			t.Fatalf("%s was not loaded", name)

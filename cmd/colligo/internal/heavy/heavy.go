@@ -117,11 +117,12 @@ study database keeping the progress of every file, its facts and the
 responses of the source: ena:<accession> (a run, experiment, sample or study,
 or a series or sample of GEO, such as GSE12345), encode:<experiment>, such as
 encode:ENCSR000AEM, gencode:<release> (GENCODE 44, 44, M33),
-ensembl:<species>-<release>, such as ensembl:homo_sapiens-116, and
-dfam:<release>, the library of RepeatMasker, or its peptides, profiles or
-records with dfam:4.0-peptides, dfam:4.0-hmm or dfam:4.0-embl. An accession of
-the first two may come bare, or as the address of its page. Every source needs
-its classification in the configuration:
+ensembl:<species>-<release>, such as ensembl:homo_sapiens-116, dfam:<release>,
+the library of RepeatMasker, or its peptides, profiles or records with
+dfam:4.0-peptides, dfam:4.0-hmm or dfam:4.0-embl, and pdb:<entry>, such as
+pdb:4HHB, the mmCIF of its last revision. An accession of the first two may come
+bare, or as the address of its page. Every source needs its classification in
+the configuration:
 
   [sources.ena]
   classification = "public"
@@ -435,13 +436,13 @@ func unsupported(cfg config.Config) error {
 	}
 	for id, src := range cfg.Sources {
 		if askedAt[id] == "" && src.RateLimit > 0 {
-			return fmt.Errorf("[sources.%s] rate_limit has no effect: only ena and encode are asked for metadata, and a download adjusts its own connections", id)
+			return fmt.Errorf("[sources.%s] rate_limit has no effect: only ena, encode and pdb have a service of metadata, and a download adjusts its own connections", id)
 		}
 	}
 	return nil
 }
 
-var askedAt = map[string]string{"ena": "ebi.ac.uk", "encode": "encodeproject.org"}
+var askedAt = map[string]string{"ena": "ebi.ac.uk", "encode": "encodeproject.org", "pdb": "rcsb.org"}
 
 func networkOf(cfg config.Config) []transport.Option {
 	var opts []transport.Option
@@ -543,13 +544,13 @@ func (a Adapters) targetOf(arg string) (target, error) {
 	if r, ok := references[id]; ok {
 		release = strings.TrimSpace(release)
 		if release == "" {
-			return target{}, fmt.Errorf("%q names no release, such as %s", arg, r.example)
+			return target{}, fmt.Errorf("%q does not say what to take, such as %s", arg, r.example)
 		}
 		return target{source: id, accession: r.accession(release)}, nil
 	}
 	ref, err := doors.Accession(arg)
 	if err != nil {
-		return target{}, fmt.Errorf("%w; a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0", err)
+		return target{}, fmt.Errorf("%w; a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0, and an entry of the PDB pdb:4HHB", err)
 	}
 	return target{source: ref.ID, accession: ref.Accession}, nil
 }

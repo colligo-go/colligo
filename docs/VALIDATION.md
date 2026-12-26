@@ -295,6 +295,12 @@ On 2026-12-26, to write the validators of CIF and PDB, 378 files were read. The 
 - **What is not seen.** ModelArchive, the COD, the library of CCP4 and gemmi as it comes write no `#` after each category, and a PDB file without `REVDAT` may have no `END`. When one of these is cut exactly between two lines, only a checksum shows it.
 - **Speed.** On the laptop of `TESTING.md` §7.1, one core reads 148 MB of CIF or 441 MB of PDB a second, counted decompressed.
 
+What the adapter relies on was asked with `curl` on the same day:
+
+- **What became of an entry.** Of the 6,149 entries that the archive took out, 150 were drawn: 113 are obsolete and name the one that replaced them, 6 are obsolete with none, and 31 are models that went to another archive. Of the 37,405 that are not released, 60 were drawn, and none has metadata.
+- **A status that means nothing.** The service that says so answers `CURRENT` also of a number that no entry has (`ZZZZ`). So only `REMOVED` is taken for an answer.
+- **What the versioned archive keeps.** Of each major revision, only the last minor one: 4HHB has 1.2, 2.0, 3.0 and 4.3. An old file may have no address any more, one more reason to keep it. An entry released three days before was already there.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.

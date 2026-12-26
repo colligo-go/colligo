@@ -41,7 +41,8 @@ var defaultRates = map[string]int{
 	"ftp.ensembl.org":    2,
 	"ncbi.nlm.nih.gov":   3,
 	"www.cbioportal.org": 2,
-	"files.rcsb.org":     4,
+	"rcsb.org":           4,
+	"wwpdb.org":          4,
 	"dfam.org":           2,
 }
 

@@ -143,6 +143,9 @@ func (l *lines) Fetch(ctx context.Context, accession string) (source.Fetched, er
 	for _, line := range strings.Split(strings.TrimRight(string(body), "\n"), "\n") {
 		run, file, _ := strings.Cut(line, "\t")
 		file, _, _ = strings.Cut(file, "\t")
+		if file == "" {
+			file = run + ".fastq.gz"
+		}
 		if l.broken == "panics at a strange name" && strings.HasPrefix(file, "-") {
 			panic("a flag")
 		}
@@ -215,7 +218,7 @@ func (l *lines) file(listed string) (model.Artifact, error) {
 		return model.Artifact{}, err
 	}
 	base := path.Base(listed)
-	if l.broken == "gives a name that leaves the folder" {
+	if strings.HasSuffix(l.broken, "a name that leaves the folder") {
 		base = listed
 	}
 	return model.Artifact{URL: endpoint, Name: secret.NewName(base), Format: "fastq"}, nil
@@ -242,6 +245,13 @@ func linesCase(broken string) sourcetest.Case {
 	if broken == "lists a file that Colligo does not read" {
 		c.FoundBody = []byte("S1\tS1.hmm.gz\tJane Roe\n")
 	}
+	if strings.HasPrefix(broken, "makes") {
+		c.FoundBody = []byte("S1\t\tJane Roe\nS2\t\tJohn Roe\n")
+		c.MadeFrom = "S1"
+	}
+	if strings.HasSuffix(broken, "does not say from what") {
+		c.MadeFrom = ""
+	}
 	if strings.Contains(broken, "404") {
 		c.NotFoundBody = nil
 	}
@@ -254,6 +264,10 @@ func TestAConformingAdapterPassesTheSuite(t *testing.T) {
 
 func TestASourceThatAnswers404ForWhatItDoesNotHavePassesTheSuite(t *testing.T) {
 	sourcetest.Run(t, linesCase("answers 404"))
+}
+
+func TestAnAdapterMayMakeTheNamesOfItsFiles(t *testing.T) {
+	sourcetest.Run(t, linesCase("makes the names of its files"))
 }
 
 func TestASourceMayListAFileThatColligoDoesNotRead(t *testing.T) {
@@ -315,6 +329,8 @@ func TestEachRuleFailsAnAdapterThatBreaksIt(t *testing.T) {
 		"gives a run twice":                                 "S1 is given twice",
 		"panics at a strange name":                          `made the adapter panic: a flag`,
 		"gives a name that leaves the folder":               `the file name "../../etc/passwd" is one in another folder`,
+		"makes a name that leaves the folder":               `the file name "../../etc/passwd.fastq.gz" is one in another folder`,
+		"makes a name and does not say from what":           "the answer for ACC1 does not have S1.fastq.gz, which names a file that it lists",
 	}
 	program, err := os.Executable()
 	if err != nil {

@@ -58,6 +58,10 @@ func (e *NotListedError) reason() string {
 		return Why(e.Status, nil)
 	case len(e.SetAside) > 0:
 		return "the source lists only runs that a study does not take: " + Summary(e.SetAside)
+	case e.Unconfirmed != nil:
+		return fmt.Sprintf("the number may be mistyped, or withdrawn by the archive, which could not be asked: %v", e.Unconfirmed)
+	case e.Err.Source == "pdb":
+		return "the number may be mistyped, or be that of an entry that is not released yet"
 	case e.Err.Source == "encode":
 		return "the number may be mistyped, or be that of an experiment that has no FASTQ files or is not released yet, or that of a series or a project, which only join experiments: give the number of each one"
 	case e.Err.Source == "gencode":
@@ -68,8 +72,6 @@ func (e *NotListedError) reason() string {
 		return "the release may be mistyped: Dfam publishes a checksum of the curated families since release 3.6, of the library of RepeatMasker since 3.8 and of its peptides since 3.9"
 	case e.Err.Source != "" && e.Err.Source != "ena":
 		return "the accession may be mistyped, or the source no longer lists it"
-	case e.Unconfirmed != nil:
-		return fmt.Sprintf("the number may be mistyped, or withdrawn by the archive, which could not be asked: %v", e.Unconfirmed)
 	case strings.HasPrefix(accession, "GSE"):
 		return "the number may be mistyped, or be that of a SuperSeries, which only joins other series: give the number of each one; a series of microarrays has no reads, and a few series are listed only under the BioProject that their page at GEO names"
 	case strings.HasPrefix(accession, "GSM"):

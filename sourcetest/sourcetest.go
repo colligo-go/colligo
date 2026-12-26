@@ -5,6 +5,7 @@ package sourcetest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,6 +43,9 @@ type Case struct {
 	NotFoundBody []byte
 	ContentType  string
 	Sentinel     string
+	// MadeFrom is the value of FoundBody that the adapter makes the names of its
+	// files from, such as the number of an entry, when FoundBody has none of them.
+	MadeFrom string
 }
 
 // Recorder is a transport that answers every request with one body and
@@ -178,9 +182,10 @@ func (c Case) with(t *testing.T, listed secret.Name, hostile string) []byte {
 		}
 		written = quoted[1 : len(quoted)-1]
 	}
-	body := bytes.ReplaceAll(c.FoundBody, []byte(listed.String()), written)
+	name := cmp.Or(c.MadeFrom, listed.String())
+	body := bytes.ReplaceAll(c.FoundBody, []byte(name), written)
 	if bytes.Equal(body, c.FoundBody) {
-		t.Fatalf("the answer for %s does not have the name %s of a file it lists", c.Found, listed)
+		t.Fatalf("the answer for %s does not have %s, which names a file that it lists: when the adapter makes the name, MadeFrom is what it makes it from", c.Found, name)
 	}
 	return body
 }

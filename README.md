@@ -43,7 +43,7 @@ To download, `colligo get` writes the files of an ENA accession, of a GEO series
 ```
 colligo doctor --config colligo.toml                   # before a long download: the disk, the folder, the clock, each source
 colligo get --dir reads PRJEB12345                     # or a GEO series (GSE12345), or an ENCODE experiment (ENCSR000AEM)
-colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44   # or ensembl:homo_sapiens-116, or the repeats of dfam:4.0
+colligo fetch --config colligo.toml ena:PRJEB12345 gencode:44   # or ensembl:homo_sapiens-116, dfam:4.0, pdb:4HHB
 colligo adopt --config colligo.toml --source ega --experiment EGAD00001000001 --manifest files.csv
 colligo verify --config colligo.toml                   # reads what changed since its last read; --deep reads everything
 colligo verify --config colligo.toml --scrub           # for every night: the files left unread the longest, up to a ceiling

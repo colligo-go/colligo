@@ -4,6 +4,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,9 +184,9 @@ func (e *UnconfirmedError) Error() string {
 
 func (*UnconfirmedError) Severity() model.Severity { return model.Blocking }
 
-// ReferenceError is a reference that is not the one declared (SPEC §14,
-// [reference]): What is its release or assembly. Name is the file whose header says so,
-// and empty when the release asked for already differs from the configuration.
+// ReferenceError is a file that is not the one declared: What is the release or
+// assembly of a reference, or the entry or revision of a structure. Name is empty
+// when the release asked for already differs from [reference] (SPEC §14).
 type ReferenceError struct {
 	Name     secret.Name
 	What     string
@@ -538,6 +539,22 @@ func headerAgainst(f *acquire.File, asset Asset) error {
 	return nil
 }
 
+func contentAgainst(f *acquire.File, declared source.Entry) error {
+	says := identity.Entry{ID: "none"}
+	if fact, ok := f.Facts.Fact(identity.EntryKind); ok {
+		if err := json.Unmarshal(fact.Value, &says); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !says.Is(declared.ID):
+		return &ReferenceError{Name: f.Name, What: "entry", Declared: declared.ID, Observed: says.ID}
+	case says.Revision != declared.Revision:
+		return &ReferenceError{Name: f.Name, What: "revision", Declared: declared.Revision, Observed: cmp.Or(says.Revision, "none")}
+	}
+	return nil
+}
+
 func runsOf(left []store.LeftOut) []string {
 	var out []string
 	for _, l := range left {
@@ -706,8 +723,13 @@ func (d *declaration) settle(ctx context.Context, run *store.Run, res *Result, f
 			if ok {
 				res.Assets = append(res.Assets, asset)
 			}
-			res.Complete = res.Complete && f.Err == nil
 		}
+		if d.structures != nil {
+			if entry, ok := d.structures.Entry(fetched, declaredAs(f.Declared.Name, fetched)); ok && f.Err == nil {
+				f.Err = contentAgainst(f, entry)
+			}
+		}
+		res.Complete = res.Complete && f.Err == nil
 	}
 	return swapped, nil
 }
@@ -809,18 +831,21 @@ func experimentDir(root secret.Name, sourceID, experiment string) (secret.Name, 
 }
 
 func experimentType(req Request) string {
-	_, reference := req.Source.(source.Reference)
-	switch {
-	case req.Type != "":
+	if req.Type != "" {
 		return req.Type
-	case reference:
+	}
+	switch req.Source.(type) {
+	case source.Reference:
 		return "reference"
+	case source.Structures:
+		return "structure"
 	}
 	return "unknown"
 }
 
 type declaration struct {
 	reference  source.Reference
+	structures source.Structures
 	source     string
 	experiment string
 	accession  string
@@ -852,6 +877,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 	exp, dir, study := fetched.Experiment, res.Dir, run.Study()
 	out := &declaration{source: res.Source, experiment: exp.ID, accession: req.Accession, typ: req.Type, chemistry: req.Chemistry, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	out.reference, _ = req.Source.(source.Reference)
+	out.structures, _ = req.Source.(source.Structures)
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
 		sample := store.SampleIDFor(exp.ID, s.Accession)

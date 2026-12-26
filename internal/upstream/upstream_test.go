@@ -240,11 +240,13 @@ func TestAWordFoundBeforeTheArchiveFailedIsKept(t *testing.T) {
 		t.Fatalf("samples %+v, issues %+v", samples, issues)
 	}
 
-	absent := &model.NotFoundError{Source: "ena", Accession: "DRR0000001"}
-	answer, err = upstream.Fetch(context.Background(), partial{err: absent}, "DRR0000001", []string{"SRR0000001"})
-	samples, issues = answer.Declared()
-	if !errors.Is(err, absent) || len(samples) != 1 || len(issues) != 1 || issues[0].Subject != "DRR0000001" || !strings.Contains(issues[0].Message, "the DDBJ did not answer") {
-		t.Fatalf("samples %+v, issues %+v, %v", samples, issues, err)
+	for _, from := range []string{"ena", "pdb"} {
+		absent := &model.NotFoundError{Source: from, Accession: "DRR0000001"}
+		answer, err = upstream.Fetch(context.Background(), partial{err: absent}, "DRR0000001", []string{"SRR0000001"})
+		samples, issues = answer.Declared()
+		if !errors.Is(err, absent) || len(samples) != 1 || len(issues) != 1 || issues[0].Subject != "DRR0000001" || !strings.Contains(issues[0].Message, "the DDBJ did not answer") {
+			t.Errorf("%s: samples %+v, issues %+v, %v", from, samples, issues, err)
+		}
 	}
 }
 

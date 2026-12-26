@@ -9,6 +9,7 @@ import (
 	"github.com/colligo-go/colligo/source/dfam"
 	"github.com/colligo-go/colligo/source/ensembl"
 	"github.com/colligo-go/colligo/source/gencode"
+	"github.com/colligo-go/colligo/source/pdb"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -47,6 +48,13 @@ var references = map[string]reference{
 		},
 		adapter: func(net transport.Transport, _ []string) source.Source {
 			return dfam.New(dfam.WithTransport(net))
+		},
+	},
+	"pdb": {
+		example: "pdb:4HHB",
+		number:  pdb.ParseEntry,
+		adapter: func(net transport.Transport, _ []string) source.Source {
+			return pdb.New(pdb.WithTransport(net))
 		},
 	},
 }
