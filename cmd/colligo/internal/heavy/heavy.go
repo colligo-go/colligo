@@ -761,11 +761,12 @@ func worse(a, b int) int {
 }
 
 type fileDoc struct {
-	Name        secret.Name  `json:"name"`
-	Status      model.Status `json:"status"`
-	Error       string       `json:"error,omitempty"`
-	Failed      []failedDoc  `json:"failed,omitempty"`
-	unconfirmed bool
+	Name             secret.Name  `json:"name"`
+	Status           model.Status `json:"status"`
+	Error            string       `json:"error,omitempty"`
+	Failed           []failedDoc  `json:"failed,omitempty"`
+	NoSourceChecksum bool         `json:"no_source_checksum,omitempty"`
+	unconfirmed      bool
 }
 
 type assetDoc struct {
@@ -857,6 +858,7 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, f := range o.result.Files {
 			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
+			d.NoSourceChecksum = f.Status == model.StatusDone && f.Err == nil && f.Declared.MD5 == "" && f.Declared.SHA256 == ""
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -954,18 +956,21 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	var lines []string
 	var left []manifest.LeftOut
-	decision, gone, empty, unconfirmed, failed, moves := "", false, false, false, false, false
+	decision, gone, empty, unconfirmed, failed, moves, uncompared := "", false, false, false, false, false, 0
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
 			lines = append(lines, fmt.Sprintf("colligo fetch %s:%s: %s", e.Source, e.Accession, e.Error))
 			moves = true
 			continue
 		}
-		done, held, inferred := 0, 0, 0
+		done, held, inferred, alone := 0, 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
 				held++
+			}
+			if f.NoSourceChecksum {
+				alone++
 			}
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
@@ -1011,7 +1016,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 		case !e.Complete:
 			moves = true
 		}
-		left = append(left, e.LeftOut...)
+		left, uncompared = append(left, e.LeftOut...), uncompared+alone
 		line := fmt.Sprintf("colligo fetch %s:%s (%s): %d of %d files done%s", e.Source, e.Accession, e.Experiment, done, held, without(e.LeftOut))
 		if e.heldBack {
 			line += ", and nothing was downloaded"
@@ -1022,7 +1027,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = slices.Concat(lines, problems, untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
+			lines = slices.Concat(lines, problems, uncomparedLines(alone), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
 				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}
@@ -1033,7 +1038,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	last := verdict(code, stuck(decision, gone, empty, unconfirmed, failed, moves))
 	if code == verifier.ExitOK {
-		last += leavesOut(left)
+		last += notCompared(uncompared) + leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
 }

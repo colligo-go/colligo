@@ -44,6 +44,13 @@ type FileCustody struct {
 	Signals []store.Signal
 }
 
+// NoSourceChecksum reports whether f is held as verified while its source gave no
+// checksum of it: its content is the one that came, and nothing that the source
+// published says that it arrived whole.
+func (f FileCustody) NoSourceChecksum() bool {
+	return f.Custody == CustodyVerified && f.Expected.MD5 == "" && f.Expected.SHA256 == ""
+}
+
 // SupersededFile is a file the source swapped under the same URL
 // (RELIABILITY.md M2): it stays at Path, outside custody. By is the path of
 // the file that superseded it, empty when none does.

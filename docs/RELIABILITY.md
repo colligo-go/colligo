@@ -411,6 +411,8 @@ Every other commit may stay lazy. Losing a commit that adds a claim (a group `ve
 - **`fsync` semantics.** A successful `fsync` of the `.part` makes durable everything written to it before the call, truncation included. A failed one leaves unknown which writes reached the disk. A disk whose write cache ignores a flush breaks this premise; the reconciliation of rule 5 limits the damage, it does not remove it.
 - **A checksum, or a validator that changes with the content.** When the source declares no checksum of the whole file, its `ETag` or `Last-Modified` must change whenever the content does. The model shows a server that serves new content under the old validator, for a source with no checksum, producing a final file mixed from two versions that no check sees; with a checksum, the mismatch is caught and every group goes back to `pending`.
 
+A source without a checksum also leaves the end user with less: the file that came whole and the one that the server cut before announcing its size are the same to every check of bytes. The verdicts of `fetch`, `status`, `manifest export` and `attest` say how many files that is (SPEC §16, "A source without a checksum"; `TestAStudySaysWhichFilesItsSourcePublishesNoChecksumFor`).
+
 Inside these premises the diary never claims what the disk does not hold, so the reconciliation of rule 5 finds nothing to withdraw: the model checked with no damage between runs passes with it turned off. It exists for what lies outside them: a `.part` damaged or truncated between runs, a database restored from a backup, a disk that loses a flushed write.
 
 **What each premise became in `get` (`internal/downloader/`, `internal/fsaccess/`).** Session 3.6 fills in the same list for `fetch`.

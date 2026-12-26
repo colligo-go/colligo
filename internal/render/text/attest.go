@@ -90,6 +90,9 @@ func (v attestView) checked() []string {
 	if doubted := v.doubted(); doubted != "" {
 		not = append(not, doubted)
 	}
+	if uncompared := v.uncompared(); uncompared != "" {
+		not = append(not, uncompared)
+	}
 	if signalled := v.signalled(); signalled != "" {
 		not = append(not, signalled)
 	}
@@ -144,6 +147,22 @@ func (v attestView) doubted() string {
 		parts[i] = fmt.Sprintf("%d %s", counts[state], state)
 	}
 	return fmt.Sprintf("what the study itself did not hold as verified when it wrote the manifest: %s", strings.Join(parts, ", "))
+}
+
+func (v attestView) uncompared() string {
+	n := 0
+	for _, f := range v.Files {
+		if f.State == manifest.Conforming && f.File.NoSourceChecksum {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "what 1 file was when it left its source: the source publishes no checksum for it, so it is the file that the study downloaded, and nothing published says that it arrived whole"
+	}
+	return fmt.Sprintf("what %d files were when they left their source: the source publishes no checksum for them, so they are the files that the study downloaded, and nothing published says that they arrived whole", n)
 }
 
 func (v attestView) signalled() string {
