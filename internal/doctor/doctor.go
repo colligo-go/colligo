@@ -252,13 +252,16 @@ func (o Options) database(ctx context.Context) Check {
 	if err != nil {
 		return refusedDatabase(err)
 	}
+	return engine(version, settings, o.Study.Filesystem())
+}
+
+func engine(version string, settings []store.Setting, on store.Filesystem) Check {
 	var read []string
 	for _, s := range settings {
 		read = append(read, s.Pragma+" "+s.Value)
 	}
-	filesystem := o.Study.Filesystem()
-	detail := fmt.Sprintf("SQLite %s on %s, read back as %s", version, filesystem.Type, strings.Join(read, ", "))
-	if !filesystem.Local {
+	detail := fmt.Sprintf("SQLite %s on %s, read back as %s", version, on.Type, strings.Join(read, ", "))
+	if !on.Local {
 		return Check{"database", Advisory, detail + "; the filesystem is not known to be local, so the database has no write-ahead log and is slower"}
 	}
 	return Check{"database", OK, detail}

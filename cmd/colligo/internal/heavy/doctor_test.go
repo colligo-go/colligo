@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/colligo-go/colligo/internal/doctor"
@@ -42,9 +43,11 @@ func (c *cli) examined(wantCode int, args ...string) map[string]doctor.Check {
 	return out
 }
 
-func (c *cli) nobodyAnswers() {
+func (c *cli) nobodyAnswers() { c.everyHost(outOfReach) }
+
+func (c *cli) everyHost(says answers) {
 	c.t.Helper()
-	net, err := transport.New(ena.New().Hosts(), transport.WithDefaultRate(1000), transport.WithMaxAttempts(1), transport.WithHTTPClient(&http.Client{Transport: answers(outOfReach)}))
+	net, err := transport.New(ena.New().Hosts(), transport.WithDefaultRate(1000), transport.WithMaxAttempts(1), transport.WithHTTPClient(&http.Client{Transport: says}))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -133,6 +136,14 @@ func TestDoctorSaysWhatIsWrongInAStudy(t *testing.T) {
 			(*cli).nobodyAnswers,
 			nil, verifier.ExitIncomplete, "source_ena", doctor.Blocking, "no good answer from ebi.ac.uk (status_503), www.ebi.ac.uk (status_503)",
 		},
+		"a database that nobody can look at": {
+			func(c *cli) {
+				if err := os.WriteFile(c.conf, []byte(strings.Replace(publicENA, "study.db", "study.db/study.db", 1)), 0o600); err != nil {
+					c.t.Fatal(err)
+				}
+			},
+			nil, verifier.ExitFatal, "database", doctor.Fatal, "it does not open: not a directory",
+		},
 		"a source that nobody asks": {
 			(*cli).nobodyAnswers,
 			[]string{"--offline"}, verifier.ExitOK, "source_ena", doctor.NotChecked, "not asked, as --offline says; at most 4 requests a second and 4 connections to ebi.ac.uk",
@@ -159,6 +170,41 @@ func TestDoctorSaysWhatIsWrongInAStudy(t *testing.T) {
 			_, stdout, _ := cli.doctor(c.args...)
 			contains(t, stdout, c.says)
 		})
+	}
+}
+
+type closed struct {
+	io.Reader
+	times *atomic.Int32
+}
+
+func (c closed) Close() error {
+	c.times.Add(1)
+	return nil
+}
+
+func TestDoctorReadsNothingOfAServerThatAnswers(t *testing.T) {
+	c := newCLI(t, publicENA)
+	for _, contentType := range []string{"text/plain", "text/html"} {
+		var bodies, closes atomic.Int32
+		c.everyHost(func(req *http.Request) (*http.Response, error) {
+			bodies.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: closed{strings.NewReader("a page"), &closes}, Request: req}, nil
+		})
+		if got := c.examined(verifier.ExitOK)["source_ena"]; got.State != doctor.OK || !strings.Contains(got.Detail, " hosts answer; ") {
+			t.Errorf("%s: %+v", contentType, got)
+		}
+		if bodies.Load() == 0 || closes.Load() != bodies.Load() {
+			t.Errorf("%s: %d answers and %d closed", contentType, bodies.Load(), closes.Load())
+		}
+	}
+}
+
+func TestDoctorThatIsInterruptedSaysNothingOfTheStudy(t *testing.T) {
+	c := newCLI(t, publicENA)
+	c.everyHost(interruptedHere)
+	if code, stdout, stderr := c.doctor(); code != verifier.ExitInterrupted || stdout != "" || stderr != "colligo doctor: context canceled\n" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
 
@@ -195,18 +241,15 @@ func TestDoctorSaysWhatLeavesARestrictedStudyExposed(t *testing.T) {
 
 func TestTheCommandsThatExamineTakeNoArgument(t *testing.T) {
 	c := newCLI(t, publicENA)
-	for name, command := range map[string]func(args []string, stdout, stderr io.Writer) int{
-		"doctor":        func(args []string, stdout, stderr io.Writer) int { return doctorFrom(nil, args, stdout, stderr, c.net) },
-		"redact-report": func(args []string, stdout, stderr io.Writer) int { return redactFrom(nil, args, stdout, stderr) },
-	} {
+	for _, name := range []string{"doctor", "redact-report"} {
 		for _, args := range [][]string{{"--config", c.conf, "ena:PRJEB0001"}, {"--nothing"}, {"--config", filepath.Join(c.dir, "absent.toml")}} {
 			var stdout, stderr bytes.Buffer
-			if code := command(args, &stdout, &stderr); code != verifier.ExitUsage || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), "colligo "+name+": ") {
+			if code := Run(name, args, &stdout, &stderr); code != verifier.ExitUsage || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), "colligo "+name+": ") {
 				t.Errorf("%s %q: exit %d\n%s%s", name, args, code, stdout.String(), stderr.String())
 			}
 		}
 		var stdout, stderr bytes.Buffer
-		if code := command([]string{"-h"}, &stdout, &stderr); code != verifier.ExitOK || !strings.Contains(stderr.String(), "-journal-mode") {
+		if code := Run(name, []string{"-h"}, &stdout, &stderr); code != verifier.ExitOK || !strings.Contains(stderr.String(), "-journal-mode") {
 			t.Errorf("%s -h: exit %d\n%s", name, code, stderr.String())
 		}
 	}

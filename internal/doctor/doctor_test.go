@@ -184,6 +184,32 @@ func TestADatabaseThatDidNotOpenIsExplainedWithoutItsName(t *testing.T) {
 	}
 }
 
+func TestADatabaseOnAFilesystemThatMayBeRemoteIsSaid(t *testing.T) {
+	settings := []store.Setting{{Pragma: "foreign_keys", Value: "1"}, {Pragma: "journal_mode", Value: "delete"}}
+	for on, want := range map[store.Filesystem]Check{
+		{Type: "nfs"}:               {"database", Advisory, "SQLite 3.50.4 on nfs, read back as foreign_keys 1, journal_mode delete; the filesystem is not known to be local, so the database has no write-ahead log and is slower"},
+		{Type: "ext4", Local: true}: {"database", OK, "SQLite 3.50.4 on ext4, read back as foreign_keys 1, journal_mode delete"},
+	} {
+		if got := engine("3.50.4", settings, on); got != want {
+			t.Errorf("%+v, want %+v", got, want)
+		}
+	}
+}
+
+func TestPermissionsThatCannotBeReadAreNoGoodPermissions(t *testing.T) {
+	file := filepath.Join(t.TempDir(), sentineltest.Text)
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Examine(context.Background(), Options{DB: secret.NewName(filepath.Join(file, "study.db")), FS: fsaccess.OS{}, Restricted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := find(t, r, "permissions"); got.State != Fatal || got.Detail != "the permissions of the study database cannot be read: not a directory" {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestASourceIsAskedOnEachOfItsHosts(t *testing.T) {
 	name, st := studyWith(t, 1)
 	at, err := secret.NewEndpoint("https://" + strings.ToLower(sentineltest.Text) + ".org/")
