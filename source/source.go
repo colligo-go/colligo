@@ -35,6 +35,9 @@ type Keyed interface {
 type Fetched struct {
 	Experiment model.Experiment
 	Samples    []model.Sample
-	Raw        []model.RawResponse
-	Issues     []model.ValidationIssue
+	// SetAside are runs that the source lists and a new study does not take. The
+	// status of each one, or of its files, says why, such as revoked.
+	SetAside []model.Sample
+	Raw      []model.RawResponse
+	Issues   []model.ValidationIssue
 }

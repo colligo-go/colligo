@@ -1,0 +1,102 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF692ZJN/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF692ZJN",
+      "assay_title": "polyA plus RNA-seq",
+      "href": "/files/ENCFF692ZJN/@@download/ENCFF692ZJN.fastq.gz",
+      "md5sum": "ef23652acac70b173d20f055e448362e",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF878LYW/",
+      "replicate": {
+        "library": {
+          "accession": "ENCLB390IBW"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF878LYW/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF878LYW",
+      "assay_title": "polyA plus RNA-seq",
+      "href": "/files/ENCFF878LYW/@@download/ENCFF878LYW.fastq.gz",
+      "md5sum": "f5b1d6814a3d602f426c6a49098fa87e",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF692ZJN/",
+      "replicate": {
+        "library": {
+          "accession": "ENCLB390IBW"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF046LAV/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF046LAV",
+      "assay_title": "polyA plus RNA-seq",
+      "file_size": 20017329548,
+      "href": "/files/ENCFF046LAV/@@download/ENCFF046LAV.fastq.gz",
+      "md5sum": "817c892e6729836b875837d7a48cfec5",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF861XTS/",
+      "read_count": 265414918,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB390IBW"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF861XTS/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF861XTS",
+      "assay_title": "polyA plus RNA-seq",
+      "file_size": 20572704152,
+      "href": "/files/ENCFF861XTS/@@download/ENCFF861XTS.fastq.gz",
+      "md5sum": "33b59bea82867137a741e8403dd3028e",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF046LAV/",
+      "read_count": 265414918,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB390IBW"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    }
+  ],
+  "total": 4,
+  "notification": "Success"
+}

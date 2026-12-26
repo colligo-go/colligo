@@ -194,6 +194,15 @@ func fetchAnswer(t *testing.T, c Case, body []byte, hostile string) (fetched sou
 	return fetched
 }
 
+func everyRun(fetched source.Fetched) []model.Sample {
+	return slices.Concat(fetched.Samples, fetched.SetAside)
+}
+
+func saysWhy(s model.Sample) bool {
+	condemns := func(status string) bool { return status != "" && !strings.EqualFold(status, "public") }
+	return condemns(s.SourceStatus) || slices.ContainsFunc(s.Artifacts, func(a model.Artifact) bool { return condemns(a.SourceStatus) })
+}
+
 func checkCounts(t *testing.T, s model.Sample) {
 	t.Helper()
 	reads, bases := s.Declared.ReadCount, s.Declared.BaseCount
@@ -245,7 +254,7 @@ func Run(t *testing.T, c Case) {
 			t.Fatal(err)
 		}
 		reached := r.endpoints
-		for _, s := range fetched.Samples {
+		for _, s := range everyRun(fetched) {
 			for _, a := range s.Artifacts {
 				reached = append(reached, a.URL)
 			}
@@ -308,7 +317,18 @@ func Run(t *testing.T, c Case) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		given, known := map[string]bool{}, map[string]bool{}
 		for _, s := range fetched.Samples {
+			known[s.Accession] = true
+		}
+		for _, issue := range fetched.Issues {
+			known[issue.Subject] = true
+		}
+		for _, s := range everyRun(fetched) {
+			if given[s.Accession] {
+				t.Errorf("%s is given twice: a run is either in Samples or in SetAside, once", s.Accession)
+			}
+			given[s.Accession] = true
 			checkCounts(t, s)
 			resolved, err := adapter.Resolve(context.Background(), s)
 			if err != nil || !reflect.DeepEqual(resolved, s.Artifacts) {
@@ -321,6 +341,14 @@ func Run(t *testing.T, c Case) {
 				if r.asked(a.URL) {
 					t.Errorf("%s is a file, and Fetch asked for it: the metadata comes without any content", a.URL)
 				}
+			}
+		}
+		for _, s := range fetched.SetAside {
+			if !saysWhy(s) {
+				t.Errorf("%s is set aside, and neither its status nor the one of a file says why", s.Accession)
+			}
+			if s.ReplacedBy != "" && !known[s.ReplacedBy] {
+				t.Errorf("%s says that %s replaced it, and neither Samples nor an issue has that run", s.Accession, s.ReplacedBy)
 			}
 		}
 	})
@@ -366,7 +394,7 @@ func Run(t *testing.T, c Case) {
 			t.Skip("found says that no file is listed")
 		}
 		for _, hostile := range hostileNames {
-			for _, s := range fetchAnswer(t, c, c.with(t, file, hostile), hostile).Samples {
+			for _, s := range everyRun(fetchAnswer(t, c, c.with(t, file, hostile), hostile)) {
 				for _, a := range s.Artifacts {
 					if a.Name != a.Name.Base() {
 						t.Errorf("the file name %q is one in another folder: an adapter gives a name without any", a.Name.String())

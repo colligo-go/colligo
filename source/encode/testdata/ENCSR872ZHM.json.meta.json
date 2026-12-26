@@ -1,0 +1,6 @@
+{
+  "url": "https://www.encodeproject.org/search/?dataset=%2Fexperiments%2FENCSR872ZHM%2F&dataset=%2Ffunctional-characterization-experiments%2FENCSR872ZHM%2F&dataset=%2Fsingle-cell-units%2FENCSR872ZHM%2F&field=accession&field=status&field=output_type&field=assay_title&field=run_type&field=paired_end&field=paired_with&field=index_of&field=read_count&field=no_file_available&field=href&field=file_size&field=md5sum&field=superseded_by&field=replicate.library.accession&file_format=fastq&format=json&limit=all&type=File",
+  "captured_at": "2026-12-25",
+  "recorded_with": "curl 8.24.0 and jq 1.8.2",
+  "sha256": "d8b2c80908c94601fcadebdbd56317f800739a8f1a0a5d0a165ef9e8c3e268a3"
+}

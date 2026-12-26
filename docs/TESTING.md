@@ -45,6 +45,7 @@ func TestConformance(t *testing.T) {
 | Declared counts coherent       | `ReadCount`, `BaseCount` ≥ 0; `BaseCount` ≥ `ReadCount` when both present |
 | Metadata without download      | `Fetch` never asks for the address of a file that it lists                |
 | `Resolve` agrees with `Fetch`  | the files of each sample are the ones that `Fetch` declared for it        |
+| A run set aside says why       | each run is in `Samples` or in `SetAside`, once, and one set aside has a status that is not `public`, its own or of a file, and names as its replacement only a run of `Samples` or of an issue; the rows on hosts, names, formats and counts hold for it too |
 
 `storetest` and `profiletest` will follow the same pattern; neither exists yet. `storetest` comes with the second implementation of `Store`, which has to pass it.
 

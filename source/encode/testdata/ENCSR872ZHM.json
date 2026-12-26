@@ -1,0 +1,106 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF657KNO/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF657KNO",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 994625908,
+      "href": "/files/ENCFF657KNO/@@download/ENCFF657KNO.fastq.gz",
+      "md5sum": "0e81d23a42f30442e1c5772b8410568c",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF478TYW/",
+      "read_count": 39176594,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB715WYR"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF478TYW/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF478TYW",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 777763407,
+      "href": "/files/ENCFF478TYW/@@download/ENCFF478TYW.fastq.gz",
+      "md5sum": "6e1ee79c445f447f6ded2ad298dfde4f",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF657KNO/",
+      "read_count": 39176594,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB715WYR"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF144RFX/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF144RFX",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 1094305894,
+      "href": "/files/ENCFF144RFX/@@download/ENCFF144RFX.fastq.gz",
+      "md5sum": "30311cc96c1cc807abb9b59d00a11fe2",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF465MKE/",
+      "read_count": 45384934,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB664XHY"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF465MKE/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF465MKE",
+      "assay_title": "TF ChIP-seq",
+      "file_size": 852854046,
+      "href": "/files/ENCFF465MKE/@@download/ENCFF465MKE.fastq.gz",
+      "md5sum": "17409c1aa939f2e48cec6cd8aaf45ce0",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF144RFX/",
+      "read_count": 45384934,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB664XHY"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": []
+    }
+  ],
+  "total": 4,
+  "notification": "Success"
+}

@@ -1,0 +1,460 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF564DOM/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF564DOM",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 1684243212,
+      "href": "/files/ENCFF564DOM/@@download/ENCFF564DOM.fastq.gz",
+      "md5sum": "7c3b3de02ed480ae16032cf39f887cdf",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF904UMM/",
+      "read_count": 27109569,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": [
+        "/files/ENCFF397ZIL/"
+      ]
+    },
+    {
+      "@id": "/files/ENCFF260LYX/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF260LYX",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF260LYX/@@download/ENCFF260LYX.fastq.gz",
+      "md5sum": "f093afcdb89c84a322f21d7391a1cb44",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF633NPF/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF611WWU/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF611WWU",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2493543487,
+      "href": "/files/ENCFF611WWU/@@download/ENCFF611WWU.fastq.gz",
+      "md5sum": "a649b5aff425a5896fed5127ad8aee94",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF081KZT/",
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF991QBW/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF991QBW",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF991QBW/@@download/ENCFF991QBW.fastq.gz",
+      "md5sum": "8685e8c3e41c23cd90e86f38d71a5fab",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF634WPJ/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF634WPJ",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2387194334,
+      "href": "/files/ENCFF634WPJ/@@download/ENCFF634WPJ.fastq.gz",
+      "md5sum": "78a0b2a9bb0c63cfdaff82023a49040a",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF630JHE/",
+      "read_count": 39414208,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF397ZIL/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF397ZIL",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 1658719934,
+      "href": "/files/ENCFF397ZIL/@@download/ENCFF397ZIL.fastq.gz",
+      "md5sum": "fc7ee7572c6d8b514c5e44c38bc5491f",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF322FUB/",
+      "read_count": 27109569,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF904UMM/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF904UMM",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 1670911484,
+      "href": "/files/ENCFF904UMM/@@download/ENCFF904UMM.fastq.gz",
+      "md5sum": "0a432a93af472780e346e5c5a79ee28e",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF564DOM/",
+      "read_count": 27109569,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": [
+        "/files/ENCFF322FUB/"
+      ]
+    },
+    {
+      "@id": "/files/ENCFF765LQM/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF765LQM",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2423772764,
+      "href": "/files/ENCFF765LQM/@@download/ENCFF765LQM.fastq.gz",
+      "md5sum": "200508c0058f2f77bc560b70cb676dfd",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF414HZK/",
+      "read_count": 39414208,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": [
+        "/files/ENCFF634WPJ/"
+      ]
+    },
+    {
+      "@id": "/files/ENCFF633NPF/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF633NPF",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF633NPF/@@download/ENCFF633NPF.fastq.gz",
+      "md5sum": "fa5537d4f4445b7ea32bb04f3aa22ba9",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF260LYX/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF124UBA/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF124UBA",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF124UBA/@@download/ENCFF124UBA.fastq.gz",
+      "md5sum": "f02353fb33d85eaf4ae22fc19cc2215f",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF623YER/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF623YER/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF623YER",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF623YER/@@download/ENCFF623YER.fastq.gz",
+      "md5sum": "fba6ea96f7c3f1fbac3fa407cdab7e13",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF124UBA/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF630JHE/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF630JHE",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2455700985,
+      "href": "/files/ENCFF630JHE/@@download/ENCFF630JHE.fastq.gz",
+      "md5sum": "fee9f7d6cc0cbb78d41896dd6921e553",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF634WPJ/",
+      "read_count": 39414208,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF458GBI/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF458GBI",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF458GBI/@@download/ENCFF458GBI.fastq.gz",
+      "md5sum": "6082070e92195d32ed91c9bd76ff88b3",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF734AXA/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF734AXA/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF734AXA",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF734AXA/@@download/ENCFF734AXA.fastq.gz",
+      "md5sum": "0b2798aa0f4f61bec1a8269c3fdfb4e9",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF458GBI/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF200NOB/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF200NOB",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2423772764,
+      "href": "/files/ENCFF200NOB/@@download/ENCFF200NOB.fastq.gz",
+      "md5sum": "12b9d2fddb5720a641d1fc57c1d0b95f",
+      "no_file_available": true,
+      "output_type": "reads",
+      "paired_end": "1",
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF081KZT/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF081KZT",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 20,
+      "href": "/files/ENCFF081KZT/@@download/ENCFF081KZT.fastq.gz",
+      "md5sum": "791fd32e08d0e9effbe7b4878dc5bcc7",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF611WWU/",
+      "read_count": 0,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "revoked",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF322FUB/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF322FUB",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 1645730733,
+      "href": "/files/ENCFF322FUB/@@download/ENCFF322FUB.fastq.gz",
+      "md5sum": "4be3e0de18c6f38213bca8a6c3ac55d9",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "1",
+      "paired_with": "/files/ENCFF397ZIL/",
+      "read_count": 27109569,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB617PES"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF414HZK/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF414HZK",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 2493543487,
+      "href": "/files/ENCFF414HZK/@@download/ENCFF414HZK.fastq.gz",
+      "md5sum": "d4b19627377e2683052c7a14f097e421",
+      "no_file_available": false,
+      "output_type": "reads",
+      "paired_end": "2",
+      "paired_with": "/files/ENCFF765LQM/",
+      "read_count": 39414208,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB471UYK"
+        }
+      },
+      "run_type": "paired-ended",
+      "status": "archived",
+      "superseded_by": [
+        "/files/ENCFF630JHE/"
+      ]
+    }
+  ],
+  "total": 18,
+  "notification": "Success"
+}

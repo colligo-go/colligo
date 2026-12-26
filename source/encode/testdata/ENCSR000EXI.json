@@ -1,0 +1,98 @@
+{
+  "@graph": [
+    {
+      "@id": "/files/ENCFF000VIW/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF000VIW",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 218680314,
+      "href": "/files/ENCFF000VIW/@@download/ENCFF000VIW.fastq.gz",
+      "md5sum": "2b45bf42d129113a362543e2aaad4b3b",
+      "no_file_available": false,
+      "output_type": "rejected reads",
+      "read_count": 6900886,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB792WMR"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF000VIV/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF000VIV",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 1216667669,
+      "href": "/files/ENCFF000VIV/@@download/ENCFF000VIV.fastq.gz",
+      "md5sum": "6cc73652fca99dd1ae6356ffe80664c6",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 32180108,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB792WMR"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF000VIY/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF000VIY",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 75253149,
+      "href": "/files/ENCFF000VIY/@@download/ENCFF000VIY.fastq.gz",
+      "md5sum": "ca3be1fd5070143919e9ee2bf24724e3",
+      "no_file_available": false,
+      "output_type": "rejected reads",
+      "read_count": 2321832,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB135CDR"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    },
+    {
+      "@id": "/files/ENCFF000VIX/",
+      "@type": [
+        "File",
+        "Item"
+      ],
+      "accession": "ENCFF000VIX",
+      "assay_title": "Histone ChIP-seq",
+      "file_size": 760814643,
+      "href": "/files/ENCFF000VIX/@@download/ENCFF000VIX.fastq.gz",
+      "md5sum": "bde5169fb1f3362fc37c6b43fe7a74aa",
+      "no_file_available": false,
+      "output_type": "reads",
+      "read_count": 21440042,
+      "replicate": {
+        "library": {
+          "accession": "ENCLB135CDR"
+        }
+      },
+      "run_type": "single-ended",
+      "status": "released",
+      "superseded_by": []
+    }
+  ],
+  "total": 4,
+  "notification": "Success"
+}
