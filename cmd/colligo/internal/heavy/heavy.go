@@ -427,7 +427,7 @@ func unsupported(cfg config.Config) error {
 	if !cfg.Download.Resume {
 		return errors.New("[download] resume = false is not supported: fetch always resumes from the bytes already verified")
 	}
-	if _, ok := gencode.ParseRelease(cfg.Reference.Release); cfg.Reference.Release != "" && !ok {
+	if cfg.Reference.Release != "" && releaseOf(cfg.Reference.Release) == "" {
 		return errors.New("[reference] release is not one of GENCODE: write it as 44, or as M33 for the mouse")
 	}
 	for id, src := range cfg.Sources {
@@ -513,11 +513,18 @@ func (a Adapters) sourcesOf(targets []target, cfg config.Config) []source.Source
 
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 	declared := cfg.Experiment(t.accession)
-	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: cfg.Reference.Release}
+	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: releaseOf(cfg.Reference.Release)}
 	for _, l := range declared.LeftOut {
 		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
 	}
 	return req
+}
+
+func releaseOf(declared string) string {
+	if r, ok := gencode.ParseRelease(declared); ok {
+		return r.Label()
+	}
+	return ""
 }
 
 func classified(id string, cfg config.Config) error {

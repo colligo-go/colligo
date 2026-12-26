@@ -88,13 +88,6 @@ func ParseRelease(text string) (Release, bool) {
 	return Release{Number: number, Mouse: mouse}, true
 }
 
-// Asset is what a GENCODE file is: its kind, the assembly and the release.
-type Asset struct {
-	Kind     string
-	Assembly string
-	Release  Release
-}
-
 type Source struct {
 	transport   transport.Transport
 	base        secret.Endpoint
@@ -140,7 +133,7 @@ func New(opts ...Option) *Source {
 	return s
 }
 
-var _ source.Source = (*Source)(nil)
+var _ source.Reference = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
@@ -202,7 +195,7 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 			SourceStatus: "public",
 		})
 	}
-	if AssemblyOf(fetched) == "" {
+	if assemblyOf(fetched) == "" {
 		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: fmt.Sprintf("MD5SUMS of %s names no genome, so nothing says of which assembly its files are", release.Label())}
 	}
 	fetched.Samples = []model.Sample{sample}
@@ -222,26 +215,30 @@ func (s *Source) Resolve(ctx context.Context, sample model.Sample) ([]model.Arti
 	return nil, &model.NotFoundError{Source: sourceID, Accession: sample.Accession}
 }
 
-// AssetOf tells what a GENCODE file is from its name. The assembly of a genome
-// is in the name; that of an annotation or of the transcripts is the one of
-// the genome in the same MD5SUMS, which the caller passes.
-func AssetOf(file string, release Release, assembly string) (Asset, bool) {
-	if m := genomePattern.FindStringSubmatch(file); m != nil {
-		return Asset{Kind: KindFASTA, Assembly: m[1], Release: release}, true
+// Asset tells what a file of a release is from its name. The assembly of a
+// genome is in the name; that of the annotation and of the transcripts is the
+// one of the genome in the same MD5SUMS.
+func (s *Source) Asset(fetched source.Fetched, file secret.Name) (source.Asset, bool) {
+	release, ok := ParseRelease(fetched.Experiment.ID)
+	if !ok {
+		return source.Asset{}, false
 	}
-	switch file {
-	case fmt.Sprintf(annotationName, release.Number):
-		return Asset{Kind: KindGTF, Assembly: assembly, Release: release}, assembly != ""
-	case fmt.Sprintf(transcriptsName, release.Number):
-		return Asset{Kind: KindTranscripts, Assembly: assembly, Release: release}, assembly != ""
+	asset := source.Asset{Assembly: assemblyOf(fetched), Release: release.Label()}
+	listed := file.String()
+	switch m := genomePattern.FindStringSubmatch(listed); {
+	case m != nil:
+		asset.Kind, asset.Assembly = KindFASTA, m[1]
+	case listed == fmt.Sprintf(annotationName, release.Number):
+		asset.Kind = KindGTF
+	case listed == fmt.Sprintf(transcriptsName, release.Number):
+		asset.Kind = KindTranscripts
+	default:
+		return source.Asset{}, false
 	}
-	return Asset{}, false
+	return asset, asset.Assembly != ""
 }
 
-// AssemblyOf returns the assembly of a release, which is in the name of its
-// genome: from the declared files, or, when the genome was not asked for, from
-// the MD5SUMS that Fetch read. The oldest releases list only one with patches.
-func AssemblyOf(fetched source.Fetched) string {
+func assemblyOf(fetched source.Fetched) string {
 	var names []string
 	for _, s := range fetched.Samples {
 		for _, a := range s.Artifacts {

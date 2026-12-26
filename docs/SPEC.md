@@ -611,6 +611,17 @@ type Key struct {
     Rate   int
 }
 
+type Reference interface {
+    Source
+    Asset(fetched Fetched, file secret.Name) (Asset, bool)
+}
+
+type Asset struct {
+    Kind     string
+    Assembly string
+    Release  string
+}
+
 type Fetched struct {
     Experiment model.Experiment
     Samples    []model.Sample
@@ -1040,7 +1051,7 @@ A file is asked for over `https`. FTP and `drs://` (GA4GH Data Repository Servic
 
 ### `source/gencode`
 
-The adapter of the GENCODE releases (session 3.6). A release is written `GENCODE 44`, `gencode:44`, `44`, `v44`, or `M33` for the mouse; the experiment is the release as GENCODE labels it (`GENCODE 44`, `GENCODE M33`), with one sample, the release itself (`role` `reference`). Its metadata is the official `MD5SUMS` of the release directory (`https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/MD5SUMS`, `Gencode_mouse/release_M33` for the mouse), asked for as a file (a data request from byte 0: the server sends it without a media type) and bounded to 64 KiB; a `200`, or a `206` from byte 0 that holds the whole file, is the answer, an HTML body is `not_tabular`, a `404` or an `MD5SUMS` without a line is `NotFoundError`. Each line is an MD5 and a name; a line that is not, a name with a separator or `..`, or a name listed twice with two MD5s is an issue, `blocking`, and never a file. The files the release declares are the assets of `[reference] assets`, by default the comprehensive annotation (`gtf`: `gencode.v44.annotation.gtf.gz`) and the genome of the primary assembly (`fasta`: `GRCh38.primary_assembly.genome.fa.gz`, whose name gives the assembly); `transcripts` (`gencode.v44.transcripts.fa.gz`) can be asked for instead or as well. A requested asset that `MD5SUMS` does not list is `no_usable_runs`. Each file has the MD5 of `MD5SUMS` and no declared size, since GENCODE publishes none: the size is the one the server announces, and the download resumes under its `ETag`. `gencode.AssetOf` tells the kind, assembly and release of a file for `reference_assets`.
+The adapter of the GENCODE releases (session 3.6). A release is written `GENCODE 44`, `gencode:44`, `44`, `v44`, or `M33` for the mouse; the experiment is the release as GENCODE labels it (`GENCODE 44`, `GENCODE M33`), with one sample, the release itself (`role` `reference`). Its metadata is the official `MD5SUMS` of the release directory (`https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/MD5SUMS`, `Gencode_mouse/release_M33` for the mouse), asked for as a file (a data request from byte 0: the server sends it without a media type) and bounded to 64 KiB; a `200`, or a `206` from byte 0 that holds the whole file, is the answer, an HTML body is `not_tabular`, a `404` or an `MD5SUMS` without a line is `NotFoundError`. Each line is an MD5 and a name; a line that is not, a name with a separator or `..`, or a name listed twice with two MD5s is an issue, `blocking`, and never a file. The files the release declares are the assets of `[reference] assets`, by default the comprehensive annotation (`gtf`: `gencode.v44.annotation.gtf.gz`) and the genome of the primary assembly (`fasta`: `GRCh38.primary_assembly.genome.fa.gz`, whose name gives the assembly); `transcripts` (`gencode.v44.transcripts.fa.gz`) can be asked for instead or as well. A requested asset that `MD5SUMS` does not list is `no_usable_runs`. Each file has the MD5 of `MD5SUMS` and no declared size, since GENCODE publishes none: the size is the one the server announces, and the download resumes under its `ETag`. The adapter is a `source.Reference`: `Asset` tells the kind, the assembly and the release of a file, for `reference_assets` and for `[reference]` (§14).
 
 After a file is `done`, `fetch` writes its row of `reference_assets`: the kind, the assembly, the release (`GENCODE 44`) and `release_confidence`, and, from the same read, `chromosome_naming` (empty when the names say none, as in a FASTA of transcripts) and the two digests of a FASTA. A file is only `done` with the MD5 that the `MD5SUMS` of its release gives it, so its release is `confirmed`, but for two cases, which leave it `inferred`. A GTF whose header names another release or assembly is `reference_mismatch`, `fatal`. A file that the embedded table of official checksums (`identity.KnownChecksums`) has under the same name and release with another MD5 is `release_unconfirmed`, `blocking`: GENCODE changed a published release, or serves another file in its place. Until session 7.1 only that table confirmed a release, so each release that it does not have (all but eight) left the study incomplete for ever. The recorded `MD5SUMS` of releases 19, 44 and M33 are in `source/gencode/testdata`, and the weekly drift job compares them with the live files: a published release whose `MD5SUMS` changed is drift.
 

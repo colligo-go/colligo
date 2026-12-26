@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/colligo-go/colligo/model"
+	"github.com/colligo-go/colligo/secret"
 )
 
 type Source interface {
@@ -28,6 +29,23 @@ type Key struct {
 type Keyed interface {
 	Source
 	Key() Key
+}
+
+// Reference is a Source of what a study is compared with: a genome, its
+// annotation, a library of repeats. Asset says what a file that it declared is,
+// by the name that the source gives to the file.
+type Reference interface {
+	Source
+	Asset(fetched Fetched, file secret.Name) (Asset, bool)
+}
+
+// Asset is what a file of a reference is. Kind is a value of
+// reference_assets.asset_kind and Release is written as the source does, such
+// as GENCODE 44. Assembly is empty when the file is of no genome.
+type Asset struct {
+	Kind     string
+	Assembly string
+	Release  string
 }
 
 // Fetched is what the metadata part of an adapter returns. Raw is filled even

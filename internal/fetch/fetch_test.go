@@ -581,19 +581,19 @@ func TestOnlyAnotherChecksumForTheSameFileOfTheSameReleaseDoubtsIt(t *testing.T)
 	const annotation, sum = "gencode.v44.annotation.gtf.gz", "ee330cfe6d0654ba9b9cf434d5c1bfb1"
 	other := strings.Repeat("0", 32)
 	for name, c := range map[string]struct {
-		md5, file, release string
-		want               bool
+		md5, asset, release string
+		want                bool
 	}{
-		"the file as it was published":        {sum, annotation, "44", false},
-		"the same file with another checksum": {other, annotation, "44", true},
-		"the genome with that of the GTF":     {sum, "GRCh38.primary_assembly.genome.fa.gz", "44", true},
-		"a release that the table has not":    {other, "gencode.v45.annotation.gtf.gz", "45", false},
-		"a file that the table has not":       {other, "gencode.v44.other.gtf.gz", "44", false},
-		"the genome of a mouse release":       {other, "GRCm39.primary_assembly.genome.fa.gz", "M33", true},
-		"the human genome in a mouse release": {other, "GRCh38.primary_assembly.genome.fa.gz", "M33", false},
+		"the file as it was published":        {sum, annotation, "GENCODE 44", false},
+		"the same file with another checksum": {other, annotation, "GENCODE 44", true},
+		"the genome with that of the GTF":     {sum, "GRCh38.primary_assembly.genome.fa.gz", "GENCODE 44", true},
+		"a release that the table has not":    {other, "gencode.v45.annotation.gtf.gz", "GENCODE 45", false},
+		"a file that the table has not":       {other, "gencode.v44.other.gtf.gz", "GENCODE 44", false},
+		"the genome of a mouse release":       {other, "GRCm39.primary_assembly.genome.fa.gz", "GENCODE M33", true},
+		"the human genome in a mouse release": {other, "GRCh38.primary_assembly.genome.fa.gz", "GENCODE M33", false},
+		"the same number of another source":   {other, annotation, "Ensembl 44", false},
 	} {
-		release, ok := gencode.ParseRelease(c.release)
-		if got := republished(c.md5, c.file, release); !ok || got != c.want {
+		if got := republished(c.md5, c.asset, c.release); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

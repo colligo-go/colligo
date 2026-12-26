@@ -216,8 +216,8 @@ func (c *cli) reference(lines string) {
 
 func TestAReferenceThatIsNotTheDeclaredOneIsFatalAndNothingIsDownloaded(t *testing.T) {
 	for lines, says := range map[string]string{
-		"release = \"45\"\n":      "[reference] release declares 45, and this is GENCODE 44; nothing of it was downloaded",
-		"release = \"M44\"\n":     "[reference] release declares M44, and this is GENCODE 44",
+		"release = \"45\"\n":      "[reference] release declares GENCODE 45, and this is GENCODE 44; nothing of it was downloaded",
+		"release = \"M44\"\n":     "[reference] release declares GENCODE M44, and this is GENCODE 44",
 		"assembly = \"GRCh37\"\n": "[reference] assembly declares GRCh37, and this is GRCh38; nothing of it was downloaded",
 	} {
 		c := gencodeCLI(t)

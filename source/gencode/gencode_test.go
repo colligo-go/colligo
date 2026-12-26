@@ -95,8 +95,9 @@ func TestARecordedReleaseDeclaresTheAnnotationAndTheGenome(t *testing.T) {
 	if s.Artifacts[0].Format != "gtf" || s.Artifacts[1].Format != "fasta" {
 		t.Fatalf("formats %s %s", s.Artifacts[0].Format, s.Artifacts[1].Format)
 	}
-	if AssemblyOf(fetched) != "GRCh38" {
-		t.Fatalf("assembly %q", AssemblyOf(fetched))
+	asset, ok := New().Asset(fetched, secret.NewName("GRCh38.primary_assembly.genome.fa.gz"))
+	if !ok || asset != (source.Asset{Kind: KindFASTA, Assembly: "GRCh38", Release: "GENCODE 44"}) {
+		t.Fatalf("asset %+v (%v)", asset, ok)
 	}
 }
 
@@ -105,17 +106,10 @@ func TestTheAssemblyComesFromMD5SUMSWhenTheGenomeIsNotAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := AssemblyOf(fetched); got != "GRCh38" {
-		t.Fatalf("assembly %q without the genome among the declared files", got)
-	}
-	release, _ := ParseRelease("44")
 	for _, a := range fetched.Samples[0].Artifacts {
-		if _, ok := AssetOf(a.Name.String(), release, AssemblyOf(fetched)); !ok {
-			t.Fatalf("%s is not an asset of the release", a.Name)
+		if asset, ok := New().Asset(fetched, a.Name); !ok || asset.Assembly != "GRCh38" {
+			t.Fatalf("%s is %+v (%v) without the genome among the declared files", a.Name, asset, ok)
 		}
-	}
-	if got := AssemblyOf(source.Fetched{}); got != "" {
-		t.Fatalf("assembly %q of nothing", got)
 	}
 }
 
@@ -126,12 +120,11 @@ func TestAReleaseWithoutAGenomeOfThePrimaryAssemblyGivesItsAnnotation(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	release, _ := ParseRelease("19")
 	files := fetched.Samples[0].Artifacts
 	if len(files) != 1 || files[0].Name.String() != "gencode.v19.annotation.gtf.gz" || files[0].MD5 != "bd83e28270e595d3bde6bfcb21c9748f" {
 		t.Fatalf("files %+v", files)
 	}
-	if asset, ok := AssetOf(files[0].Name.String(), release, AssemblyOf(fetched)); !ok || asset.Assembly != "GRCh37" {
+	if asset, ok := New().Asset(fetched, files[0].Name); !ok || asset.Assembly != "GRCh37" {
 		t.Errorf("asset %+v (%v)", asset, ok)
 	}
 
@@ -185,10 +178,9 @@ func TestAMouseReleaseHasItsOwnDirectoryAndGenome(t *testing.T) {
 	if fetched.Experiment.ID != "GENCODE M33" || arts[0].Name.String() != "gencode.vM33.annotation.gtf.gz" || arts[1].Name.String() != "GRCm39.primary_assembly.genome.fa.gz" {
 		t.Fatalf("fetched %+v", fetched)
 	}
-	release, _ := ParseRelease("M33")
-	asset, ok := AssetOf("gencode.vM33.annotation.gtf.gz", release, AssemblyOf(fetched))
-	if !ok || asset != (Asset{Kind: KindGTF, Assembly: "GRCm39", Release: release}) || release.Organism() != "mouse" {
-		t.Fatalf("asset %+v", asset)
+	asset, ok := New().Asset(fetched, secret.NewName("gencode.vM33.annotation.gtf.gz"))
+	if release, _ := ParseRelease("M33"); !ok || asset != (source.Asset{Kind: KindGTF, Assembly: "GRCm39", Release: "GENCODE M33"}) || release.Organism() != "mouse" {
+		t.Fatalf("asset %+v (%v)", asset, ok)
 	}
 }
 
@@ -201,15 +193,20 @@ func TestTheTranscriptsCanBeAskedForInstead(t *testing.T) {
 	if len(a) != 1 || a[0].Name.String() != "gencode.v44.transcripts.fa.gz" || a[0].MD5 != "a30369535731a2fdaa6add9b3530756a" {
 		t.Fatalf("artifacts %+v", a)
 	}
-	asset, ok := AssetOf(a[0].Name.String(), Release{Number: "44"}, "GRCh38")
-	if !ok || asset.Kind != KindTranscripts {
-		t.Fatalf("asset %+v", asset)
+	if asset, ok := New().Asset(fetched, a[0].Name); !ok || asset.Kind != KindTranscripts {
+		t.Fatalf("asset %+v (%v)", asset, ok)
 	}
-	if _, ok := AssetOf("gencode.v44.annotation.gff3.gz", Release{Number: "44"}, "GRCh38"); ok {
-		t.Fatal("a GFF3 was taken for an asset the adapter declares")
+	for _, other := range []string{"gencode.v44.annotation.gff3.gz", "gencode.v45.annotation.gtf.gz"} {
+		if asset, ok := New().Asset(fetched, secret.NewName(other)); ok {
+			t.Fatalf("%s was taken for an asset that the adapter declares: %+v", other, asset)
+		}
 	}
-	if _, ok := AssetOf("gencode.v44.annotation.gtf.gz", Release{Number: "44"}, ""); ok {
-		t.Fatal("an annotation without an assembly was described")
+	unnamed := source.Fetched{Experiment: model.Experiment{ID: "GENCODE 44"}}
+	if asset, ok := New().Asset(unnamed, secret.NewName("gencode.v44.annotation.gtf.gz")); ok {
+		t.Fatalf("an annotation without an assembly was described: %+v", asset)
+	}
+	if asset, ok := New().Asset(source.Fetched{Raw: fetched.Raw}, secret.NewName("gencode.v44.annotation.gtf.gz")); ok {
+		t.Fatalf("an annotation without a release was described: %+v", asset)
 	}
 }
 
