@@ -16,7 +16,9 @@ import (
 	"testing"
 
 	"github.com/colligo-go/colligo/cmd/colligo/study"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/sourcetest"
+	"github.com/colligo-go/colligo/transport"
 )
 
 const (
@@ -142,4 +144,13 @@ func TestOnlyACommandOfAStudyRuns(t *testing.T) {
 	if code := study.Run([]string{"status"}, &said, &said, Clinic(host), Clinic(host)); code != 1 || !strings.Contains(said.String(), "already that of another") {
 		t.Errorf("one adapter twice: exit %d\n%s", code, said.String())
 	}
+	said.Reset()
+	unnamed := func(net transport.Transport) source.Source { return renamed{Clinic(host)(net)} }
+	if code := study.Run([]string{"status"}, &said, &said, unnamed); code != 1 || !strings.Contains(said.String(), "is not in lower-case letters") {
+		t.Errorf("an id that is none: exit %d\n%s", code, said.String())
+	}
 }
+
+type renamed struct{ source.Source }
+
+func (renamed) ID() string { return "The Clinic" }

@@ -29,11 +29,16 @@ type witness struct {
 	said bytes.Buffer
 }
 
-func newRestricted(t *testing.T) *witness {
+func restrictedHere(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a restricted study is refused on native Windows")
 	}
+}
+
+func newRestricted(t *testing.T) *witness {
+	t.Helper()
+	restrictedHere(t)
 	t.Setenv("COLLIGO_SYNC_DIRS", "")
 	c := newCLI(t, restrictedStudy)
 	if err := os.Chmod(c.dir, 0o700); err != nil {
@@ -137,7 +142,7 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 		t.Fatalf("a salt of %d bytes and %d bodies", len(salt), bodies)
 	}
 	secrets := map[string]string{
-		"the sentinel": canary, "the study accession": "PRJEB000", "the run": "SRR000000", "the folder": w.dir, "the address": "/vol1/",
+		"the sentinel": canary, "the study accession": "PRJEB0", "the run": "SRR000000", "the folder": w.dir, "the address": "/vol1/",
 		"the salt": hex.EncodeToString(salt), "the salt in base64": base64.StdEncoding.EncodeToString(salt), "the raw salt": string(salt),
 	}
 	w.holdsNone("what the commands print", w.said.String(), secrets)
@@ -243,6 +248,9 @@ func TestARestrictedStudyAsksOnlyTheHostsOfItsSources(t *testing.T) {
 	w.do(verifier.ExitOK, fetch, "--config", w.conf, "ena:PRJEB0001")
 	w.do(verifier.ExitOK, Status, "--config", w.conf)
 	w.do(verifier.ExitOK, Verify, "--config", w.conf, "--deep")
+	if said := w.do(verifier.ExitFatal, fetch, "--config", w.conf, "ena:PRJEB0403"); strings.Contains(said, "PRJEB0403") || !strings.Contains(said, "https://www.ebi.ac.uk/[REDACTED]: access refused (status 403)") {
+		t.Errorf("a refusal says %s", said)
+	}
 	allowed := ena.New().Hosts()
 	declared := func(host string) bool {
 		return slices.ContainsFunc(allowed, func(domain string) bool { return host == domain || strings.HasSuffix(host, "."+domain) })

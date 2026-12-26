@@ -322,7 +322,7 @@ func Fetch(ctx context.Context, run *store.Run, net transport.Transport, req Req
 		return res, err
 	}
 	got, err := acquire.Download(ctx, net, declared.declares(declared.samples, fetched.Issues), declared.options(ctx, opts, run))
-	res.Files, res.Report = got.Files, got.Report
+	res.Files, res.Report = shown(run.Study(), got.Files), got.Report
 	res.Complete = res.Complete && (got.Complete || len(fetched.Samples) == 0)
 	if err := errors.Join(err, declared.markChanged(context.WithoutCancel(ctx), run, res.Files)); err != nil {
 		return res, err
@@ -737,7 +737,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 	}
 	from := len(res.Files)
 	got, err := acquire.Download(ctx, net, d.declares(samples, nil), d.options(ctx, opts, run))
-	res.Files = append(res.Files, got.Files...)
+	res.Files = append(res.Files, shown(run.Study(), got.Files)...)
 	if err != nil {
 		return err
 	}
@@ -924,6 +924,16 @@ func concealed(study *store.Store, declared []model.Artifact) []model.Artifact {
 		out[i].Name, out[i].URL = study.Conceal(a.Name), a.URL.Restrict()
 	}
 	return out
+}
+
+func shown(study *store.Store, files []acquire.File) []acquire.File {
+	for i := range files {
+		var bad *acquire.NameError
+		if errors.As(files[i].Err, &bad) {
+			files[i].Err = &acquire.NameError{Run: study.Shown(bad.Run), Name: bad.Name, Reason: bad.Reason}
+		}
+	}
+	return files
 }
 
 func declaredAs(name secret.Name, fetched source.Fetched) string {

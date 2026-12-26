@@ -17,6 +17,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/request"
+	"github.com/colligo-go/colligo/internal/sentineltest"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
@@ -24,7 +25,7 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-const canary = "COLLIGO_CANARY_7f3a9c21"
+const canary = sentineltest.Text
 
 type keyedENA struct{ *ena.Source }
 
