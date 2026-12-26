@@ -17,6 +17,7 @@ var (
 	testFile    = regexp.MustCompile(`^[a-z0-9_]+_test\.go$`)
 	snakeCase   = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 	kebabCase   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	flagKind    = regexp.MustCompile(`^(Bool|String|Int|Duration)$`)
 	twoMeanings = map[string]string{
 		"se":  "single-end or standard error",
 		"df":  "data frame or degrees of freedom",
@@ -43,11 +44,17 @@ func jsonKey(field *ast.Field) string {
 
 func flagName(call *ast.CallExpr) string {
 	fn, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || !strings.HasSuffix(fn.Sel.Name, "Var") || len(call.Args) < 3 {
+	if !ok || len(call.Args) < 3 {
 		return ""
 	}
-	name, ok := call.Args[1].(*ast.BasicLit)
-	if !ok {
+	named := call.Args[0]
+	if strings.HasSuffix(fn.Sel.Name, "Var") {
+		named = call.Args[1]
+	} else if !flagKind.MatchString(fn.Sel.Name) {
+		return ""
+	}
+	name, ok := named.(*ast.BasicLit)
+	if !ok || name.Kind != token.STRING {
 		return ""
 	}
 	return strings.Trim(name.Value, `"`)

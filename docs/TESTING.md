@@ -456,6 +456,7 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
 | No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
 | Names of files, JSON keys, flags   | test in `internal/archtest`                        | runs                         |
+| Packages and flags of the SPEC     | test in `internal/archtest`                        | runs                         |
 | Case of initialisms, receivers     | `staticcheck`, with `staticcheck.conf`             | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
@@ -524,7 +525,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
 | Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
-| `apidiff` against the last tag                                                                                                                | PR            | planned, once only the packages an adapter needs are public |
+| `apidiff` against the last tag                                                                                                                | PR            | planned, for `v1.0.0`: until then any minor may change the interface |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
 | fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |

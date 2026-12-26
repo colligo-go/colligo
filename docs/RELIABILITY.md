@@ -112,19 +112,13 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the 
 | ----------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip        | `1f 8b`         | last member closes; ISIZE matches the decompressed size mod 2^32                                                                            |
 | bgzf        | `1f 8b` + XLEN  | contiguous BSIZE chain up to the end; a missing EOF block is the `advisory` `bgzf_eof_missing`                                              |
-| bam         | `BAM\1` in bgzf | bgzf EOF block present                                                                                                                      |
-| cram        | `CRAM`          | EOF container present                                                                                                                       |
 | fastq / .gz | `@`             | line count a multiple of 4; last record complete; only bases (IUPAC, `.`, `0`–`3`) in a sequence and `!`–`~` in a quality; blank line only after the last record, and then `advisory`; UTF-8 BOM at the start rejected |
 | fasta       | `>`             | last line ends in a line break, or something else shows the file is whole (below); no name given to two sequences; `;` comment line rejected; UTF-8 BOM at the start rejected |
-| vcf / .gz   | `##fileformat`  | header present; last line has a valid field count                                                                                           |
 | gtf / gff3  | text            | every feature line up to `##FASTA` has 9 tab-separated fields; last line as in fasta; UTF-8 BOM at the start rejected                       |
-| hdf5 / h5ad | `\x89HDF\r\n`   | superblock intact; root opens                                                                                                               |
-| pdb         | text            | `END` record present                                                                                                                        |
-| mmcif       | `data_`         | last block closes                                                                                                                           |
-| rds         | RDS magic       | prefix only                                                                                                                                 |
-| tsv / csv   | —               | consistent field count; last line complete                                                                                                  |
 
-The declared format comes from the profile or the TOML. Inferred from the extension → `confidence = inferred` and `advisory`.
+No other format has a validator. BAM and CRAM are recognised and named (`input_alignment`), and what is neither one of them nor of the table is `format_unknown`: VCF, HDF5, RDS and tables. `check` calls none of them `verified`. `adopt` takes them under custody by their hashes, and checks the gzip or the BGZF around them.
+
+The declared format comes from the source, or from `--format`. Inferred from the extension → `confidence = inferred` and `advisory`.
 
 Structural validation failure → status `invalid`, severity `blocking`. The file never reaches `done`, therefore never counts toward completeness, therefore never leaks into the pipeline as if it were good.
 
@@ -427,7 +421,7 @@ Inside these premises the diary never claims what the disk does not hold, so the
 - **`fsync` semantics.** `session.syncGroup` syncs the `.part` and then commits the group, one group at a time whatever the connection it came over. A failed sync returns a fatal `DiskError` that ends the session: no connection commits a group after it (`TestAFailedFsyncStopsTheCommitsOfEveryConnection`), and the session commits the groups synced before it as the safe offset. Nothing in `get` can detect a write cache that lies; reconciliation limits the damage.
 - **A checksum, or a validator that changes with the content.** A strong `ETag`, or else `Last-Modified`, is the validator. A weak `ETag` never is. A source with neither a checksum nor a validator is never resumed: reconciliation drops every group, truncates the `.part` to zero, and the download starts again from byte 0. Each group is still `fsync`ed and committed, so a crash leaves a state that does not lie, but no group of an earlier session is trusted.
 
-The `internal/downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsaccess.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
+The `internal/downloader/` suite runs these rules through the crash harness of `TESTING.md` §6.1 and through one test for each fault of `CONVENTIONS.md` (short write, failed `fsync`, `ENOSPC`, failed rename, failed truncate), all on `fsfake.Mem`. That simulated disk keeps the two levels of the model, the page cache and what survives a power loss.
 
 **What each premise became in `fetch` (`internal/store/`).**
 

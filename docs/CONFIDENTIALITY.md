@@ -146,7 +146,7 @@ A restricted study needs stable identifiers for auditing without exposing names.
 
 | Class        | Behaviour                                                               |
 | ------------ | ----------------------------------------------------------------------- |
-| `public`     | Body stored compressed (zstd), default TTL 90d.                         |
+| `public`     | Body stored compressed (zstd), for as long as the study.                |
 | `restricted` | **The body is not stored.** `body_hash`, size and timestamp are stored. |
 
 Enforced in the `store` layer, consulting the study's classification. The caller has no parameter to turn it off. A malicious or buggy adapter cannot persist a restricted body because the decision is not its own.

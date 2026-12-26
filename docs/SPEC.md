@@ -13,27 +13,23 @@ BLAKE3: `lukechampine.com/blake3`.
 
 ```
 colligo/
-├── colligo.go        public entry point: Open(), Config, Export, SourceFor
 ├── cmd/colligo/      CLI: light door, with the heavy door in cmd/colligo/internal/heavy (§16)
 ├── model/            exported core types
 ├── secret/           Secret, Name, Endpoint
 ├── logf/             typed log fields; no `string` field for path, URL or credential
-├── transport/        HTTP, FTP, DRS; minimal surface
+├── transport/        HTTP over the declared hosts: metadata, and data with `Range` and `If-Range`; minimal surface
 ├── source/           one sub-package per source, with no access to disk or database
 │   ├── ena/
 │   ├── encode/
-│   ├── gencode/
-│   ├── ensembl/
-│   ├── cbioportal/
-│   ├── pdb/
-│   └── dfam/
+│   └── gencode/
 ├── sourcetest/       adapter conformance suite
+├── examples/         `clinic/`, an adapter of another module, with its test
 ├── internal/         everything else, closed to other modules
 │   ├── facts/        single streaming read: BLAKE3 tree with Bao outboard, MD5, SHA-256 and format facts
 │   ├── format/       structural validators that also extract facts
 │   ├── checksum/     known vectors of BLAKE3, MD5 and SHA-256, run before any hash
 │   ├── identity/     identification by content: seqcol, GTF header, hash against official checksums
-│   ├── compat/       comparison of coordinate systems by Sequence Collections
+│   ├── compat/       comparison of coordinate systems by Sequence Collections (§16 "`compat`")
 │   ├── library/      the types of an experiment, and which libraries of a source contradict each one (§16 "`fetch`")
 │   ├── verifier/     the assertions of a file, of a pair and of a source declaration, from the facts of one read
 │   ├── diagnoses/    versioned catalogue of diagnoses: observation, probable cause, action
@@ -43,26 +39,21 @@ colligo/
 │   ├── render/       presentation of a report, apart from the checks: text, json, theme, format, progress (§16 "Text output")
 │   ├── lockfile/     reads and writes `colligo.lock`, the lock of an analysis (§13)
 │   ├── manifest/     the portable manifest of a study, its attestation, and the certificate of a file (§13)
-│   ├── downloader/   worker pools, retry, rate limit, resume
+│   ├── downloader/   the resumable download of one file to `.part`, over one connection or several, its progress journal and state file, the free-space guard, and AIMD per domain (§5, §12)
 │   ├── acquire/      the downloads of one accession, judged against its declaration; `get` and `fetch` share it
 │   ├── config/       the configuration of the heavy door, a strict subset of TOML (§14)
-│   ├── store/        SQLite implementation of Store; embedded migrations
+│   ├── store/        the study database, opened per §2; embedded migrations
 │   ├── fetch/        `colligo fetch`: metadata, downloads and facts into the study database
 │   ├── adopt/        `colligo adopt`: takes files already on disk under custody (§6)
 │   ├── custody/      `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time; the lock and the manifest of what a study holds (§13)
-│   ├── upstream/     what a source declares now, and what its archive says of the runs it no longer lists; both doors ask through it
-│   ├── profile/      (postponed, `BACKLOG.md`) pluggable profiles; `library/` holds the types of an experiment
-│   ├── validator/    two-phase metadata validation
-│   ├── exporter/     TSV/JSON/CSV with custody
-│   ├── retry/        policies: exponential, linear, custom
-│   ├── storetest/    Store conformance suite
-│   ├── mutants/      (planned, Slice 7) generator of silent failures for test and benchmark
-│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, drift, suggest, csvtable, printable, guard, and the test helpers enafake, encodefake, fsfake, journaltest, sentineltest and crashtest, which the program never reaches (verified in test)
-├── spec/             TLA+ models of resume, rename and the state machine
+│   ├── upstream/     what a source declares now, and what its archive says of the runs it no longer lists; both doors ask through it (§9)
+│   ├── drift/        the weekly job that compares the recorded fixtures with the live sources
+│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, suggest, csvtable, printable, guard, and the test helpers enafake, encodefake, fsfake, journaltest, sentineltest and crashtest, which the program never reaches (verified in test)
+├── spec/             TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2)
 └── tools/            independent certificate verifier, the checksum table generator and the MultiQC plugin (Python)
 ```
 
-The tree is the destination. The packages enter in the slices of `ROADMAP.md`: today `secret`, `logf`, `model`, `compat` (the coordinate systems of files, §16 "`compat`"), `config` (§14), `library` (the types of an experiment, §14), `checksum`, `facts`, `format`, `identity` (the seqcol digest of a FASTA, the GENCODE GTF header and the official checksums), `samplesheet`, `md5sum` (the MD5 list of a download, §16), `request`, `verifier`, `render`, `lockfile` and `manifest` (§13), `diagnoses`, `transport` (metadata and data, with `Range` and `If-Range`), `downloader` (the resumable download of one file to `.part`, over one connection or several, its progress journal and state file, the free-space guard, and AIMD per domain), `acquire` (`colligo get`: the downloads of an accession, the samplesheet and the lock, with no database), `store` (the study database of the heavy door, opened per §2), `fetch` (`colligo fetch`, §16), `custody` (`colligo verify`, `colligo status`, and what `colligo lock` and `colligo manifest export` take from a study, §16), `adopt` (`colligo adopt`, §6), `upstream` (what a source declares, with the word of its archive for a withdrawn run, §9), `source/ena` (metadata only), `source/encode` and `source/gencode` (§15), `sourcetest` (the conformance suite of an adapter, `CONTRIBUTING.md`), `tools` and `cmd/colligo` exist, with `internal/drift` for the weekly drift job, and `spec` holds the TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2). Without `mutants/`, the coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
+The tree is what exists, and a test holds it to the folders of the repository, as it holds every flag that this document names to the code. Until session 7.1 it was "the destination", with the packages of later slices in it, and nobody could tell a promise from a fact. What comes next is in `ROADMAP.md`, and what was postponed in `BACKLOG.md`. The coverage of failure modes comes from the versioned synthetic corpus and from the tests of each defence.
 
 **Public packages, verified in test:** only what an adapter written outside this repository needs is public: `model`, `secret`, `logf`, `transport`, `source/*` `sourcetest`, and `cmd/colligo/study`, which runs the commands with that adapter. `examples/clinic` uses them as another module would. The rest is in `internal/`, which the Go compiler closes to other modules, so it changes without breaking anyone (`DESIGN.md` §3).
 
@@ -325,7 +316,7 @@ The schema is one embedded migration (`internal/store/migrations/0001_schema.sql
 
 `study_meta` holds: `study_id`, `classification`, `created_at`, written when the database is created; `configuration:<config_hash>`, the canonical configuration of the runs with that hash (`RELIABILITY.md` M8); `salt`, 32 random bytes, only in a restricted study (`CONFIDENTIALITY.md` §4). The hash of the canary is not there: it is the same in every study and is in the code, where what damages a database cannot reach it. The schema version is in `schema_migrations`. The `salt` never leaves here. The classification never changes: opening a study with another classification is a `store.SchemaError`, and a study is `restricted` when any `[sources.*]` of its configuration is.
 
-`argv_shape` holds the shape of the command with values removed (`fetch --config <path> --workers <int>`), never the values.
+`argv_shape` holds the shape of the command with values removed (`fetch --config <value> --jobs <value> <accession>`), never the values.
 
 ### Facts and assertions
 
@@ -530,7 +521,7 @@ Modes (resolved in session 3.6b, where the text left the default and `--trust-mt
 - **`--scrub`**: as much as fits in `[verify] scrub_io_cap`, as described below.
 - **`--trust-mtime`**: the gate alone. Nothing is read: a file whose `stat` differs from its baseline, or that has none, is `CHANGED` (`blocking`), and the others `UNCHANGED`. It never produces `VERIFIED` and never makes a file `stale`, since a `stat` is not a read; with nothing changed its exit code is 5, as for `check --quick`.
 
-`--reextract` (re-extract facts whose root matches) is not built.
+No command extracts again the facts of a file whose root matches.
 
 What `verify` does (session 3.6b, `custody.Verify`). It takes every file under custody, `done` or `adopted`, and the `stale` ones, which it reports and does not read; the others are counted and not read. Each file goes through the gate; a file it lets through is opened once, its `stat` is taken on the open descriptor before and after the single read, and a difference (size, modification time to the nanosecond, inode) or a read whose length is not the size is `UNREADABLE`, `blocking`, with nothing recorded: the read describes no single version of the file. A file that is gone, that is not a regular file (a pipe is never opened), or that cannot be opened or read, is `UNREADABLE`, `fatal`, and keeps its status: `fetch` downloads it again when it was downloaded. The chaining value of each group is compared with `file_groups`, the size with the end of the last group, and the root with `blake3_root`; any difference is `store.Run.MarkStale`, one transaction committed at once like every `fatal` event: the event to `stale` with its reason, the diverging groups marked `diverged` in `file_groups` with the chaining value verified before kept beside them, and a `fatal` row of `discrepancies`, `groups_diverged` (naming the groups: `group 1 of 3`, counted from 0) or `root_mismatch`. A file whose facts for its root are of the current version of every extractor that read it (`facts.Reusable`: each format named by a `structure` fact has one from its current extractor, and one of them is what the file holds and not only its container, since a BAM has the fact of its BGZF alone) is read with no extractor (`facts.Options.SkipExtractors`), and its facts come from the store (`facts.WithStored`); otherwise the extractors run in the same read and the new facts are recorded. The assertions are those of the download (`verifier.Evaluate`) against the declaration recorded for the file: a failure is `INVALID` with a row of `discrepancies` per failed check at its severity (`store.Run.SaveFinding`), and the status stays what it was, since the content is the one verified; such a row stays open until a later read of the file passes. Only a read that passed calls `store.Run.MarkVerified`, which writes `last_verified_at` and the baseline and closes the rows an earlier `verify` opened for the file. Pair assertions are not evaluated again: their facts are functions of the roots, which matched. Files are read `[verify] workers` at a time (2 by default, `--jobs`), in one `errgroup` with `SetLimit`; a failed write or a cancellation stops the others.
 
@@ -854,7 +845,7 @@ With one connection, the default, a cut still ends the attempt, and the next one
 - At each 5 s window, if the domain's aggregate throughput grew by more than 5% since the previous window, add 1 connection (additive increase), up to the ceiling.
 - A 429 or 503 response, timeout, connection reset, or throughput drop above 20% between windows: divide the number of connections by 2, minimum 1 (multiplicative decrease). `Retry-After` is honoured above everything.
 - The ceiling is the per-domain limit of this section, configurable. The defaults stop being a fixed value and become a ceiling.
-- Each decision is recorded in a `debug` log with the observed throughput; the per-domain summary goes to `tool_runs`.
+- Each decision is recorded in a `debug` log with the observed throughput.
 
 `downloader.AIMD` implements these rules for the download pool. One `AIMD` is shared by every download of a run (`downloader.WithAIMD`). Each data request takes a `Lease` of its domain (`transport.Client.Domain`) before it is sent and returns it when the body ends. A request that ends in a reset, a timeout or a cut body halves the domain when the lease is returned. The bytes of the body count toward the window. The client's 429, 503, timeout and reset signals reach `AIMD.Observe` through `transport.WithObserver` and halve the domain too. A `Retry-After` holds back every new connection to the domain until it passes, and a shorter `Retry-After` never shortens a longer one. Above the 300 s cap of §11 nothing waits for it: `Acquire` returns the same `RetryAfterError` the request that received it got, so every file of the domain ends with the message, resumable, instead of standing still for hours. Each `Retry-After` is a warning, shown without `--debug` (§16). After a decrease the throughput baseline starts over, so the smaller window that follows does not count as another drop. A window with no connection and no bytes decides nothing. The ceilings default to the per-domain limits above, and to 2 for any other domain (`WithCeiling`, `WithDefaultCeiling`). The summary in `tool_runs` comes with the store (session 3.6).
 
@@ -1044,7 +1035,7 @@ Per `CONTRACT.md`. Colligo owns `samples`, `files` and `facts`, which Scribo rea
 
 ## 15. Source URIs
 
-Besides `https` and `ftp`, the URL field accepts `drs://` (GA4GH Data Repository Service), resolved by a configured resolver. A resolved DRS produces a normal access URL and inherits the whole integrity path. Low cost, and it puts Colligo in a vocabulary that consortium tools recognise.
+A file is asked for over `https`. FTP and `drs://` (GA4GH Data Repository Service) were planned and are in `BACKLOG.md`: no source of today needs either.
 
 ### `source/gencode`
 
@@ -1084,7 +1075,7 @@ The adapter of the ENCODE portal, for the FASTQ files of an experiment (session 
 
 ## 16. CLI
 
-Implemented today, of the light door: `check`, `validate`, `get`, `lock`, `attest`, `identify` (FASTA and GTF), `explain` and `version`, with the flags `--json`, `--quiet`, `--verbose`, `--color`, `--debug`, `--permissive`, `--recursive`, `--format`, `--jobs`, `--connections`, `--expected`, `--quick`, `--cross-check`, `--certificate`, `--samplesheet`, `--lock` and `--md5sum` with `--root`, `--files-from` (for `check`, `validate`, `lock` and `identify`) and `--source` (ENA and ENCODE, with paths or with `--samplesheet`). The "Slice" column says when each command or flag of the rest arrives (`ROADMAP.md`); "—" is what does not have a slice yet.
+Every command and flag of the two tables exists, except where its row says otherwise. The "Slice" column says when each one arrived (`ROADMAP.md`). `colligo <command> -h` lists the flags of a command.
 
 `--recursive` descends into subdirectories (without it, only the given directory; names that start with `.` are ignored, and a symbolic link to a directory is never followed). `--format` declares the format (`fastq`, `fasta`, `gtf`, `gzip` or `bgzf`). `--jobs` is the number of files read at the same time.
 
@@ -1111,7 +1102,6 @@ Implemented today, of the light door: `check`, `validate`, `get`, `lock`, `attes
 | `attest`                | 4     | compares the files of a folder with the manifest that came with them (implemented, see "`attest`" below)                         |
 | `compat`                | 6     | compares coordinate systems between FASTA, `.fai`, BAM, VCF, GTF, BED (implemented, see "`compat`" below)                         |
 | `verify` (no database)  | —     | standalone with `--expected` or a checksums file; today `check --expected`, `check --md5sum` and `check --cross-check` cover the use; `verify` without a study database exits 1 and says so |
-| `check --cross-extract` | —     | runs the Go and an external extractor on the same file and compares the facts; only with an external extractor present           |
 
 `check --samplesheet <file.csv>` takes the samplesheet as the flag value and no other path; `--quick`, `--expected`, `--format` and `--recursive` do not apply and are usage errors. `--json`, `--permissive`, `--jobs`, `--cross-check` and `--certificate` work as in `check`, over the files the samplesheet lists: `colligo.sha256` and `colligo.b3` are written in the working directory with each path as resolved, so `sha256sum -c` runs from there whichever directories the files are in; certificates go next to each file; a remote entry is in neither.
 
@@ -1242,7 +1232,7 @@ A GTF without the line is `not_identified`: that includes an Ensembl GTF (`#!gen
 
 - `coord_digest` is the digest of the attribute `sorted_name_length_pairs`: each sequence is the canonical object `{"length":…,"name":…}`, each object is digested, the digests are sorted, and their array is digested. It names the coordinates whatever the order of the sequences and whatever their bases, and does not enter the collection digest. The test holds it to the values that the reference implementation publishes for its own FASTA files.
 
-The result is the `seqcol` fact (`seqcol-2`), which only exists when the FASTA is structurally valid. A name that is not UTF-8, a name longer than 64 KiB, names that add up to more than 256 MiB or more than 1,048,576 sequences make the collection impossible to digest; the fact then carries only a `reason`. The caps bound the memory a hostile file can claim.
+The result is the `seqcol` fact (`seqcol-2`), which only exists when the FASTA is structurally valid. A name that is not UTF-8, a name longer than 64 KiB, names that add up to more than 64 MiB or more than 1,048,576 sequences make the collection impossible to digest; the fact then carries only a `reason`. The caps bound the memory a hostile file can claim.
 
 The digest is compared with the embedded table of known references (`identity.Known`). A digest enters that table only after it was checked against an official seqcol or refget server, and each entry records its source. The table holds one entry today, the GENCODE human 50 primary assembly (`GRCh38.primary_assembly.genome.fa.gz`), whose source says that Colligo computed the digest from the file after its MD5 matched the official `MD5SUMS`, and that the reference server `seqcolapi.databio.org` serves the same digest with the same names, lengths and sequences attributes. The official server does not label its collections with names and no official list pairs a name with a digest, so every further entry is added by hand the same way. A FASTA that matches no collection and no checksum is `not_identified`, with the digest when there is one; that is not an error. The seqcol digest is always reported, also when the checksum is what identified the file.
 
@@ -1367,7 +1357,6 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `doctor`        | 7     | environment diagnosis                                                                                                   |
 | `redact-report` | 7     | bug report safe to publish                                                                                              |
 | `export`        | 7     | TSV/JSON/CSV with custody                                                                                               |
-| `gc`            | —     | (postponed, `BACKLOG.md`) cleanup of orphan `.part` and expired `raw_responses`; `--dry-run` mandatory before `--force` |
 
 **The CLI contains no logic.** It reads flags, resolves config, calls the library, translates an error into an exit code. Behaviour that exists only in the CLI is a bug.
 
@@ -1574,8 +1563,8 @@ An adopted file never stands for one the source declared. An experiment whose ev
 
 | Question                                  | Decision                                                                                                                                                                   |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Retention of `raw_responses`              | zstd, TTL 90d, `--keep-raw` turns off the TTL; restricted stores only the hash                                                                                             |
-| `.part` when attempts are exhausted       | never deleted automatically; `gc --dry-run` before `--force`                                                                                                               |
+| Retention of `raw_responses`              | zstd, kept for as long as the study: they are small, and they are what the source said; restricted stores only the hash                                                      |
+| `.part` when attempts are exhausted       | never deleted automatically                                                                                                                                                |
 | `experiments` ↔ reference                 | `experiment_references` table, not an FK; an experiment admits two builds                                                                                                  |
 | Generation of `files.id`                  | `fetched`: `hex(BLAKE3(sample_id \|\| url \|\| supersedes))[:32]`. `adopted`: `hex(BLAKE3(sample_id \|\| path))[:32]`. Re-fetch and re-adoption idempotent by construction |
 | Integrity structure                       | BLAKE3 tree with Bao outboard; CVs at the 8 MiB level in `file_groups`; grid of independent hashes discarded                                                               |
