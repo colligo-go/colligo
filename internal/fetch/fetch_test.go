@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/colligo-go/colligo/internal/acquire"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -652,11 +654,18 @@ func TestAnExperimentThatCannotNameADirectoryIsRefused(t *testing.T) {
 	}
 }
 
-type slowRedirect struct {
-	to *url.URL
+type stoppingRedirect struct {
+	to   *url.URL
+	left *atomic.Int64
 }
 
-func (r slowRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
+func stopsWithOneGroupHeld(to *url.URL, connections int) stoppingRedirect {
+	r := stoppingRedirect{to: to, left: new(atomic.Int64)}
+	r.left.Store(int64(connections)*facts.GroupSize + facts.GroupSize/2)
+	return r
+}
+
+func (r stoppingRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
 	out.URL.Scheme, out.URL.Host = r.to.Scheme, r.to.Host
 	out.Header.Set("X-Original-Host", req.URL.Host)
@@ -665,16 +674,24 @@ func (r slowRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if !strings.HasPrefix(req.URL.Path, "/ena/") {
-		resp.Body = slowBody{resp.Body}
+		resp.Body = stoppingBody{resp.Body, r.left}
 	}
 	return resp, nil
 }
 
-type slowBody struct{ io.ReadCloser }
+type stoppingBody struct {
+	io.ReadCloser
+	left *atomic.Int64
+}
 
-func (b slowBody) Read(p []byte) (int, error) {
-	time.Sleep(2 * time.Millisecond)
-	return b.ReadCloser.Read(p[:min(len(p), 32<<10)])
+func (b stoppingBody) Read(p []byte) (int, error) {
+	if b.left.Load() <= 0 {
+		time.Sleep(time.Minute)
+		return 0, errors.New("the test did not kill this process")
+	}
+	n, err := b.ReadCloser.Read(p[:min(len(p), 32<<10)])
+	b.left.Add(-int64(n))
+	return n, err
 }
 
 func TestFetchChildProcess(t *testing.T) {
@@ -699,7 +716,7 @@ func TestFetchChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net := client(t, &http.Client{Transport: slowRedirect{to: to}})
+	net := client(t, &http.Client{Transport: stopsWithOneGroupHeld(to, connections)})
 	_, err = Fetch(context.Background(), run, net, Request{Source: ena.New(ena.WithTransport(net)), Accession: "SRR0000009", Classification: "public"}, Options{Root: secret.NewName(root), Jobs: 1, Downloader: []downloader.Option{downloader.WithConnections(connections)}})
 	t.Fatalf("the child was not killed: %v", err)
 }
@@ -736,7 +753,7 @@ func killAndResume(t *testing.T, groups, connections int) (asked []string) {
 	for {
 		var verified int
 		err := s.query(`SELECT count(*) FROM file_groups WHERE state = 'verified'`).Scan(&verified)
-		if err == nil && verified >= connections {
+		if err == nil && verified > 0 {
 			break
 		}
 		if time.Now().After(deadline) {

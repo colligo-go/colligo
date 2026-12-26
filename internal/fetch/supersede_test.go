@@ -314,7 +314,7 @@ func TestSupersedeChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net := client(t, &http.Client{Transport: slowRedirect{to: to}})
+	net := client(t, &http.Client{Transport: stopsWithOneGroupHeld(to, 1)})
 	_, err = Fetch(context.Background(), run, net, Request{Source: ena.New(ena.WithTransport(net)), Accession: "SRR0000009", Classification: "public"}, Options{Root: secret.NewName(root), Jobs: 1})
 	t.Fatalf("the child was not killed: %v", err)
 }
@@ -330,7 +330,7 @@ func TestAKilledDownloadOfASwappedFileResumesInItsDirectory(t *testing.T) {
 	if res, err := s.run(s.enaRequest("SRR0000009")); err != nil || !res.Complete {
 		t.Fatalf("first fetch complete %v (%v)", res.Complete, err)
 	}
-	fresh := enafake.Large(t, "SRR0000009", 2)
+	fresh := enafake.Large(t, "SRR0000009", 3)
 	s.ena.Swap("SRR0000009", base, fresh)
 
 	child := exec.Command(os.Args[0], "-test.run=^TestSupersedeChildProcess$", "-test.v")
