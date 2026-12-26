@@ -136,6 +136,9 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 		return manifest.Manifest{}, err
 	}
 	m := manifest.New(study, time.Now())
+	if st.Restricted() {
+		m.Classification, m.Redacted = store.Restricted, true
+	}
 	m.LeftOut = append(m.LeftOut, report.LeftOut()...)
 	m.Incomplete = append(m.Incomplete, report.Shortfalls()...)
 	files := make([]secret.Name, len(held))
@@ -161,7 +164,10 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 }
 
 func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out secret.Name) (manifest.File, error) {
-	file := manifest.File{ID: string(h.ID), Name: name, Source: h.Source, Experiment: h.Experiment, Sample: h.Sample, URL: h.URL, Format: h.Format, GroupSize: facts.GroupSize, CustodyState: string(h.Custody), LastVerifiedAt: h.LastVerifiedAt}
+	file := manifest.File{ID: st.Shown(string(h.ID)), Name: name, Source: h.Source, Experiment: h.Experiment, Sample: h.Sample, URL: h.URL, Format: h.Format, GroupSize: facts.GroupSize, CustodyState: string(h.Custody), LastVerifiedAt: h.LastVerifiedAt}
+	if st.Restricted() {
+		file.URL = secret.Endpoint{}
+	}
 	if h.Root == "" {
 		return file, nil
 	}

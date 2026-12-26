@@ -129,6 +129,21 @@ func TestEndpointRevealKeepsTheQueryThatStringDrops(t *testing.T) {
 	}
 }
 
+func TestARestrictedEndpointShowsItsHostAndKeepsItsAddress(t *testing.T) {
+	e, err := NewEndpoint("https://example.org/" + canary + "/a?key=" + canary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted := e.Restrict()
+	assertNeverLeaks(t, "a restricted Endpoint", restricted)
+	if !strings.Contains(restricted.String(), "example.org") || restricted.Reveal() != e.Reveal() {
+		t.Errorf("it shows %s", restricted)
+	}
+	if public := NewName(canary).Restrict("file-1"); !public.Restricted() || public.String() != "file-1" {
+		t.Errorf("a public name made restricted shows %s", public)
+	}
+}
+
 func TestANameMadeFromAnotherKeepsItsClassification(t *testing.T) {
 	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -147,6 +162,7 @@ func TestANameMadeFromAnotherKeepsItsClassification(t *testing.T) {
 		"Join":          {func(n Name) (Name, error) { return n.Join(NewName(reads)), nil }, filepath.Join(whole, reads), "file-7/[REDACTED]"},
 		"Absolute":      {Name.Absolute, whole, "file-7"},
 		"RealPath":      {Name.RealPath, whole, "file-7"},
+		"Restrict":      {func(n Name) (Name, error) { return n.Restrict("file-8"), nil }, whole, "file-8"},
 		"Rel":           {func(n Name) (Name, error) { return n.Rel(NewName(folder)) }, reads, "file-7"},
 	}
 	for m := range reflect.TypeFor[Name]().Methods() {
@@ -160,6 +176,9 @@ func TestANameMadeFromAnotherKeepsItsClassification(t *testing.T) {
 			t.Errorf("%s of a restricted name is %#v (%v), want one that shows %s", method, n, err, want.shown)
 		}
 		assertNeverLeaks(t, method, n)
+		if method == "Restrict" {
+			continue
+		}
 		if n, err := want.from(NewName(whole)); err != nil || n != NewName(want.raw) {
 			t.Errorf("%s of a public name is %s (%v), want %s", method, n, err, want.raw)
 		}

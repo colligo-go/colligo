@@ -17,7 +17,7 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 )
 
-const publicEGA = publicENA + "\n[sources.ega]\nclassification = \"public\"\n\n[sources.dbgap]\nclassification = \"restricted\"\n\n[experiments.EGAD1]\ntype = \"rnaseq\"\n"
+const publicEGA = publicENA + "\n[sources.ega]\nclassification = \"public\"\n\n[experiments.EGAD1]\ntype = \"rnaseq\"\n"
 
 func (c *cli) adopt(args ...string) (int, string, string) {
 	c.t.Helper()
@@ -277,7 +277,6 @@ func TestAnAdoptThatCannotStartAdoptsNothing(t *testing.T) {
 		"a list and a format":          {append(base, "--manifest", list, "--format", "vcf"), "--manifest lists every file"},
 		"a list and an MD5":            {append(base, "--manifest", list, "--md5", strings.Repeat("0", 32)), "--manifest lists every file"},
 		"a source without its class":   {[]string{"--source", "geo", "--experiment", "GSE1", "--sample", "S1", one}, "source geo has no classification"},
-		"a restricted source":          {[]string{"--source", "dbgap", "--experiment", "phs1", "--sample", "S1", one}, "source dbgap is restricted"},
 		"a list with a file not there": {append(base, "--manifest", list), "line 2: " + filepath.Join(c.dir, "absent.fastq.gz") + ": no file is there"},
 		"a list that is not there":     {append(base, "--manifest", list+"x"), "list " + list + "x: "},
 		"no worker":                    {append(base, "--sample", "S1", "--jobs", "0", one), "--jobs takes a number of files above 0"},

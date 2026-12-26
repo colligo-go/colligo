@@ -525,9 +525,6 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 		}
 		c.LogLevel = level
 	}
-	if getenv("COLLIGO_SYNC_DIRS") != "" {
-		return &EnvError{Variable: "COLLIGO_SYNC_DIRS", Reason: notInUse}
-	}
 	return nil
 }
 
@@ -597,6 +594,17 @@ type canonical struct {
 	Results     Results                    `json:"results"`
 	Experiments map[string]Experiment      `json:"experiments"`
 	JournalMode string                     `json:"journal_mode"`
+}
+
+// Restricted reports whether the study is: one with a restricted source is
+// restricted as a whole (CONFIDENTIALITY.md §2).
+func (c Config) Restricted() bool {
+	for _, s := range c.Sources {
+		if s.Classification == "restricted" {
+			return true
+		}
+	}
+	return false
 }
 
 // Experiment is what [experiments.<id>] declares, whatever the letter case of

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -132,11 +134,10 @@ func (s *Store) Shown(id string) string {
 // Conceal returns name as the study prints it: with an opaque id when it is
 // restricted, and as it is otherwise.
 func (s *Store) Conceal(name secret.Name) secret.Name {
-	if !s.restricted {
+	if !s.restricted || name == (secret.Name{}) {
 		return name
 	}
-	raw := fsaccess.Reveal(name.Raw)
-	return secret.RestrictedName(raw, s.Shown(raw))
+	return name.Restrict(s.Shown(fsaccess.Reveal(name.Raw)))
 }
 
 // Locate returns the names of a file inside the study as FileRecord has them:
@@ -147,6 +148,20 @@ func (s *Store) Locate(file secret.Name) (name, path secret.Name, err error) {
 		return secret.Name{}, secret.Name{}, err
 	}
 	return s.named(rel)
+}
+
+// NameList is a CSV of what each name prints and of the path it stands for,
+// with which colligo attest finds the files of a redacted manifest. It holds
+// the real names, and goes where the files go and never with the manifest.
+func NameList(files []secret.Name) ([]byte, error) {
+	var out bytes.Buffer
+	table := csv.NewWriter(&out)
+	rows := [][]string{{"id", "path"}}
+	for _, f := range files {
+		rows = append(rows, []string{f.String(), fsaccess.Reveal(f.Raw)})
+	}
+	err := table.WriteAll(rows)
+	return out.Bytes(), err
 }
 
 func (s *Store) endpoint(raw string) (secret.Endpoint, error) {

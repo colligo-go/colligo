@@ -8,10 +8,13 @@ import (
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
+	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 )
@@ -34,6 +37,10 @@ A file of more than 8 MiB has an outboard, in the folder <manifest.json>.outboar
 that tells the 8 MiB group where a copy differs. Send the folder with the
 manifest: without it attest says that a file differs, but not where.
 
+The manifest of a restricted study has an opaque id in place of each name,
+sample and accession, and no address. --names writes the list of the files that
+the ids stand for: it goes where the files go, and never with the manifest.
+
 exit codes:
   0  the manifest was written
   1  usage or configuration error, no study database, or another colligo
@@ -54,12 +61,14 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 		return refuse(s, stderr, errors.New("it takes export: colligo manifest export --out <manifest.json>"), "nothing was written")
 	}
 	fs := flag.NewFlagSet("manifest export", flag.ContinueOnError)
-	var out, root string
+	var out, root, names string
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.StringVar(&out, "out", "", "the manifest to write, in place of the one there")
 	fs.StringVar(&root, "root", "", "folder the names in the manifest are relative to, when it is not the folder of the study")
+	fs.StringVar(&names, "names", "", "for a restricted study, also write the list of the file that each opaque id stands for, which colligo attest needs; it holds the real names")
 	fs.BoolVar(&s.permissive, "permissive", false, "write the manifest of a study that is not complete, which says so, and exit 0 on blocking failures")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
 	fs.SetOutput(io.Discard)
@@ -77,7 +86,7 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case fs.NArg() > 0:
-		err = fmt.Errorf("export writes the whole study and takes no path (%s)", secret.NewName(fs.Arg(0)))
+		err = errors.New("export writes the whole study and takes no path")
 	case out == "":
 		err = errors.New("give --out, the manifest to write")
 	}
@@ -88,6 +97,13 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 		folder := secret.NewName(root)
 		if root == "" {
 			folder = h.cfg.Study.DB.Dir()
+		}
+		written, list := secret.NewName(out), secret.NewName(names)
+		if s.restricted {
+			written, list = written.Restrict("the manifest"), list.Restrict("the list of names")
+		}
+		if err := s.mayWrite(h, stderr, written, list, names != ""); err != nil {
+			return answer{}, err
 		}
 		if len(h.held) == 0 {
 			return answer{verifier.ExitIncomplete, func(code int) error {
@@ -103,11 +119,55 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 				return emitManifest(stdout, h, "✗ NOT WRITTEN  the study is not complete; --permissive writes its manifest, which says so", code, s.quiet)
 			}}, nil
 		}
-		m, err := custody.Export(h.ctx, h.store, h.held, h.report, studyID(h.cfg), secret.NewName(out), folder)
+		m, err := custody.Export(h.ctx, h.store, h.held, h.report, studyID(h.cfg), written, folder)
+		if err == nil && names != "" {
+			err = writeNames(m, list)
+		}
 		return answer{code, func(code int) error {
-			return emitManifest(stdout, h, manifestVerdict(h.report, m, secret.NewName(out)), code, s.quiet)
+			return emitManifest(stdout, h, manifestVerdict(h.report, m, written), code, s.quiet)
 		}}, err
 	})
+}
+
+func (s *fetchSettings) mayWrite(h holdings, stderr io.Writer, out, list secret.Name, listed bool) error {
+	if !s.restricted {
+		if listed {
+			return &lockfile.PlaceError{Name: list, Reason: "is not written: the manifest of a public study has the real names"}
+		}
+		return nil
+	}
+	places := []secret.Name{out}
+	if listed {
+		places = append(places, list)
+	}
+	for _, place := range places {
+		name, err := place.Absolute()
+		if err != nil {
+			return err
+		}
+		if store.Synced(name, syncedFolders()) && !s.synced {
+			return &lockfile.PlaceError{Name: name, Reason: "is in a folder that is copied to a cloud, and what comes out of a restricted study is not written there"}
+		}
+		if _, _, err := h.store.Locate(name); err != nil {
+			fmt.Fprintf(stderr, "colligo: %s is outside the folder of a restricted study\n", name)
+		}
+	}
+	return nil
+}
+
+func writeNames(m manifest.Manifest, list secret.Name) error {
+	files := make([]secret.Name, len(m.Files))
+	for i, f := range m.Files {
+		files[i] = f.Name
+	}
+	text, err := store.NameList(files)
+	if err == nil {
+		err = fsaccess.WriteAtomically(fsaccess.OS{}, list, text)
+	}
+	if err != nil {
+		return fmt.Errorf("the list of names was not written: %w", err)
+	}
+	return nil
 }
 
 func emitManifest(w io.Writer, h holdings, verdict string, code int, quiet bool) error {

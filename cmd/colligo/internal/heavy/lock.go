@@ -55,6 +55,7 @@ func Lock(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.StringVar(&out, "out", lockfile.FileName, "the lock to write, in place of the one there")
 	fs.StringVar(&root, "root", "", "folder the names in the lock are relative to, when it is not the folder of the lock")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
@@ -76,11 +77,14 @@ func Lock(args []string, stdout, stderr io.Writer) int {
 	place, err := lockfile.PlaceFor(secret.NewName(out), secret.NewName(root))
 	switch {
 	case fs.NArg() > 0:
-		return refuse(s, stderr, fmt.Errorf("with --config or --db it pins every file of the study and takes no path (%s)", secret.NewName(fs.Arg(0))), "nothing was pinned")
+		return refuse(s, stderr, errors.New("with --config or --db it pins every file of the study and takes no path"), "nothing was pinned")
 	case err != nil:
 		return refuse(s, stderr, err, "nothing was pinned")
 	}
 	return onHoldings(s, fs, stderr, "nothing was pinned", func(h holdings) (answer, error) {
+		if s.restricted {
+			return answer{}, &lockfile.PlaceError{Name: place.Lock.Restrict("a lock"), Reason: "is kept in version control with the name of each file, and those of a restricted study stay in it; colligo manifest export writes one without them"}
+		}
 		res, err := custody.Pin(h.held, place, s.permissive)
 		return answer{res.ExitCode(s.permissive), func(code int) error { return emitLock(stdout, res, h.report.LeftOut(), place.Lock, code, s) }}, err
 	})

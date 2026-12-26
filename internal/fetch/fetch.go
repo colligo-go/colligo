@@ -460,9 +460,9 @@ func ask(ctx context.Context, run *store.Run, req Request, root secret.Name) (Re
 		}
 	}
 	if err != nil && (answer.Absent == nil || !recorded) {
-		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: req.Accession, Err: err}
+		return res, source.Fetched{}, &SourceFailedError{Source: res.Source, Accession: run.Study().Shown(req.Accession), Err: err}
 	}
-	fetched, err := without(req.LeftOut, left, answer.Fetched)
+	fetched, err := without(run.Study(), req.LeftOut, left, answer.Fetched)
 	if err == nil {
 		err = req.heldToAssembly(fetched)
 	}
@@ -526,7 +526,7 @@ func runsOf(left []store.LeftOut) []string {
 	return out
 }
 
-func without(left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
+func without(study *store.Store, left []store.LeftOut, runs []string, fetched source.Fetched) (source.Fetched, error) {
 	named := func(s model.Sample) bool { return slices.Contains(runs, s.Accession) }
 	fetched.Samples, fetched.SetAside = slices.DeleteFunc(fetched.Samples, named), slices.DeleteFunc(fetched.SetAside, named)
 	fetched.Issues = slices.DeleteFunc(fetched.Issues, func(i model.ValidationIssue) bool { return slices.Contains(runs, i.Subject) })
@@ -537,7 +537,7 @@ func without(left []store.LeftOut, runs []string, fetched source.Fetched) (sourc
 	for _, s := range fetched.Samples {
 		for _, a := range s.Artifacts {
 			if files[fsaccess.KeyOf(a.Name.Raw)] {
-				return fetched, &LeftOutError{Name: a.Name, Run: s.Accession}
+				return fetched, &LeftOutError{Name: study.Conceal(a.Name), Run: study.Shown(s.Accession)}
 			}
 		}
 	}
@@ -717,6 +717,11 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 		if err := run.Supersede(ctx, f, swapReason(why, f.ID())); err != nil {
 			return err
 		}
+		name, _, err := run.Study().Locate(f.Name)
+		if err != nil {
+			return err
+		}
+		f.Name = name
 		why.Replacement = f.Name
 		old.Status = model.StatusSuperseded
 		d.files[fsaccess.KeyOf(f.Name.Raw)] = f
@@ -778,9 +783,9 @@ func experimentDir(root secret.Name, sourceID, experiment string) (secret.Name, 
 	base := strings.ReplaceAll(experiment, " ", "_")
 	switch {
 	case base == "" || base == "." || base == "..":
-		return secret.Name{}, fmt.Errorf("the experiment %q cannot name a directory", experiment)
+		return secret.Name{}, errors.New("the name that the source gives to the experiment cannot be that of a folder")
 	case strings.ContainsAny(base, "/\\\x00") || !utf8.ValidString(base) || len(base) > 255:
-		return secret.Name{}, fmt.Errorf("the experiment %q cannot name a directory", experiment)
+		return secret.Name{}, errors.New("the name that the source gives to the experiment cannot be that of a folder")
 	}
 	return root.Join(secret.NewName(sourceID)).Join(secret.NewName(base)), nil
 }
@@ -824,7 +829,7 @@ func (r recordedFile) file() acquire.File {
 }
 
 func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fetched, res *Result) (*declaration, error) {
-	exp, dir := fetched.Experiment, res.Dir
+	exp, dir, study := fetched.Experiment, res.Dir, run.Study()
 	out := &declaration{source: res.Source, experiment: exp.ID, accession: req.Accession, typ: req.Type, chemistry: req.Chemistry, dir: dir, files: map[fsaccess.Key]store.File{}, places: map[placeKey]secret.Name{}, done: map[fsaccess.Key]store.Redeclaration{}}
 	var members []store.SetMember
 	for _, s := range fetched.Samples {
@@ -841,7 +846,10 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		return out, err
 	}
 	if set.Changed {
-		res.SetChanged = &SourceSetError{Experiment: exp.ID, Added: set.Added, Removed: set.Removed}
+		for i, label := range set.Added {
+			set.Added[i] = study.Conceal(label)
+		}
+		res.SetChanged = &SourceSetError{Experiment: study.Shown(exp.ID), Added: set.Added, Removed: set.Removed}
 	}
 	settled := runsOf(req.LeftOut)
 	res.Complete = len(fetched.Samples)+len(settled) > 0
@@ -868,12 +876,13 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 		if err := run.SaveSample(ctx, sample); err != nil {
 			return out, err
 		}
+		s.Artifacts = concealed(study, s.Artifacts)
 		out.current = append(out.current, s)
 		s.Artifacts = slices.Clone(s.Artifacts)
 		for i, a := range s.Artifacts {
 			if err := fsaccess.CheckFileName(a.Name.Raw); err != nil {
 				refused := store.Redeclaration{Status: model.StatusPending, Recorded: store.File{Name: a.Name}}
-				out.recorded = append(out.recorded, recordedFile{s.Accession, a, &acquire.NameError{Run: s.Accession, Name: a.Name, Reason: err.Error()}, refused})
+				out.recorded = append(out.recorded, recordedFile{s.Accession, a, &acquire.NameError{Run: study.Shown(s.Accession), Name: a.Name, Reason: err.Error()}, refused})
 				continue
 			}
 			name := dir.Join(a.Name)
@@ -904,6 +913,28 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 	}
 	res.Complete = res.Complete && !set.Changed && len(res.Empty)+len(res.Rejected)+len(res.Unlisted)+len(res.Undeclared) == 0
 	return out, run.SaveUnlistedRuns(ctx, exp.ID, res.Unlisted)
+}
+
+func concealed(study *store.Store, declared []model.Artifact) []model.Artifact {
+	if !study.Restricted() {
+		return declared
+	}
+	out := slices.Clone(declared)
+	for i, a := range out {
+		out[i].Name, out[i].URL = study.Conceal(a.Name), a.URL.Restrict()
+	}
+	return out
+}
+
+func declaredAs(name secret.Name, fetched source.Fetched) string {
+	for _, s := range fetched.Samples {
+		for _, a := range s.Artifacts {
+			if fsaccess.KeyOf(a.Name.Raw) == fsaccess.KeyOf(name.Raw) {
+				return a.Name.String()
+			}
+		}
+	}
+	return ""
 }
 
 func (d *declaration) makeDirs() error {
@@ -965,12 +996,13 @@ func pairedOf(s model.Sample) *bool {
 
 func recordAsset(ctx context.Context, run *store.Run, experiment string, file store.File, f *acquire.File, fetched source.Fetched) (Asset, error) {
 	release, _ := gencode.ParseRelease(experiment)
-	described, ok := gencode.AssetOf(f.Declared.Name.String(), release, gencode.AssemblyOf(fetched))
+	published := declaredAs(f.Declared.Name, fetched)
+	described, ok := gencode.AssetOf(published, release, gencode.AssemblyOf(fetched))
 	if !ok {
 		return Asset{}, fmt.Errorf("%s is not a file this release declares", f.Declared.Name)
 	}
 	asset := Asset{Name: f.Name, Kind: described.Kind, Assembly: described.Assembly, Release: release.Label(), Confidence: "inferred"}
-	if confirmed(f.Facts.MD5Hex(), f.Declared.Name.String(), release) {
+	if confirmed(f.Facts.MD5Hex(), published, release) {
 		asset.Confidence = "confirmed"
 	}
 	saved := store.ReferenceAsset{File: file.ID(), Experiment: experiment, Kind: asset.Kind, Assembly: asset.Assembly, Release: asset.Release, Confidence: asset.Confidence}

@@ -108,7 +108,7 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 		}
 	}
 	if o.classified == Restricted && !name.Restricted() {
-		name = secret.RestrictedName(fsaccess.Reveal(name.Raw), Hidden)
+		name = name.Restrict(Hidden)
 	}
 	db, err := name.Absolute()
 	if err != nil {

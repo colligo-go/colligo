@@ -25,7 +25,8 @@ type Interruption struct {
 	Experiments []ExperimentRef
 }
 
-// ExperimentRef names an experiment and the source it was fetched from.
+// ExperimentRef names an experiment, as Shown gives it, and the source it was
+// fetched from.
 type ExperimentRef struct {
 	Source string
 	ID     string
@@ -88,6 +89,7 @@ func (s *Store) findInterruption(ctx context.Context) error {
 		if err := rows.Scan(&experiment.Source, &experiment.ID, &n); err != nil {
 			return &OpenError{Name: s.name, Reason: "cannot count the files outside done", Err: err}
 		}
+		experiment.ID = s.Shown(experiment.ID)
 		in.Experiments = append(in.Experiments, experiment)
 		in.NotDone += n
 	}

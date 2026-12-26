@@ -136,7 +136,7 @@ func TestALockOfAStudyThatCannotStartPinsNothing(t *testing.T) {
 		args []string
 		says string
 	}{
-		"a path":                    {[]string{"a.fastq"}, "takes no path (a.fastq)"},
+		"a path":                    {[]string{"a.fastq"}, "takes no path\n"},
 		"a flag that is not there":  {[]string{"--jobs", "2"}, "-jobs"},
 		"a configuration not there": {[]string{"--config", c.conf + ".gone"}, "colligo.toml.gone"},
 		"a file of someone":         {[]string{"--out", notes}, "notes.txt is there and was not replaced"},

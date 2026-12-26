@@ -70,6 +70,7 @@ func Recheck(args []string, stdout, stderr io.Writer, net transport.Transport) i
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.debug, "debug", false, "log each request to standard error; never a response body")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the experiments whose source declares anything else, and the verdict")
@@ -136,7 +137,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	if err != nil {
 		return nil, nil, verifier.ExitFatal, err
 	}
-	targets, notAsked, err := toRecheck(held, accessions, cfg)
+	targets, notAsked, err := toRecheck(st, held, accessions, cfg)
 	if err != nil {
 		return nil, nil, verifier.ExitUsage, err
 	}
@@ -151,7 +152,7 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	if err != nil {
 		return nil, nil, verifier.ExitUsage, err
 	}
-	net, _, err = doors.Network(net, sources, logf.NewLogger(stderr, cfg.LogLevel), append(requestRates(cfg), keys...)...)
+	net, _, err = doors.Network(net, sources, logf.NewLogger(stderr, cfg.LogLevel), append(networkOf(cfg), keys...)...)
 	if err != nil {
 		return nil, nil, verifier.ExitFatal, err
 	}
@@ -169,12 +170,12 @@ func recheckAll(ctx context.Context, st *store.Store, run *store.Run, net transp
 	return results, notAsked, code, nil
 }
 
-func toRecheck(held []store.ExperimentRecord, accessions []string, cfg config.Config) ([]target, []string, error) {
+func toRecheck(st *store.Store, held []store.ExperimentRecord, accessions []string, cfg config.Config) ([]target, []string, error) {
 	var fetched, adopted []string
 	for _, e := range held {
 		token := experimentToken(e.Source, e.ID)
 		if e.FetchedAt == "" {
-			adopted = append(adopted, token)
+			adopted = append(adopted, experimentToken(e.Source, st.Shown(e.ID)))
 			continue
 		}
 		fetched = append(fetched, token)
@@ -189,7 +190,7 @@ func toRecheck(held []store.ExperimentRecord, accessions []string, cfg config.Co
 	}
 	for _, t := range targets {
 		if token := experimentToken(t.source, t.accession); !slices.Contains(fetched, token) {
-			return nil, nil, fmt.Errorf("%s is no experiment that colligo fetch recorded in this study; colligo status lists the ones it has", token)
+			return nil, nil, fmt.Errorf("%s is no experiment that colligo fetch recorded in this study; colligo status lists the ones it has", experimentToken(t.source, st.Shown(t.accession)))
 		}
 	}
 	return targets, nil, nil
@@ -201,7 +202,7 @@ type recheckDoc struct {
 }
 
 func emitRecheck(w io.Writer, results []outcome, notAsked []string, code int, s *fetchSettings) error {
-	doc := recheckDoc{fetchDoc: document(results, code), NotAsked: append([]string{}, notAsked...)}
+	doc := recheckDoc{fetchDoc: s.document(results, code), NotAsked: append([]string{}, notAsked...)}
 	if s.jsonOut {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")

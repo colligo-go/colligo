@@ -67,9 +67,10 @@ func (a Attestation) ExitCode() int {
 }
 
 // AttestOptions configures Attest. Jobs is the number of files read at the same
-// time.
+// time, and Names the list of the files of a redacted manifest, empty without it.
 type AttestOptions struct {
 	Jobs     int
+	Names    secret.Name
 	Progress *verifier.Progress
 }
 
@@ -80,6 +81,9 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	start := time.Now()
 	m, err := Read(name)
 	if err != nil {
+		return Attestation{}, err
+	}
+	if err := m.name(opts.Names); err != nil {
 		return Attestation{}, err
 	}
 	switch folder, err := fsaccess.IsDir(root.Raw); {

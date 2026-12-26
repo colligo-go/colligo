@@ -99,6 +99,7 @@ var helpTexts = map[string]helpText{
 		examples: []string{
 			"colligo attest --manifest study.json              the files are in the folder of the manifest",
 			"colligo attest --manifest study.json --root data  the files are in data/",
+			"colligo attest --manifest study.json --names names.csv  the study is restricted, and its manifest has no name",
 			"colligo attest --manifest study.json --json",
 		},
 		exits: `exit codes:

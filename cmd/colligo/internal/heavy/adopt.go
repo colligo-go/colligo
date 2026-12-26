@@ -18,6 +18,7 @@ import (
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
 	"github.com/colligo-go/colligo/internal/render/theme"
+	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -47,7 +48,11 @@ kept by its hashes, and its content is not checked.
 The source needs its classification in the configuration, as for fetch:
 
   [sources.ega]
-  classification = "public"
+  classification = "restricted"
+
+A restricted study shows an opaque id in place of each name, sample and
+experiment, and has to be in a folder that no one else may use (chmod 700) and
+that no program copies to a cloud.
 
 Running the same command again reads only the files that changed or were not
 read yet.
@@ -76,6 +81,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.StringVar(&req.Source, "source", "", "where the files came from, as named in [sources.<id>]")
 	fs.StringVar(&req.Experiment, "experiment", "", "the experiment the files belong to, such as EGAD00001000001")
 	fs.StringVar(&one.Sample, "sample", "", "the sample every file given holds")
@@ -118,14 +124,14 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	if req.Type == "" {
 		req.Type = "unknown"
 	}
-	if req.Files, err = filesToAdopt(one, list, paths); err != nil {
+	if req.Files, err = filesToAdopt(one, list, paths, cfg.Restricted()); err != nil {
 		return refuse(err)
 	}
 	if err := adopt.Check(cfg.Study.DB, req); err != nil {
 		return refuse(err)
 	}
 	if md5List != "" {
-		if err := takeMD5(req.Files, md5List); err != nil {
+		if err := takeMD5(req.Files, md5List, cfg.Restricted()); err != nil {
 			return refuse(err)
 		}
 	}
@@ -159,6 +165,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	if code == verifier.ExitUsage {
 		return code
 	}
+	req.Experiment = st.Shown(req.Experiment)
 	if err := emitAdopt(stdout, req, res, code, s); err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -189,17 +196,25 @@ func adoptUsage(req adopt.Request, one adopt.File, list, md5List string, paths [
 	return nil
 }
 
-func takeMD5(files []adopt.File, list string) error {
-	name, err := secret.NewName(list).Absolute()
+func takeMD5(files []adopt.File, list string, restricted bool) error {
+	name, err := givenName(list, store.Hidden, restricted)
 	if err != nil {
 		return err
 	}
 	return adopt.TakeMD5(files, name)
 }
 
-func filesToAdopt(one adopt.File, list string, paths []string) ([]adopt.File, error) {
+func givenName(path, shown string, restricted bool) (secret.Name, error) {
+	name, err := secret.NewName(path).Absolute()
+	if restricted {
+		name = name.Restrict(shown)
+	}
+	return name, err
+}
+
+func filesToAdopt(one adopt.File, list string, paths []string, restricted bool) ([]adopt.File, error) {
 	if list != "" {
-		name, err := secret.NewName(list).Absolute()
+		name, err := givenName(list, store.Hidden, restricted)
 		if err != nil {
 			return nil, err
 		}
@@ -207,7 +222,7 @@ func filesToAdopt(one adopt.File, list string, paths []string) ([]adopt.File, er
 	}
 	files := make([]adopt.File, len(paths))
 	for i, p := range paths {
-		name, err := secret.NewName(p).Absolute()
+		name, err := givenName(p, fmt.Sprintf("file %d", i+1), restricted)
 		if err != nil {
 			return nil, err
 		}

@@ -81,7 +81,7 @@ func Check(db secret.Name, req Request) error {
 
 func check(db secret.Name, req Request) ([]taken, error) {
 	if req.Experiment != strings.TrimSpace(req.Experiment) || req.Experiment == "" || strings.ContainsFunc(req.Experiment, unicode.IsControl) {
-		return nil, &RefusedError{Problems: []Problem{{Reason: fmt.Sprintf("%q cannot name an experiment", req.Experiment)}}}
+		return nil, &RefusedError{Problems: []Problem{{Reason: "the name of an experiment cannot be empty, begin or end with a space, or hold a control character"}}}
 	}
 	files := req.Files
 	out := make([]taken, len(files))

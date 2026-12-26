@@ -173,10 +173,10 @@ Scope:
 - `reference_assets` with assembly, release, `chromosome_naming` and seqcol digest (done).
 - `compat/`: comparison by `sorted_name_length_pairs` between FASTA, `.fai`, BAM, VCF; name inclusion for GTF and BED (done).
 - The option that takes an adapter from another module (`CONTRIBUTING.md` "Adapter for a private source").
-- First restricted-source adapter, with the full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary.
+- The full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary (done). The first restricted source is `adopt`, for files that came by the channel of their archive, and an example adapter with invented data; one for dbGaP waits for someone with access to it.
 - The changed keys of M8, with `[reference] release` and `assembly` as the ones that are `blocking` (done; the configuration is kept in `study_meta`, so `CONTRACT.md` does not change).
 
-Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test.
+Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test (the one of derived files goes with them to Slice 7).
 
 ---
 

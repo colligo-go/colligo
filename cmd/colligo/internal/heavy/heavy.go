@@ -11,7 +11,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -25,6 +27,7 @@ import (
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
@@ -42,7 +45,23 @@ import (
 
 var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest"}
 
+// Run runs a command of the heavy door. A panic ends it as any other failure of
+// colligo does.
 func Run(command string, args []string, stdout, stderr io.Writer) int {
+	code, err := guarded(command, args, stdout, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "colligo %s: %v\n", command, err)
+		return verifier.ExitFatal
+	}
+	return code
+}
+
+func guarded(command string, args []string, stdout, stderr io.Writer) (code int, err error) {
+	defer guard.Recover(&err)
+	return run(command, args, stdout, stderr), nil
+}
+
+func run(command string, args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "adopt":
 		return Adopt(args, stdout, stderr)
@@ -71,6 +90,15 @@ type fetchSettings struct {
 	debug       bool
 	quiet       bool
 	permissive  bool
+	loose       bool
+	synced      bool
+	restricted  bool
+	study       *store.Store
+}
+
+func (s *fetchSettings) bindExposure(fs *flag.FlagSet) {
+	fs.BoolVar(&s.loose, "allow-insecure-permissions", false, "open a restricted study that others may use; the run records it")
+	fs.BoolVar(&s.synced, "allow-synced-path", false, "open a restricted study in a folder that is copied to a cloud; the run records it")
 }
 
 const fetchHelp = `usage: colligo fetch [flags] <source>:<accession>...
@@ -144,6 +172,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.IntVar(&s.jobs, "jobs", 0, "files downloaded at the same time; overrides [download] workers")
 	fs.IntVar(&s.connections, "connections", 0, "connections one file arrives over, within the limit of its server; overrides [download] connections")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
@@ -194,7 +223,7 @@ func fetchFrom(adapter func(id string, net transport.Transport, cfg config.Confi
 	ctx, stop := doors.Interruptible()
 	defer stop()
 	log := logf.NewLogger(stderr, cfg.LogLevel)
-	net, limiter, err := doors.Network(net, sources, log, append(requestRates(cfg), keys...)...)
+	net, limiter, err := doors.Network(net, sources, log, append(networkOf(cfg), keys...)...)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -235,7 +264,7 @@ func begin(ctx context.Context, cfg config.Config, s *fetchSettings, shape, noth
 		}
 		return nil, nil, codeOf(err)
 	}
-	st, err := openStudy(ctx, cfg)
+	st, err := openStudy(ctx, cfg, s)
 	if err != nil {
 		return refuse(err)
 	}
@@ -277,11 +306,16 @@ func begin(ctx context.Context, cfg config.Config, s *fetchSettings, shape, noth
 
 type configurationChanged struct {
 	config.Change
-	since string
+	since      string
+	restricted bool
 }
 
 func (e *configurationChanged) Error() string {
-	msg := fmt.Sprintf("the configuration changed since the last fetch or adopt, of %s: %s", e.since, strings.Join(slices.Concat(e.Binding, e.Other), ", "))
+	other := e.Other
+	if e.restricted && len(other) > 0 {
+		other = []string{fmt.Sprintf("%d %s that may name an experiment", len(other), plural(len(other), "key", "keys"))}
+	}
+	msg := fmt.Sprintf("the configuration changed since the last fetch or adopt, of %s: %s", e.since, strings.Join(slices.Concat(e.Binding, other), ", "))
 	if len(e.Binding) > 0 {
 		msg += fmt.Sprintf("; with another %s the study holds files made for two references: use a new study, or --permissive to go on in this one", strings.Join(e.Binding, " and "))
 	}
@@ -297,7 +331,7 @@ func changedSince(ctx context.Context, st *store.Store, cfg config.Config) (*con
 	if err != nil || len(change.Binding)+len(change.Other) == 0 {
 		return nil, err
 	}
-	return &configurationChanged{Change: change, since: since}, nil
+	return &configurationChanged{Change: change, since: since, restricted: cfg.Restricted()}, nil
 }
 
 func announce(st *store.Store, s *fetchSettings, stderr io.Writer) {
@@ -356,7 +390,22 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	cfg.Study.DB = db
+	if s.restricted = cfg.Restricted(); s.restricted {
+		return cfg, s.restrict(&cfg)
+	}
 	return cfg, nil
+}
+
+func (s *fetchSettings) restrict(cfg *config.Config) error {
+	debug.SetTraceback("none")
+	switch {
+	case cfg.LogLevel < slog.LevelInfo:
+		return errors.New("a restricted study has no debug log: it would show what is asked of the source, and when; take off --debug or COLLIGO_LOG_LEVEL")
+	case cfg.Study.ID == "":
+		return errors.New("a restricted study needs its name in the configuration, [study] name: it is shown in place of the path of the database, and goes in the manifest")
+	}
+	cfg.Study.DB = cfg.Study.DB.Restrict(cfg.Study.ID)
+	return nil
 }
 
 func given(fs *flag.FlagSet, flagName string) bool {
@@ -382,8 +431,11 @@ func unsupported(cfg config.Config) error {
 
 var askedAt = map[string]string{"ena": "ebi.ac.uk", "encode": "encodeproject.org"}
 
-func requestRates(cfg config.Config) []transport.Option {
+func networkOf(cfg config.Config) []transport.Option {
 	var opts []transport.Option
+	if cfg.Restricted() {
+		opts = append(opts, transport.WithRestricted())
+	}
 	for id, domain := range askedAt {
 		if perSecond := cfg.Sources[id].RateLimit; perSecond > 0 {
 			opts = append(opts, transport.WithRate(domain, perSecond))
@@ -420,8 +472,11 @@ type target struct {
 
 func targetsOf(args []string, cfg config.Config) ([]target, error) {
 	var out []target
-	for _, arg := range args {
+	for i, arg := range args {
 		t, err := targetOf(arg)
+		if err != nil && cfg.Restricted() {
+			return nil, fmt.Errorf("argument %d is no accession that a source of colligo has", i+1)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -453,12 +508,9 @@ func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 }
 
 func classified(id string, cfg config.Config) error {
-	src, ok := cfg.Sources[id]
+	_, ok := cfg.Sources[id]
 	if !ok {
-		return fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\"", id, id)
-	}
-	if src.Classification != "public" {
-		return fmt.Errorf("source %s is %s: restricted sources need restricted mode, which arrives in Slice 6", id, src.Classification)
+		return fmt.Errorf("source %s has no classification: declare it in the configuration, [sources.%s] classification = \"public\" or \"restricted\"", id, id)
 	}
 	return nil
 }
@@ -501,24 +553,41 @@ func studyID(cfg config.Config) string {
 	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
-func openStudy(ctx context.Context, cfg config.Config) (*store.Store, error) {
+func openStudy(ctx context.Context, cfg config.Config, s *fetchSettings) (*store.Store, error) {
 	if err := fsaccess.MkdirAll(cfg.Study.DB.Dir()); err != nil {
 		return nil, err
 	}
-	opts := []store.Option{store.WithStudy(studyID(cfg), "public")}
+	classification := store.Public
+	if cfg.Restricted() {
+		classification = store.Restricted
+	}
+	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()})}
 	if cfg.JournalMode != "" {
 		opts = append(opts, store.WithJournalMode(store.JournalMode(cfg.JournalMode)))
 	}
-	return store.Open(ctx, cfg.Study.DB, opts...)
+	st, err := store.Open(ctx, cfg.Study.DB, opts...)
+	s.study = st
+	return st, err
+}
+
+func syncedFolders() []secret.Name {
+	var out []secret.Name
+	for _, folder := range filepath.SplitList(config.Getenv("COLLIGO_SYNC_DIRS")) {
+		if folder != "" {
+			out = append(out, secret.NewName(folder))
+		}
+	}
+	return out
 }
 
 func codeOf(err error) int {
 	var mode *store.JournalModeError
 	var busy *store.BusyError
+	var exposed *store.ExposedError
 	var behind *store.ClockError
 	var changed *configurationChanged
 	switch {
-	case errors.As(err, &busy) || errors.As(err, &mode):
+	case errors.As(err, &busy) || errors.As(err, &mode) || errors.As(err, &exposed):
 		return verifier.ExitUsage
 	case errors.As(err, &behind) || errors.As(err, &changed):
 		return verifier.ExitIncomplete
@@ -597,10 +666,13 @@ func interruption(in *store.Interruption, s *fetchSettings) []string {
 			in.Stale, plural(in.Stale, "file is", "files are"), plural(in.Stale, "it", "them"), plural(in.Stale, "it", "them")))
 	}
 	lines := []string{strings.Join(append([]string{fmt.Sprintf("colligo: the %s started at %s %s", in.Step, in.StartedAt, how)}, left...), "; ")}
+	resumable := in.Step == "fetch" && in.NotDone > 0 || in.Step == "verify" && in.NotVerified > 0
 	switch {
 	case in.Step == "adopt":
 		lines = append(lines, "  to resume, run the same colligo adopt again: the files already read are not read again")
-	case (in.Step == "fetch" && in.NotDone > 0) || (in.Step == "verify" && in.NotVerified > 0):
+	case resumable && s.restricted:
+		lines = append(lines, "  to resume, run the same colligo "+in.Step+" again")
+	case resumable:
 		lines = append(lines, "  to resume: "+command)
 	}
 	return lines
@@ -856,7 +928,7 @@ func untoldLines(runs []untoldDoc) []string {
 }
 
 func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
-	doc := document(results, code)
+	doc := s.document(results, code)
 	if s.jsonOut {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")

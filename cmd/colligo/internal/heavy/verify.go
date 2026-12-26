@@ -74,6 +74,7 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
+	s.bindExposure(fs)
 	fs.IntVar(&s.jobs, "jobs", 0, "files read at the same time; overrides [verify] workers")
 	fs.BoolVar(&deep, "deep", false, "read every file, whatever its stat")
 	fs.BoolVar(&trust, "trust-mtime", false, "compare the stat alone and read nothing; never verifies")
@@ -96,7 +97,7 @@ func Verify(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "colligo verify: it reads the study and takes no path (%s); for loose files use colligo check --expected <md5> <file>\n", secret.NewName(fs.Arg(0)))
+		fmt.Fprintln(stderr, "colligo verify: it reads the study and takes no path; for loose files use colligo check --expected <md5> <file>")
 		return verifier.ExitUsage
 	case deep && trust || deep && scrub || trust && scrub:
 		fmt.Fprintln(stderr, "colligo verify: --deep reads every file, --scrub reads some and --trust-mtime reads none: give one")

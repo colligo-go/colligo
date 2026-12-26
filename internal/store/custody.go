@@ -26,7 +26,7 @@ const (
 	OriginAdopted = "adopted"
 )
 
-const leftOut = `(f.origin = '` + OriginFetched + `' AND (f.id IN (SELECT file_id FROM discrepancies WHERE resolved = 0 AND field = '` + fileLeftOut + `' AND file_id IS NOT NULL)
+const leftOut = `(f.origin = '` + OriginFetched + `' AND (f.id IN (SELECT file_id FROM discrepancies WHERE resolved = 0 AND field = '` + FileLeftOut + `' AND file_id IS NOT NULL)
 	OR (sm.experiment_id, sm.accession) IN (SELECT experiment_id, declared FROM discrepancies WHERE resolved = 0 AND field = '` + runLeftOut + `')))`
 
 // FileRecord is a file as the store holds it: Name is absolute and Path relative
@@ -241,7 +241,7 @@ func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 	if err := samples.Err(); err != nil {
 		return nil, err
 	}
-	left, err := s.db.QueryContext(ctx, `SELECT experiment_id, field, declared, observed FROM discrepancies WHERE resolved = 0 AND field IN (?, ?) ORDER BY id`, runLeftOut, fileLeftOut)
+	left, err := s.db.QueryContext(ctx, `SELECT experiment_id, field, declared, observed FROM discrepancies WHERE resolved = 0 AND field IN (?, ?) ORDER BY id`, runLeftOut, FileLeftOut)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +252,7 @@ func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 			return nil, err
 		}
 		l := LeftOut{Run: name, Reason: reason}
-		if field == fileLeftOut {
+		if field == FileLeftOut {
 			l = LeftOut{File: s.Conceal(s.root.Join(secret.NewName(name)).Base()), Reason: reason}
 		}
 		if i, ok := index[experiment]; ok {
@@ -281,7 +281,7 @@ type OpenDiscrepancy struct {
 func (s *Store) OpenDiscrepancies(ctx context.Context) ([]OpenDiscrepancy, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.step, coalesce(d.experiment_id, ''), coalesce(d.file_id, ''), d.field, coalesce(d.declared, ''), coalesce(d.observed, ''), d.severity, d.created_at
 		FROM discrepancies d JOIN tool_runs r ON r.id = d.run_id
-		WHERE d.resolved = 0 AND (d.file_id IS NULL OR d.field = '`+fileLeftOut+`' OR d.file_id NOT IN (SELECT f.id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE `+leftOut+`))
+		WHERE d.resolved = 0 AND (d.file_id IS NULL OR d.field = '`+FileLeftOut+`' OR d.file_id NOT IN (SELECT f.id FROM files f JOIN samples sm ON sm.id = f.sample_id WHERE `+leftOut+`))
 		ORDER BY CASE d.severity WHEN 'fatal' THEN 0 WHEN 'blocking' THEN 1 ELSE 2 END, d.id`)
 	if err != nil {
 		return nil, err

@@ -137,7 +137,7 @@ func TestAManifestThatCannotBeWrittenSaysWhy(t *testing.T) {
 		says string
 	}{
 		"no --out":                  {nil, verifier.ExitUsage, "give --out, the manifest to write"},
-		"a path":                    {[]string{"--out", out, "a.fastq"}, verifier.ExitUsage, "takes no path (a.fastq)"},
+		"a path":                    {[]string{"--out", out, "a.fastq"}, verifier.ExitUsage, "takes no path\n"},
 		"a flag that is not there":  {[]string{"--out", out, "--jobs", "2"}, verifier.ExitUsage, "-jobs"},
 		"a configuration not there": {[]string{"--out", out, "--config", c.conf + ".gone"}, verifier.ExitUsage, "colligo.toml.gone"},
 		"a file of someone":         {[]string{"--out", notes}, verifier.ExitUsage, "notes.txt is there and was not replaced"},

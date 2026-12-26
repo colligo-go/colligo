@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — enters in Slice 6, together with the first restricted-source adapter. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12), the tabular export (§5.8) and derived files (§2) come in Slice 7, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -157,16 +157,16 @@ The audit survives: hash and size prove that the response was the same between t
 
 What Colligo creates with a restricted name is for its owner alone, whatever the umask: `0600` for a file, `0700` for a folder. The functions that create take the whole `secret.Name` and not its path, so the class is never left behind. The database file is created before SQLite opens it, and SQLite gives its mode to the WAL, the SHM and the rollback journal.
 
-On opening a restricted study (Slice 6):
+On opening a restricted study:
 
 - A POSIX platform is mandatory: Linux, macOS or WSL. A restricted study on native Windows is refused — the permissions below have no direct equivalent, and OneDrive is the system's default synced folder.
-- Database file: `0600`. Study directory: `0700`.
+- Database file: `0600`. Folder of the database: `0700`. A folder above it is not looked at: a mode there that lets others through opens nothing of this one.
 - Looser permission → **error**, not a warning. Explicit override `--allow-insecure-permissions`, which writes an event to `tool_runs`.
-- Public study: warning only.
+- Public study: nothing is checked and nothing is said. Data that anyone can download is not exposed by the mode of its folder, and a warning at every command would be read by no one.
 
 ### 5.3 Sync directories
 
-On opening and in `doctor`, the study path is compared against known cloud-sync patterns (`Dropbox`, `Google Drive`, `OneDrive`, `iCloud Drive`, `Sync`, `Nextcloud`, and the contents of `COLLIGO_SYNC_DIRS`).
+On opening and in `doctor`, the study path is compared, part by part and without regard to letter case, against known cloud-sync patterns (`Dropbox`, `Google Drive`, `OneDrive`, `iCloud Drive`, `Sync`, `Nextcloud`, and the folders of `COLLIGO_SYNC_DIRS`, separated as in `PATH`).
 
 Restricted study inside one of them → **error**. Override `--allow-synced-path`, recorded.
 
@@ -183,7 +183,7 @@ The configuration says where the credential of a source is, in one of two ways:
 
 A password manager needs nothing else: `NCBI_API_KEY="$(pass show ncbi/key)" colligo fetch …`. `credential_command`, which would call it from the configuration, is refused: the configuration travels with the study, and to open the one of somebody else would run a program of theirs.
 
-`fetch` reads the credential of the sources it was asked for, before it opens the study or the network. For a source that takes none, which today is every one, it refuses both keys. An error names the key of the configuration and says what is wrong, and shows neither what was read nor what the configuration says: the credential may have been written there by mistake.
+`fetch` reads the credential of the sources it was asked for, before it opens the study or the network. For a source that takes none, which today is every one of this repository, it refuses both keys. An error names the key of the configuration and says what is wrong, and shows neither what was read nor what the configuration says: the credential may have been written there by mistake.
 
 **Never in `argv`.** Colligo has no flag that accepts a credential. `ps` reveals nothing.
 
@@ -196,13 +196,15 @@ A password manager needs nothing else: `NCBI_API_KEY="$(pass show ncbi/key)" col
 - Path, URL and credential fields require the types of §3. `logf.Logger` writes each field through its own `String` or `Error` method, so a `secret.*` value prints redacted exactly as with `fmt`, and the `noleak` analyzer covers the logger and every caller.
 - No log writes a response body or a response header, at any level and in any study. `--debug` records the size of the body, its media type and its BLAKE3 instead: enough to tell an empty answer, an HTML page or a changed answer from the expected one, and to match a body kept elsewhere, without carrying a byte of it. (An earlier text of this section said that debug prints response bodies; it never did, and now it is a rule.)
 - An endpoint is logged as `secret.Endpoint` prints it: without query, user or fragment, and reduced to its host in a restricted study.
-- Restricted study: the maximum log level is `info`, and `--debug` there is an error. The reason is no longer the body: a debug log still records each endpoint and the rhythm of the requests, which is metadata about a restricted study that `info` does not hold. Decided again when the restricted mode is built (Slice 6).
+- Restricted study: the maximum log level is `info`, and `--debug` there is an error. The reason is no longer the body: a debug log still records each endpoint and the rhythm of the requests, which is metadata about a restricted study that `info` does not hold. `COLLIGO_LOG_LEVEL=debug` is refused in the same way.
+- What a command prints of a restricted study: the opaque id of each accession, experiment, sample and file, the counts, the sizes, the hashes and the diagnoses. `[REDACTED]` stands for a reason written in the configuration, for a word of the source and for what a message would quote. An error of a source shows its kind alone. The name of the study is shown, so `[study] name` is required: without it the study would be named after its database file. The id of a source is shown as well.
+- What a command says before it has read the configuration cannot know the class. So no usage message repeats an argument, and one about the configuration names its file: give that file, and the folder it is in, a name that tells nothing.
 
 ### 5.6 Errors and panics
 
 - Typed errors carry `Name` and `Endpoint`, never `string`. A wrapped error prints redacted at any depth of `%w`.
 - No message repeats what came from outside: the address of a redirect (its host alone is named), the body of an error answer, a value of the configuration or a line of it that is not `key = value`, where a credential may have been pasted by mistake.
-- `recover` at the top of every worker: converts a panic into a typed error, records the type and location, **discards the original message** in a restricted study, because a panic message usually contains values.
+- `recover` at the top of every worker and of every command of a study: converts a panic into a typed error, records the type and location, and **discards the original message**, because a panic message usually contains values. The message is discarded in every study: a worker does not know the class of what it reads. A test of `internal/archtest` refuses a worker that starts in any other way.
 - `GOTRACEBACK` is forced to `none` in a restricted study, so as not to dump variable values to the output.
 
 ### 5.7 Manifest
@@ -220,11 +222,11 @@ The manifest is made to circulate. It is the end of highest risk.
 | accession          | real     | opaque id    |
 | salt               | never    | never        |
 
-Today only a public study can be opened, so only the first column is built. The second one is Slice 6, with the reading of a redacted manifest: until then `colligo attest` refuses one.
-
 A restricted study's manifest carries `"classification": "restricted"` and `"redacted": true` in the header, so that the recipient knows the names are opaque.
 
-A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive.
+A restricted manifest remains **fully functional** for attestation: `colligo attest` compares hashes, and hashes are not sensitive. What it lacks is which file each id stands for. `manifest export --names names.csv` writes that list, `0600`, with the columns `id` and `path`, and `attest --names names.csv` reads it. **The list has the real names: it goes where the files go, over the same channel, and never with the manifest.** Without it `attest` refuses a redacted manifest, and its report shows the ids in both cases.
+
+`colligo lock` refuses a restricted study: a lock is made to be kept in version control, and it names each file by its path.
 
 A read name tells the instrument, the run and the flow cell, and a sequence name may tell a sample. So the certificate of a restricted file (`SPEC.md` §13) keeps the facts made of hashes, counts and fixed texts (`digests`, `structure`, `records`, `read_order`, `barcode`) and leaves out the ones that hold names (`read_ends`, `seq_names`); a new kind of fact stays out until it is added to that list. The database keeps them all, as it keeps the real paths, for its owner alone (§5.2). A message about a restricted file says `[REDACTED]` where it would quote a read or a sequence.
 
@@ -232,7 +234,7 @@ A read name tells the instrument, the run and the flow cell, and a sequence name
 
 TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest. The `.custody.json` sidecar follows the same table.
 
-Export of a restricted study to a path outside the study root → a warning with the destination path, and an error if the destination is a synced directory.
+Export of a restricted study to a path outside the study root → a warning, without the path, and an error if the destination is a synced directory. `manifest export` does it, for the manifest and for the list of names.
 
 ### 5.9 Repository
 
@@ -254,9 +256,9 @@ A test failure involving a real fixture prints hash and offset, never content.
 
 ### 5.11 Network
 
-Colligo has no telemetry, crash reporting, version check or analytics. This is a guarantee, not an intention, and it gets a test in Slice 6:
+Colligo has no telemetry, crash reporting, version check or analytics. This is a guarantee, not an intention, and it has a test:
 
-The HTTP client's `DialContext` is instrumented in test to record every host contacted. The suite fails if the set of hosts is not a subset of the configured sources. No additional host, ever.
+The transport under the HTTP client that the commands build is instrumented in test to record every host asked. The suite fails if the set of hosts is not a subset of those that the sources of the command declare. No additional host, ever.
 
 Every request, a redirect included, leaves through one point of `transport`, which refuses a host that no source of the command declares (`Source.Hosts`), before anything is asked of it. So a changed answer of a source cannot send Colligo to the network of whoever runs it.
 
@@ -278,7 +280,7 @@ Every line of this table is a test. If any fails, the build fails.
 
 | Invariant                                        | How it is tested                                       |
 | ------------------------------------------------ | ------------------------------------------------------ |
-| Salt does not appear in any output               | grep on the output of every export command             |
+| Salt does not appear in any output               | grep on the output of every command and on the manifest |
 | Credential does not appear in any output         | high-entropy sentinel credential; global grep          |
 | Restricted body does not reach the database      | inspection of `raw_responses` after a restricted fetch |
 | `%v` of every domain type is safe                | reflection over the exported types; format and grep    |
@@ -291,9 +293,10 @@ Every line of this table is a test. If any fails, the build fails.
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |
-| Derivative of a restricted parent is restricted  | registration of a mixed derivative                     |
 
-The sentinel technique deserves a note: a unique, improbable value (`COLLIGO_CANARY_7f3a…`) is injected as a file name, credential and response body in the test fixtures, and the suite greps for it in **every** artifact produced — log, export, manifest, report, database. A single leak at any end shows up.
+The rule of §2 for derived files, that one of a restricted parent is restricted, gets its line here with `derived_files` (Slice 7): until then no command records one.
+
+The sentinel technique deserves a note: a unique, improbable value (`COLLIGO_CANARY_7f3a…`) is injected as a file name, credential and response body in the test fixtures, and the suite greps for it in **every** artifact produced — log, export, manifest, report, database. A single leak at any end shows up. `TestNothingThatARestrictedStudyWritesNamesWhatItHolds` runs every command of a study over one and is the global grep; it found two leaks while it was written.
 
 ---
 

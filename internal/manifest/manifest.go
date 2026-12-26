@@ -126,7 +126,7 @@ type FormatError struct{ Reason string }
 
 func (e *FormatError) Error() string { return "the manifest cannot be used: " + e.Reason }
 
-// Read reads the manifest at name. One of another version, redacted, or with a
+// Read reads the manifest at name. One of another version, or with a
 // file that nothing could be compared with is a FormatError.
 func Read(name secret.Name) (Manifest, error) {
 	f, err := fsaccess.Open(name.Raw)
@@ -178,8 +178,6 @@ func read(r io.Reader, limit int64) (Manifest, error) {
 		return Manifest{}, &FormatError{Reason: "it has no schema_version, study_id or files, which every manifest of colligo has"}
 	case m.SchemaVersion != SchemaVersion:
 		return Manifest{}, &FormatError{Reason: fmt.Sprintf("it is of version %d, and this colligo reads version %d", m.SchemaVersion, SchemaVersion)}
-	case m.Redacted:
-		return Manifest{}, &FormatError{Reason: "it is redacted, and this colligo cannot tell which file an opaque name stands for"}
 	}
 	seen := map[string]bool{}
 	for _, read := range doc.Files {

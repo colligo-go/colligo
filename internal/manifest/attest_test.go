@@ -289,7 +289,6 @@ func TestAManifestThatCannotBeUsedSaysWhy(t *testing.T) {
 		"no version":                 {`{"study_id":"demo","files":[]}`, "no schema_version, study_id or files"},
 		"no files":                   {`{"schema_version":1,"study_id":"demo"}`, "no schema_version, study_id or files"},
 		"a newer version":            {`{"schema_version":2,"study_id":"demo","files":[]}`, "it is of version 2, and this colligo reads version 1"},
-		"redacted":                   {`{"schema_version":1,"study_id":"demo","redacted":true,"files":[]}`, "it is redacted"},
 		"no name":                    {file(`{"size":1}`), "the name of the file is empty"},
 		"an absolute name":           {file(`{"name":"/etc/passwd"}`), "/etc/passwd: the name is absolute"},
 		"a name outside":             {file(`{"name":"../a"}`), "the name leads outside"},

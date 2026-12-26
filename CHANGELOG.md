@@ -6,7 +6,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- A study of restricted data: with `classification = "restricted"` in any `[sources.<id>]`, every command of a study works on data of controlled access, such as files of dbGaP or of a hospital taken with `colligo adopt`. Each name, sample and accession is shown as an opaque id, the same one every time, and the answers of the source are not kept. The folder has to be yours alone (`chmod 700`) and in none that a program copies to a cloud: colligo refuses it otherwise, exit 1. `--allow-insecure-permissions` and `--allow-synced-path` go on, and the run records it. `COLLIGO_SYNC_DIRS` names other folders that are copied. `--debug` and `colligo lock` are refused there. Not on native Windows.
+- `colligo manifest export` of a restricted study writes a manifest without a name, an accession or an address. `--names names.csv` writes apart the list of the file that each id stands for, and `colligo attest --names names.csv` checks a copy with the two.
 - Each study has a file of known content, `.colligo-canary`, that every command that records a run reads first. When it is read wrong, exit 2: the disk, the memory or colligo is suspect, and not your data.
+- Library: `secret.Name` and `secret.Endpoint` have `Restrict`, and `transport.WithRestricted` makes errors and the log show the host alone.
 - `colligo compat genome.fa annotation.gtf aligned.bam`: says whether files share their coordinates. It compares the names of the sequences, and their lengths where a format gives them, of FASTA, `.fai`, BAM, VCF, GTF, GFF3 and BED. A genome with `chr1` and calls with `1`, or GRCh37 with GRCh38, exit 3 with the sequences that differ: a pipeline takes such files and counts nothing, or counts wrong, without an error. Of a BAM only the header is read.
 - `[reference] release` and `assembly` in the configuration: the reference that the study is made with. `fetch gencode:45` over `release = "44"`, or a release of another assembly, is exit 2 and downloads nothing. A GTF whose header names another release than the one it was downloaded as is exit 2 too.
 - `fetch` and `adopt` name the keys of the configuration that changed since the last files entered the study. When one is the release or the assembly of the reference, they stop with exit 3, and `--permissive` goes on.
@@ -51,6 +54,7 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 - `type` in `[experiments.<accession>]` takes only `rnaseq`, `singlecell`, `chipseq`, `tabular`, `reference`, `structure` and `generic`. Any word was accepted, and nothing read it.
 - `fetch` leaves out a file that the source declares with a name no disk can hold, longer than 255 bytes, not in UTF-8 or with a control character, as `get` does, and says so. It stayed pending for ever.
 - `colligo attest` reads a manifest of at most 256 MiB, about 300 thousand files, and `colligo manifest export` writes none larger.
+- A panic while a file is read, or in a command of a study, is an error that says where it was, and not what the value was. It ended the program with a trace that could hold what the file has.
 - The bioconda recipe draft pins the `v0.4.0` release tarball by its `sha256` and the commit of the tag, and the nf-core module asks for `colligo=0.4.0`.
 
 ### Fixed
