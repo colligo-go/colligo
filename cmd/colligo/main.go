@@ -57,6 +57,10 @@ commands:
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
   manifest   export what a study holds, for who receives a copy of its files
+  doctor     examine where a study runs: the disk, the database, the clock,
+             the keys and whether each source answers
+  redact-report
+             a report of a problem that names nothing of the study, to publish
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.

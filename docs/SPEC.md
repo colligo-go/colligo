@@ -45,6 +45,7 @@ colligo/
 │   ├── store/        the study database, opened per §2; embedded migrations
 │   ├── fetch/        `colligo fetch`: metadata, downloads and facts into the study database
 │   ├── adopt/        `colligo adopt`: takes files already on disk under custody (§6)
+│   ├── doctor/       `colligo doctor` and `colligo redact-report`: examines where a study runs, and names nothing of it (§16)
 │   ├── custody/      `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time; the lock and the manifest of what a study holds (§13)
 │   ├── upstream/     what a source declares now, and what its archive says of the runs it no longer lists; both doors ask through it (§9)
 │   ├── drift/        the weekly job that compares the recorded fixtures with the live sources
@@ -1354,8 +1355,8 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `adopt`         | 4     | takes files already on disk under custody (implemented, see "`adopt`" below)                                          |
 | `manifest`      | 4     | `manifest export` writes the portable manifest of a study (implemented, see "`manifest export`" below)                  |
 | `recheck`       | 5     | `--upstream`: asks the sources again and compares with what the study holds (implemented, see "`recheck`" below)        |
-| `doctor`        | 7     | environment diagnosis                                                                                                   |
-| `redact-report` | 7     | bug report safe to publish                                                                                              |
+| `doctor`        | 7     | examines the environment of a study (implemented, see "`doctor`" below)                                                |
+| `redact-report` | 7     | report of a problem that is safe to publish (implemented, see "`redact-report`" below)                                  |
 | `export`        | 7     | TSV/JSON/CSV with custody                                                                                               |
 
 **The CLI contains no logic.** It reads flags, resolves config, calls the library, translates an error into an exit code. Behaviour that exists only in the CLI is a bug.
@@ -1541,13 +1542,60 @@ An adopted file never stands for one the source declared. An experiment whose ev
 | 3    | blocking: the study is not complete or holds no file, or the clock is behind the last event of the study (M13)                         |
 | 4    | interrupted                                                                                                                            |
 
+### `doctor`
+
+`colligo doctor [flags]` examines where a study runs (`RELIABILITY.md` §4, session 7.2). It begins no run, so `tool_runs` has no row of it, and it makes no file and no folder; a study that an older version made gets its new tables when it is opened, as by any command. It takes no accession and no path.
+
+- **Flags.** `--config`, `--db`, `--journal-mode`, `--allow-insecure-permissions` and `--allow-synced-path` as in `status`, `--offline`, which asks nothing of any source, and `--json`.
+- **A check** has an `id`, a `state` (`ok`, `not_checked`, `advisory`, `blocking` or `fatal`) and a `detail`. One that fails stops no other. The JSON has `schema_version`, `colligo` (`version`, `commit`, `go`, `system`), `checks` and `exit_code`.
+- **What it names.** Nothing of the study: a `detail` is made of fixed texts and numbers. The text of an error is never in it, since it may quote a path: what is shown is the word of the system (`permission denied`), the code of SQLite or a kind of `redact-report`. The sources of colligo have their ids and their public hosts; one of another module is `other_1`, by the order of the configuration, and it is not asked.
+
+| `id` | What it examines | When it is not `ok` |
+| --- | --- | --- |
+| `known_hashes` | the test vectors of BLAKE3, MD5, SHA-256 and sha512t24u | `fatal` |
+| `synced_folder` | whether the study is in a folder that is copied to a cloud (`CONFIDENTIALITY.md` §5.3) | `advisory`; `blocking` for a restricted study |
+| `permissions` | who may use the folder, the database and what SQLite keeps beside it; only of a restricted study | `blocking` |
+| `folder` | whether a file can be made, written, made durable, given its final name in one step and removed there | `fatal` |
+| `disk_space` | what is free against what the study has still to download, less the groups already verified, with a margin of 5% | `blocking`; `advisory` with less than 5% of the disk free |
+| `database` | the version of SQLite, the filesystem, and the PRAGMAs of §2, read back | `fatal` or `blocking`, as the error of §10 that refused it; `advisory` on a filesystem not known to be local |
+| `clock` | this clock against the last event of the study (M13) | `blocking` |
+| `canary` | the file of known content (M20); it is made by the first command that records a run, and never by this one | `fatal` |
+| `earlier_run` | the last run, when it did not end (M7) | `advisory` |
+| `source_<id>` | one per source of the configuration: whether its key is there and can be read, whether each of its hosts answers, and the limits of requests and connections | `blocking` |
+
+A host answers when it says anything but an error of its own server: a 403 or a 404 is an answer. Each one is asked once, for at most 10 seconds, over https and without any key.
+
+| Exit | When |
+| --- | --- |
+| 0 | nothing stops a run; what is only worth a look is `advisory` |
+| 1 | usage or configuration: nothing was examined |
+| 2 | a check is `fatal` |
+| 3 | a check is `blocking` |
+| 4 | interrupted |
+
+**Before a transfer.** What would make hours of download useless, `get` and `fetch` find by themselves before the first request: the free space (§17) and the folder, with the same `fsaccess.Probe`. A filesystem that takes no name in one step, a read-only one and one without room for a file end in `DiskError`, exit 2. It is not tried when nothing is left to download, so that a study on a full disk can still be read again. A public study in a folder that is copied to a cloud is opened with a warning; a restricted one is not opened. Tests: `TestDoctorSaysWhatIsWrongInAStudy`, `TestADiskThatIsFullOrRefusesAFileIsSaid`, `TestAFolderThatRefusesAFileStopsBeforeAnyRequest`.
+
+### `redact-report`
+
+`colligo redact-report [flags]` writes on stdout a report of a problem that is safe to publish (`CONFIDENTIALITY.md` §5.12, session 7.2). It takes the flags of `doctor` but `--offline` and `--json`, asks nothing of any source and records no run. The first line is `colligo redact-report, format 1`; after it each line is `name: value`, always in the same order, and one with nothing to say is there too, so that `diff` compares two machines.
+
+- `version`, `commit`, `go` and `system` of colligo.
+- `study`, its class, and `configuration`, its hash (§14). For a restricted study the hash is `withheld`: whoever guesses its accessions could confirm them with it.
+- `source <id>`, the class of each source, by the ids of `doctor`.
+- `sqlite`, `filesystem` and `pragma <name>`, read back, when the study opened.
+- `files <status>`, how many files are in each status of §4, zeros included.
+- `failure <n>`, the last 20, the newest first: the step, what failed (`file_failed`, the id of a diagnosis, `run_exit_2`), its severity when it has one, and the kind of its error.
+- `check <id>`, the state of each check of `doctor`, without the detail.
+
+**The kind of an error** (`doctor.Kind`) comes from its message, since the study keeps only that of a failure. Fixed pieces of the messages of `transport` and `downloader` give each word, from the outer error to its cause: `abandoned, gave_up, status_503`. A message with none is `other`. A test makes an error of every type of the two packages and fails when one has no word of its own, and what is shown never comes from the message. Tests: `TestWhatIsPastedInPublicNamesNothingOfTheStudy`, `TestEveryFailureOfADownloadIsNamedWithoutItsText`.
+
 ---
 
 ## 17. Cross-cutting requirements
 
 - Paths stored relative to the study root, never absolute.
 - Sanitise a name coming from the source: reject traversal, NUL, separators, name > 255 bytes, and normalise unicode before comparing.
-- `.part` and final on the same filesystem (atomic rename), verified by `doctor`.
+- `.part` and final on the same filesystem (atomic rename): `get` and `fetch` try it in the folder before they download, and `doctor` when it is asked (`fsaccess.Probe`).
 - Pre-check space with a 5% margin; re-check every 1 GiB.
 - Phase 1 validation (local, zero I/O) before any network call.
 - Every timestamp in UTC, RFC 3339 format.

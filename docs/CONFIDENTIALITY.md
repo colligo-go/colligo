@@ -268,9 +268,11 @@ Every request, a redirect included, leaves through one point of `transport`, whi
 
 Includes — tool version, git SHA, Go, OS/arch, config hash, classification per source, effective PRAGMAs, file count per state, error types of the last 20 failures, result of `doctor`.
 
-Excludes — names, paths, URLs, accessions, bodies, salt, credentials, and any value with entropy.
+Excludes — names, paths, URLs, accessions, bodies, salt, credentials, and any value with entropy. The config hash of a restricted study is one: it is `withheld`, since whoever guesses the accessions could confirm them with it. A source of another module is `other_1`, because its id may be the name of a hospital.
 
-Stable format, so that two machines can be diffed.
+Stable format, so that two machines can be diffed (SPEC §16 "`redact-report`").
+
+The text of an error is not in it, nor in what `colligo doctor` writes: an error quotes what it was given. Each one is reduced to words that are written in the code of Colligo, and a message that none of them fits is `other`.
 
 ---
 
@@ -291,6 +293,7 @@ Every line of this table is a test. If any fails, the build fails.
 | What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
 | Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
+| `doctor` and `redact-report` name nothing        | sentinel in every name, id and error of a study; grep  |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |
 

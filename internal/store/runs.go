@@ -98,7 +98,7 @@ func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 			return nil, errors.Join(err, s.release())
 		}
 	}
-	behind, err := s.clockBehind(ctx)
+	behind, err := s.ClockBehind(ctx)
 	if err != nil {
 		return nil, errors.Join(err, s.release())
 	}
@@ -120,7 +120,9 @@ func (s *Store) BeginRun(ctx context.Context, meta RunMeta) (*Run, error) {
 	return &Run{s: s, id: id, w: w}, nil
 }
 
-func (s *Store) clockBehind(ctx context.Context) (*ClockError, error) {
+// ClockBehind is the clock of this machine when it is behind the last event that
+// the study recorded, and nil when it is not.
+func (s *Store) ClockBehind(ctx context.Context) (*ClockError, error) {
 	var recorded string
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(ended_at, (SELECT occurred_at FROM file_events WHERE run_id = r.id ORDER BY id DESC LIMIT 1), started_at)
 		FROM tool_runs r WHERE tool = 'colligo' AND step IN ('fetch', 'recheck', 'verify', 'adopt') ORDER BY id DESC LIMIT 1`).Scan(&recorded)

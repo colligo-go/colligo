@@ -185,7 +185,7 @@ Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatib
 Scope:
 
 - What was wrong or missing in slices 3 to 6 (7.1): a GENCODE release is confirmed by the list of its source and not only by an embedded table; `left_out` takes the id of any source; the verdicts say which files came without a checksum of their source; the documents promise nothing that does not exist, and a test holds them to it.
-- `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12).
+- `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12) (done in 7.2).
 - `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type.
 - `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12).
 - Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7).
@@ -197,8 +197,8 @@ Criterion:
 
 - `fetch gencode:45`, a release that no embedded table has, exits 0, and a wrong MD5 still stops it (done in 7.1, `TestAReleaseThatColligoHasNoTableOfEndsComplete`).
 - A FASTA of GENCODE and a GTF of Ensembl as the parents of one derived file are `fatal`.
-- `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind.
-- `redact-report` and `export` of a restricted study let out none of the names planted in it.
+- `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind (done in 7.2, `TestDoctorSaysWhatIsWrongInAStudy` and the tests of `internal/doctor`).
+- `redact-report` and `export` of a restricted study let out none of the names planted in it (`redact-report` done in 7.2, `TestWhatIsPastedInPublicNamesNothingOfTheStudy`).
 - Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 cores.
 - Each class of the benchmark that Colligo claims to catch is caught, and `matrix-colswap`, which it does not catch, is in the table as a miss.
 

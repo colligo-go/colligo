@@ -167,8 +167,10 @@ Every validator needs a test with: a valid file, a file truncated at 10 random o
 
 ## Reporting a bug
 
-Say what `colligo version` prints, the system, the command with every path and accession taken out, the exit code and the names of the diagnoses in the report (`count_mismatch`, for example). Say the format and the size of the file, not its name.
+Paste what `colligo redact-report --config colligo.toml` writes: the version, the system, the state of the study and the kind of its last failures, with no name, path, accession or address. Read it before you publish it. Without a study, `colligo doctor` does the same for the machine.
 
-Do not paste a raw log, do not paste a stack trace, do not paste a file path. `colligo redact-report`, which will write a report that is safe to publish, enters in Slice 7.
+Add the command with every path and accession taken out, the exit code and the names of the diagnoses in the report (`count_mismatch`, for example). Say the format and the size of the file, not its name.
+
+Do not paste a raw log, do not paste a stack trace, do not paste a file path.
 
 A vulnerability is reported in private: `SECURITY.md`.

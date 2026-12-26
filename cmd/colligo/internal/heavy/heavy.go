@@ -43,7 +43,7 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest"}
+var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest", "doctor", "redact-report"}
 
 // Run runs a command of the heavy door. A panic ends it as any other failure of
 // colligo does.
@@ -80,6 +80,10 @@ func run(outside Adapters, command string, args []string, stdout, stderr io.Writ
 		return Lock(args, stdout, stderr)
 	case "manifest":
 		return Manifest(args, stdout, stderr)
+	case "doctor":
+		return doctorFrom(outside, args, stdout, stderr, nil)
+	case "redact-report":
+		return redactFrom(outside, args, stdout, stderr)
 	}
 	return fetchFrom(outside, args, stdout, stderr, nil)
 }
@@ -579,13 +583,17 @@ func openStudy(ctx context.Context, cfg config.Config, s *fetchSettings) (*store
 	if cfg.Restricted() {
 		classification = store.Restricted
 	}
-	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()})}
+	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(s.exposure())}
 	if cfg.JournalMode != "" {
 		opts = append(opts, store.WithJournalMode(store.JournalMode(cfg.JournalMode)))
 	}
 	st, err := store.Open(ctx, cfg.Study.DB, opts...)
 	s.study = st
 	return st, err
+}
+
+func (s *fetchSettings) exposure() store.Exposure {
+	return store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()}
 }
 
 func syncedFolders() []secret.Name {

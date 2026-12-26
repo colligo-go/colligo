@@ -401,7 +401,7 @@ Every other commit may stay lazy. Losing a commit that adds a claim (a group `ve
 
 - **Atomic diary commit.** A commit is all or nothing and survives a killed process. Any SQLite transaction does. The state file of `get` is written to a temporary file, synced, renamed over the old one, and its directory synced.
 - **Durable commits where the order asks for them.** SQLite in WAL mode with `synchronous=NORMAL` (`CONTRACT.md` §2) keeps a commit across a crash of the process but can roll the last ones back on a power loss. The commits of rules 6 and 8 must be durable when they return, without changing the opening of `CONTRACT.md` §2 (a checkpoint, for example, syncs the WAL first); 3.6 picks the mechanism and measures it.
-- **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, checked by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
+- **Atomic rename on one filesystem.** After a crash, `rename(2)` of the `.part` over the final name leaves one name or the other, never both or neither; it holds only when both are on the same filesystem (SPEC §17, tried before each download and by `doctor`), and the new name is durable only after an `fsync` of the directory. Creating the `.part` is a directory operation as well.
 - **The final name holds only what the protocol renamed there.** The model has a single file, so it cannot see another file already at the final path: an earlier download, or a file the user put there. Rule 10 reads the file under the final name for this reason; what `get` and `fetch` do when the final path already exists before a download is for 3.4 and 3.6 to decide.
 - **The `.part` holds only what the protocol wrote there.** The model has one `.part`, its own. The code must not take for it, or cut, a partial file another program left under that name.
 - **`fsync` semantics.** A successful `fsync` of the `.part` makes durable everything written to it before the call, truncation included. A failed one leaves unknown which writes reached the disk. A disk whose write cache ignores a flush breaks this premise; the reconciliation of rule 5 limits the damage, it does not remove it.
@@ -468,7 +468,7 @@ Every export carries `custody_state`, `last_verified_at` and `verified_fraction`
 
 ## 4. `colligo doctor`
 
-Environment diagnosis. Runs at any time, and automatically before a long transfer.
+Environment diagnosis (session 7.2, SPEC §16 "`doctor`"). It runs when it is asked. What would waste a long transfer, the free space and a folder where a file cannot take its final name, `get` and `fetch` try by themselves before the first request.
 
 - Free space against the queue's expected size
 - Permissions of database, WAL, SHM and directory
@@ -479,7 +479,7 @@ Environment diagnosis. Runs at any time, and automatically before a long transfe
 - Clock sanity
 - Presence of a credential per configured source — **presence only**, never the value
 - Previous interrupted run
-- `.part` and final file on the same filesystem
+- `.part` and final file on the same filesystem: a file takes its final name in the folder in one step
 - Connectivity and effective limit per source
 
 Readable output and `--json`. Zero identifiers, so that it can be pasted in public.
