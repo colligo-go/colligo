@@ -16,6 +16,7 @@ const (
 	tinyNamesDigest     = "CAGy-sVTWUrV8SJomv02N6iVn0ro28ok"
 	tinyLengthsDigest   = "wcAyh-wBAWVP_j2o0s4WCpXCggoBggXN"
 	tinySequencesDigest = "ovIi3RsJDtIbAV_4X6Fi4D_PGB8hclgB"
+	tinyCoordDigest     = "-25gZBvDg1Py4Pxge-iiIedyqInBVPBA"
 )
 
 func collect(t *testing.T, text string) Collection {
@@ -38,6 +39,21 @@ func digestOf(t *testing.T, text string) Digests {
 		t.Fatal(err)
 	}
 	return d
+}
+
+func TestCoordinateDigestsAreTheOnesOfTheReferenceImplementation(t *testing.T) {
+	cases := map[string]struct{ fasta, want string }{
+		"base":            {">chrX\nTTGGGGAA\n>chr1\nGGAA\n>chr2\nGCGC\n", "zjM1Ie9m0zFbqsAnZ6jAJSXuFpKTr40J"},
+		"another order":   {">chr1\nGGAA\n>chr2\nGCGC\n>chrX\nTTGGGGAA\n", "zjM1Ie9m0zFbqsAnZ6jAJSXuFpKTr40J"},
+		"another content": {">chrX\nAAAAAAAA\n>chr1\nTTTT\n>chr2\nCCCC\n", "zjM1Ie9m0zFbqsAnZ6jAJSXuFpKTr40J"},
+		"other names":     {">X\nTTGGGGAA\n>1\nGGAA\n>2\nGCGC\n", "1FQEGOQQ-m0NmZ0R-eeJEfnH1ayqJQ0T"},
+		"swapped lengths": {">chr2\nTTGGGGAA\n>chr1\nGGAA\n>chrX\nGCGC\n", "rL5OQOnFba8yyz7lS-0-hgZvwcQsiajN"},
+	}
+	for name, c := range cases {
+		if got := digestOf(t, c.fasta).Coordinates; got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
 }
 
 func TestSha512t24uMatchesRefgetVectors(t *testing.T) {
@@ -72,6 +88,7 @@ func TestDigestReproducesSpecificationExample(t *testing.T) {
 		Lengths:    "5K4odB173rjao1Cnbk5BnvLt9V7aPAa2",
 		Sequences:  "rD29ZKmEqwwHRXjiQ36p6UMZQ5hemmsb",
 	}
+	want.Coordinates = d.Coordinates
 	if d != want {
 		t.Errorf("digests = %+v, want %+v", d, want)
 	}
@@ -110,7 +127,7 @@ func TestLengthsDoNotContributeToTheCollectionDigest(t *testing.T) {
 
 func TestCollectorMatchesIndependentImplementation(t *testing.T) {
 	got := digestOf(t, tinyFasta)
-	want := Digests{Collection: tinyDigest, Labels: tinyNamesDigest, Lengths: tinyLengthsDigest, Sequences: tinySequencesDigest}
+	want := Digests{Collection: tinyDigest, Labels: tinyNamesDigest, Lengths: tinyLengthsDigest, Sequences: tinySequencesDigest, Coordinates: tinyCoordDigest}
 	if got != want {
 		t.Errorf("digests = %+v, want %+v", got, want)
 	}
