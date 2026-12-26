@@ -472,7 +472,7 @@ func TestEveryFileOfARunThatIsNotPublicSaysSoWhateverTheFetchJudges(t *testing.T
 	}
 }
 
-func TestOnlyTheRunsAFetchRecordedAreHeld(t *testing.T) {
+func TestOnlyWhatAFetchRecordedIsHeld(t *testing.T) {
 	d := newDeclaring(t)
 	ctx := context.Background()
 	d.hold("done", "SRR1")
@@ -480,10 +480,10 @@ func TestOnlyTheRunsAFetchRecordedAreHeld(t *testing.T) {
 	if _, err := d.run.DeclareAdopted(ctx, Experiment{ID: "PRJ1", Source: "ena", Type: "unknown"}, []Sample{adopted}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.run.SaveSample(ctx, Sample{Experiment: "PRJ1", Accession: "GENCODE 44", Role: "reference"}); err != nil {
+	if err := d.run.SaveSample(ctx, Sample{Experiment: "PRJ1", Accession: "GENCODE 44", Role: "reference", SourceStatus: "public"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.statuses(); got != "SRR1=public" {
+	if got := d.statuses(); got != "SRR1=public GENCODE 44=public" {
 		t.Errorf("held %q", got)
 	}
 	if held, err := d.run.RunsHeld(ctx, "PRJ2"); err != nil || len(held) != 0 {

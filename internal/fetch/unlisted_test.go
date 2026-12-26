@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/upstream"
 	"github.com/colligo-go/colligo/internal/verifier"
+	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
+	"github.com/colligo-go/colligo/source"
 	"github.com/colligo-go/colligo/source/gencode"
 )
 
@@ -74,12 +77,12 @@ func TestARunThatVanishedKeepsEveryFetchIncomplete(t *testing.T) {
 		},
 		"in no list": {
 			vanish: func(s *study) { s.ena.Withdraw("SRR0000002", "") },
-			reason: "no archive says that it withdrew the run",
+			reason: "no archive says that it withdrew it",
 			column: "none",
 		},
 		"listed under another study": {
 			vanish: func(s *study) { s.ena.RemoveRun("PRJEB0001", "SRR0000002") },
-			reason: "no archive says that it withdrew the run",
+			reason: "no archive says that it withdrew it",
 			column: "none",
 		},
 		"list out of reach": {
@@ -171,7 +174,7 @@ func TestAnAccessionTheStudyNeverHeldIsAFailureThatSaysWhy(t *testing.T) {
 	s := newStudy(t)
 	s.pairedAndSingle()
 	s.ena.Withdraw("SRR0000002", "suppressed")
-	for accession, why := range map[string]string{"SRR0000002": "the archive withdrew it (suppressed)", "SRR0000009": "no archive says that it withdrew the run"} {
+	for accession, why := range map[string]string{"SRR0000002": "the archive withdrew it (suppressed)", "SRR0000009": "no archive says that it withdrew it"} {
 		_, err := s.run(s.enaRequest(accession))
 		var failed *SourceFailedError
 		var absent *upstream.NotListedError
@@ -218,7 +221,7 @@ func TestTheWordOfAWithdrawnRunIsKeptWhenTheArchiveIsOutOfReach(t *testing.T) {
 	}
 	s.ena.ServeRunMembers(nil)
 	s.ena.Withdraw("SRR0000002", "live")
-	const taken = "SRR0000002  no archive says that it withdrew the run\nSRR0000003 unpublished the archive withdrew it (unpublished)"
+	const taken = "SRR0000002  no archive says that it withdrew it\nSRR0000003 unpublished the archive withdrew it (unpublished)"
 	if got := words(s.fetched("PRJEB0001")); got != taken || s.sourceStatus("SRR0000002") != "none" {
 		t.Errorf("the archive takes its word back:\n%s\nsource_status %s", got, s.sourceStatus("SRR0000002"))
 	}
@@ -299,5 +302,35 @@ func TestARunWithoutFilesThatVanishedIsNamedToo(t *testing.T) {
 	res := s.fetched("PRJEB0001")
 	if res.Complete || len(res.Empty) != 0 || len(res.Unlisted) != 1 || res.Unlisted[0].Accession != "ERR0000009" || res.SetChanged != nil {
 		t.Fatalf("complete %v, empty %v, unlisted %+v, set %+v", res.Complete, res.Empty, res.Unlisted, res.SetChanged)
+	}
+}
+
+type silent struct{ source.Source }
+
+func (s silent) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
+	fetched, err := s.Source.Fetch(ctx, accession)
+	var absent *model.NotFoundError
+	if errors.As(err, &absent) {
+		return source.Fetched{}, err
+	}
+	return fetched, err
+}
+
+func TestAnAccessionThatIsGoneIsStillItsExperimentWhenTheAdapterSaysNothingOfIt(t *testing.T) {
+	s := newStudy(t)
+	s.pairedAndSingle()
+	s.fetched("PRJEB0001")
+	s.ena.Withdraw("SRR0000001", "suppressed")
+	s.ena.Withdraw("SRR0000002", "suppressed")
+	req := s.enaRequest("PRJEB0001")
+	req.Source = silent{req.Source}
+	res, err := s.run(req)
+	if err != nil || res.Experiment != "PRJEB0001" || len(res.Unlisted) != 2 || res.ExitCode(false) != verifier.ExitIncomplete {
+		t.Fatalf("%v: %+v", err, res)
+	}
+	if open := s.openRows(); !slices.ContainsFunc(open, func(row string) bool {
+		return strings.HasPrefix(row, "source_accession_unlisted SRR0000001 ")
+	}) {
+		t.Errorf("open %q", open)
 	}
 }

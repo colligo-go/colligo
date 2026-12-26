@@ -50,11 +50,11 @@ exit codes:
   1  usage or configuration error, no study database, an accession that no
      fetch recorded in the study, or another colligo process is working on it
   2  fatal: a source could not be read, or the database failed
-  3  blocking: a source withdrew or no longer lists a run, or declares other
-     files or another content; a run does not fit the type or the chemistry
-     declared, or is there beside the one that took its place; a file that the
-     source declares is not downloaded; nothing could be asked; or the clock is
-     behind the last event of the study
+  3  blocking: a source withdrew or no longer lists part of the study, or
+     declares other files or another content; a run does not fit the type or
+     the chemistry declared, or is there beside the one that took its place; a
+     file that the source declares is not downloaded; nothing could be asked;
+     or the clock is behind the last event of the study
   4  interrupted: what the sources already asked said is recorded
 
 flags:

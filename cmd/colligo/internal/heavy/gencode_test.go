@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,10 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
+	"github.com/colligo-go/colligo/source/dfam"
+	"github.com/colligo-go/colligo/source/ensembl"
 	"github.com/colligo-go/colligo/source/gencode"
+	"github.com/colligo-go/colligo/source/pdb"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -85,6 +89,93 @@ func releaseCLI(t *testing.T, number, header string) *cli {
 		"gencode.v" + number + ".annotation.gtf.gz": gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
 		"GRCh38.primary_assembly.genome.fa.gz":      gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
+}
+
+type withdrawable struct {
+	http.Handler
+	withdrawn bool
+}
+
+func (s *withdrawable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if s.withdrawn {
+		http.NotFound(w, req)
+		return
+	}
+	s.Handler.ServeHTTP(w, req)
+}
+
+func TestAReferenceThatItsSourceNoLongerListsIsNoticed(t *testing.T) {
+	for asked, of := range map[string]struct {
+		adapter           source.Source
+		server            http.Handler
+		unit, id, spelled string
+	}{
+		"gencode:44": {gencode.New(), gencodeRelease{
+			"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
+			"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
+		}, "release", "GENCODE 44", "v44"},
+		"ensembl:homo_sapiens-116": {ensembl.New(), ensemblRelease(t), "release", "homo_sapiens-116", "Homo_sapiens-116"},
+		"dfam:4.0":                 {dfam.New(), withMD5Beside{"Dfam-RepeatMasker.lib.gz": gzipped(t, ">5S#rRNA @Vertebrata_vertebrates [S:40,50]\nGTCTACGGCCATACC\n")}, "release", "Dfam 4.0", "4.0"},
+		"pdb:1HHB": {pdb.New(), &archive{
+			revisions: map[string]string{"1HHB": "1.1"},
+			files:     map[string][]byte{fileOf("1HHB", "1.1"): aStructure(t, "1HHB", "1.1")},
+		}, "entry", "1HHB", "pdb_00001hhb"},
+	} {
+		t.Run(asked, func(t *testing.T) {
+			server := &withdrawable{Handler: of.server}
+			c := referenceCLI(t, of.adapter, server)
+			atFirst, stdout, stderr := c.fetch("--config", c.conf, asked)
+			if !strings.Contains(stdout, "files done\n") {
+				t.Fatalf("exit %d\n%s%s", atFirst, stdout, stderr)
+			}
+			server.withdrawn = true
+			for name, ask := range map[string]func() (int, string, string){
+				"recheck": func() (int, string, string) { return c.recheck() },
+				"fetch":   func() (int, string, string) { return c.fetch("--config", c.conf, asked) },
+			} {
+				if code, stdout, stderr := ask(); code != verifier.ExitIncomplete || !strings.Contains(stdout, "  ✗ "+of.id+"  the source no longer lists it") {
+					t.Errorf("%s: exit %d\n%s%s", name, code, stdout, stderr)
+				}
+			}
+			_, stdout, _ = c.status("--config", c.conf)
+			contains(t, stdout, "; 1 "+of.unit+" the source no longer lists: "+of.id+"\n", "INCOMPLETE  the source no longer lists part of the study  ")
+
+			server.withdrawn = false
+			c.recheck()
+			if code, stdout, stderr := c.fetch("--config", c.conf, asked); code != atFirst {
+				t.Errorf("the source lists it again: exit %d, want %d\n%s%s", code, atFirst, stdout, stderr)
+			}
+			if _, stdout, _ := c.status("--config", c.conf); strings.Contains(stdout, "no longer") {
+				t.Errorf("status, when the source lists it again:\n%s", stdout)
+			}
+
+			server.withdrawn = true
+			id, accession, _ := strings.Cut(asked, ":")
+			if strings.Contains(accession, ".") {
+				accession = strconv.Quote(accession)
+			}
+			c.reference(id, "\n[experiments."+accession+"]\nleft_out = [\""+of.spelled+": withdrawn\"]\n")
+			for name, ask := range map[string]func() (int, string, string){
+				"recheck": func() (int, string, string) { return c.recheck() },
+				"fetch":   func() (int, string, string) { return c.fetch("--config", c.conf, asked) },
+			} {
+				if code, stdout, stderr := ask(); code != verifier.ExitOK || !strings.Contains(stdout, "  – "+of.id+"  left out by the configuration: withdrawn\n") {
+					t.Errorf("%s without it: exit %d\n%s%s", name, code, stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestAReferenceGoesWithoutItselfOrAFileOfIt(t *testing.T) {
+	c := gencodeCLI(t)
+	for _, entry := range []string{"45", "SRR0000002", "4HHB"} {
+		c.reference("gencode", "\n[experiments.44]\nleft_out = [\"gencode.v44.annotation.gtf.gz: not used\", \""+entry+": withdrawn\"]\n")
+		code, stdout, stderr := c.fetch("--config", c.conf, "gencode:44")
+		if code != verifier.ExitUsage || !strings.Contains(stderr, "left_out of argument 1: entry 2 is neither 44 nor the name of a file: ") {
+			t.Errorf("%s: exit %d\n%s%s", entry, code, stdout, stderr)
+		}
+	}
 }
 
 func referenceCLI(t *testing.T, adapter source.Source, server http.Handler) *cli {

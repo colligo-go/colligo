@@ -130,8 +130,9 @@ the configuration:
 A new run resumes each file from the groups already verified. Without every
 file done the exit code is not 0.
 
-A run or a file that the source no longer gives keeps the study incomplete until
-the configuration says that the study goes without it, and why:
+A run, a release, an entry or a file that the source no longer gives keeps the
+study incomplete until the configuration says that the study goes without it, by
+the name that colligo shows, and why:
 
   [experiments.PRJEB12345]
   left_out = ["ERR0000002: suppressed by the archive"]
@@ -164,10 +165,10 @@ exit codes:
   2  fatal: a file, the disk or the database failed, or a reference is not of
      the release or the assembly of [reference]
   3  blocking: a file is not done, a check failed, the source no longer lists
-     a run or a file of the study, a record of the source could not be used,
-     a run does not fit the type or the chemistry declared, or is there
-     beside the one that took its place, a release is not confirmed, or
-     [reference] changed since the files of the study came
+     part of the study, a record of the source could not be used, a run does
+     not fit the type or the chemistry declared, or is there beside the one
+     that took its place, a release is not confirmed, or [reference] changed
+     since the files of the study came
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -496,9 +497,16 @@ func (a Adapters) targetsOf(args []string, cfg config.Config) ([]target, error) 
 		if err := classified(t.source, cfg); err != nil {
 			return nil, err
 		}
-		wrong := slices.IndexFunc(cfg.Experiment(t.accession).LeftOut, func(l config.LeftOut) bool { return !l.OfPublicArchive() })
+		wrong := slices.IndexFunc(cfg.Experiment(t.accession).LeftOut, func(l config.LeftOut) bool {
+			_, ok := t.leavesOut(l)
+			return !ok
+		})
 		if a[t.source] == nil && wrong >= 0 {
-			return nil, fmt.Errorf("left_out of argument %d: entry %d is no run of %s and no name of a file: an entry is one of them, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"", i+1, wrong+1, t.source)
+			run := "a run of " + t.source
+			if _, ok := references[t.source]; ok {
+				run = t.accession
+			}
+			return nil, fmt.Errorf("left_out of argument %d: entry %d is neither %s nor the name of a file: an entry is one of them, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"", i+1, wrong+1, run)
 		}
 		out = append(out, t)
 	}
@@ -515,11 +523,19 @@ func (a Adapters) sourcesOf(targets []target, cfg config.Config) []source.Source
 	return out
 }
 
+func (t target) leavesOut(l config.LeftOut) (config.LeftOut, bool) {
+	if r, ok := references[t.source]; ok {
+		return r.leavesOut(t.accession, l)
+	}
+	return l, l.OfPublicArchive()
+}
+
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 	declared := cfg.Experiment(t.accession)
 	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: releaseOf(cfg.Reference.Release)}
 	for _, l := range declared.LeftOut {
-		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
+		named, _ := t.leavesOut(l)
+		req.LeftOut = append(req.LeftOut, store.LeftOut(named))
 	}
 	return req
 }
@@ -1083,7 +1099,7 @@ func sourceLines(e experimentDoc) []string {
 		lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", r.Run, r.Reason))
 	}
 	for _, name := range e.Undeclared {
-		lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its run and no longer declares this file; colligo status lists it", name))
+		lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its %s and no longer declares this file; colligo status lists it", name, unitOf(e.Source)))
 	}
 	for _, f := range e.Failed {
 		lines = append(lines, fmt.Sprintf("  ✗ %s  %s", f.Run, f.line()))
@@ -1150,7 +1166,7 @@ func stuck(decision string, gone, empty, unconfirmed, failed, moves bool) string
 	case decision != "":
 		return decision
 	case gone:
-		return "the source no longer lists a run or a file above" + again + wayOut
+		return "the source no longer lists part of the study" + again + wayOut
 	case empty:
 		return "the source lists nothing to download for a run above" + again + wayOut
 	case unconfirmed:

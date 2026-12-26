@@ -438,16 +438,20 @@ func (d *declaration) saveMisdeclared(ctx context.Context, run *store.Run, res R
 
 func ask(ctx context.Context, run *store.Run, req *Request, root secret.Name) (Result, source.Fetched, error) {
 	res := Result{Source: req.Source.ID(), LeftOut: req.LeftOut}
-	held, err := run.RunsHeld(ctx, req.Accession)
+	held, recorded, err := req.held(ctx, run, req.Accession)
 	if err != nil {
 		return res, source.Fetched{}, err
 	}
-	req.tellRuns(accessions(held))
-	recorded, left := len(held) > 0, runsOf(req.LeftOut)
-	held = slices.DeleteFunc(held, func(s store.Sample) bool { return slices.Contains(left, s.Accession) })
 	answer, err := upstream.Fetch(ctx, req.Source, req.Accession, accessions(held))
 	if errors.Is(err, context.Canceled) {
 		return res, source.Fetched{}, err
+	}
+	if answer.Absent != nil && !recorded {
+		var failed error
+		if held, recorded, failed = req.held(ctx, run, answer.Experiment.ID); failed != nil {
+			return res, source.Fetched{}, failed
+		}
+		answer.Missing = accessions(held)
 	}
 	if err := run.SaveSource(ctx, store.Source{ID: res.Source, Classification: req.Classification}); err != nil {
 		return res, source.Fetched{}, err
@@ -472,6 +476,21 @@ func ask(ctx context.Context, run *store.Run, req *Request, root secret.Name) (R
 	res.Experiment, res.Unlisted, res.SetAside = fetched.Experiment.ID, unlisted(answer, held), fetched.SetAside
 	res.Dir, err = experimentDir(root, res.Source, res.Experiment)
 	return res, fetched, err
+}
+
+func (r *Request) held(ctx context.Context, run *store.Run, experiment string) (held []store.Sample, recorded bool, err error) {
+	all, err := run.RunsHeld(ctx, experiment)
+	if err != nil {
+		return nil, false, err
+	}
+	r.tellRuns(accessions(all))
+	left := runsOf(r.LeftOut)
+	for _, s := range all {
+		if !slices.Contains(left, s.Accession) {
+			held = append(held, s)
+		}
+	}
+	return held, len(all) > 0, nil
 }
 
 func (r *Request) tellRuns(runs []string) {

@@ -90,10 +90,10 @@ func TestARecheckSaysWhatTheSourceChangedAndStatusSaysItAfter(t *testing.T) {
 			[]string{"open discrepancies: 0 fatal, 0 blocking, 0 advisory\n", "✓ COMPLETE AND VERIFIED"}},
 		"a run withdrawn": {func(c *cli) { c.ena.Withdraw("SRR0000002", "suppressed") },
 			"2 of 2 files as the source declares them now\n  ✗ SRR0000002  the source no longer lists it: the archive withdrew it (suppressed); colligo status lists it\n" + setChanged + "no longer declared ena/PRJEB0001/SRR0000002.fastq.gz\n", partIsGone,
-			[]string{"; 1 run the source no longer lists: SRR0000002\n", "  blocking  source_status  ena/PRJEB0001/SRR0000002.fastq.gz: suppressed\n", "INCOMPLETE  the source no longer lists a run of the study "}},
+			[]string{"; 1 run the source no longer lists: SRR0000002\n", "  blocking  source_status  ena/PRJEB0001/SRR0000002.fastq.gz: suppressed\n", "INCOMPLETE  the source no longer lists part of the study "}},
 		"a run suppressed and listed": {func(c *cli) { c.ena.Declare("SRR0000002", "status", "suppressed") },
 			"3 of 3 files as the source declares them now\n  ✗ SRR0000002  source_status: The source marks run SRR0000002 as suppressed, not public.\n", partIsGone,
-			[]string{"  ✗ ena/PRJEB0001/SRR0000002.fastq.gz  invalid: the last recheck found source_status (blocking)\n", "INCOMPLETE  the source has withdrawn a run of the study  exit 0 (3 with --require-complete)\n"}},
+			[]string{"  ✗ ena/PRJEB0001/SRR0000002.fastq.gz  invalid: the last recheck found source_status (blocking)\n", "INCOMPLETE  the source has withdrawn part of the study  exit 0 (3 with --require-complete)\n"}},
 		"a file less": {func(c *cli) {
 			c.ena.Publish("SRR0000001", enafake.File{Base: "SRR0000001_1.fastq.gz", Data: enafake.Gzip(c.t, enafake.FASTQ("SRR0000001", 20, 50, 'A'))})
 		}, "2 of 2 files as the source declares them now\n  ✗ ena/PRJEB0001/SRR0000001_2.fastq.gz  the source lists its run and no longer declares this file; colligo status lists it\n" + setChanged + "no longer declared ena/PRJEB0001/SRR0000001_2.fastq.gz\n", partIsGone,

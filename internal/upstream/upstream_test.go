@@ -140,7 +140,7 @@ func TestAnAccessionTheSourceDoesNotListIsAnErrorThatSaysWhy(t *testing.T) {
 		says      string
 	}{
 		"withdrawn run":     {"SRR0000001", func(s *enafake.Server) { s.Withdraw("SRR0000001", "suppressed") }, "suppressed", "the archive withdrew it (suppressed)"},
-		"run in no list":    {"SRR0000001", func(s *enafake.Server) { s.Withdraw("SRR0000001", "") }, "", "the number may be mistyped; no archive says that it withdrew the run"},
+		"run in no list":    {"SRR0000001", func(s *enafake.Server) { s.Withdraw("SRR0000001", "") }, "", "the number may be mistyped; no archive says that it withdrew it"},
 		"list out of reach": {"SRR0000001", func(s *enafake.Server) { s.Withdraw("SRR0000001", "suppressed"); s.ServeRunMembers(outOfReach) }, "", "which could not be asked: source ena: "},
 		"study":             {"PRJEB0404", func(*enafake.Server) {}, "", "the number may be mistyped, or the archive withdrew every run of it; the number of one of its runs tells which"},
 		"series of GEO":     {"GSE47792", func(*enafake.Server) {}, "", "or be that of a SuperSeries, which only joins other series: give the number of each one"},

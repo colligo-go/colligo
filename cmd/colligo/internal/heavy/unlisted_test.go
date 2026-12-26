@@ -12,7 +12,7 @@ import (
 	"github.com/colligo-go/colligo/internal/verifier"
 )
 
-const goneForGood = "the study is incomplete: the source no longer lists a run or a file above, and running colligo fetch again will not change that; to go on without it, name it in left_out, as colligo fetch -h shows\n"
+const goneForGood = "the study is incomplete: the source no longer lists part of the study, and running colligo fetch again will not change that; to go on without it, name it in left_out, as colligo fetch -h shows\n"
 
 func (c *cli) single(study, run string) {
 	c.ena.AddRun(study, run, "SINGLE", enafake.File{Base: run + ".fastq.gz", Data: enafake.Gzip(c.t, enafake.FASTQ(run, 20, 60, 'G'))})
@@ -67,7 +67,7 @@ func TestARunWithdrawnAfterTheDownloadIsSaidByEveryFetchAndByStatus(t *testing.T
 		"open discrepancies: 0 fatal, 3 blocking, 0 advisory\n",
 		"  blocking  source_accession_unlisted  ena:PRJEB0001: SRR0000002: the source no longer lists it: the archive withdrew it (suppressed)\n",
 		"  blocking  source_status  ena/PRJEB0001/SRR0000002.fastq.gz: suppressed\n",
-		"INCOMPLETE  the source no longer lists a run of the study ")
+		"INCOMPLETE  the source no longer lists part of the study ")
 	_, stdout, _ = c.status("--config", c.conf, "--json")
 	if doc, unlisted := unlistedIn(t, stdout); doc.Complete || doc.Experiments[0].Complete || unlisted != `[ "SRR0000002" ]` {
 		t.Errorf("complete %v, %s", doc.Complete, unlisted)
@@ -92,7 +92,7 @@ func TestTheOnlyRunOfAnAccessionThatVanishedLeavesTheStudyIncomplete(t *testing.
 		contains(t, stdout, "  ✗ SRR0000003  the source no longer lists it: the archive withdrew it (suppressed); colligo status lists it\n")
 	}
 	_, stdout, _ := c.status("--config", c.conf)
-	contains(t, stdout, "ena:SRR0000003  incomplete: 1 file (0 declared by the source) → 1 downloaded → 0 verified; 1 run the source no longer lists: SRR0000003\n", "INCOMPLETE  the source no longer lists a run of the study ")
+	contains(t, stdout, "ena:SRR0000003  incomplete: 1 file (0 declared by the source) → 1 downloaded → 0 verified; 1 run the source no longer lists: SRR0000003\n", "INCOMPLETE  the source no longer lists part of the study ")
 	c.single("SRR0000003", "SRR0000003")
 	c.fetch("--config", c.conf, "ena:SRR0000003")
 	if code, stdout, _ := c.fetch("--config", c.conf, "ena:SRR0000003"); code != verifier.ExitOK {
@@ -114,7 +114,7 @@ func TestWhatIsNotKnownOfARunThatVanishedIsSaid(t *testing.T) {
 	}
 	contains(t, stdout, "  ✗ SRR0000002  the source no longer lists it: the archive may have withdrawn it, and could not be asked: source ena: ")
 	_, stdout, _ = c.status("--config", c.conf)
-	contains(t, stdout, "→ 3 downloaded → 3 verified; 1 run the source no longer lists: SRR0000002\n", "SRR0000002: the source no longer lists it: the archive may have withdrawn it, and could not be asked: ", "INCOMPLETE  the source no longer lists a run of the study ")
+	contains(t, stdout, "→ 3 downloaded → 3 verified; 1 run the source no longer lists: SRR0000002\n", "SRR0000002: the source no longer lists it: the archive may have withdrawn it, and could not be asked: ", "INCOMPLETE  the source no longer lists part of the study ")
 }
 
 func TestAnAccessionThatWasWithdrawnBeforeAnyFetchSaysSo(t *testing.T) {

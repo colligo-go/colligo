@@ -4,6 +4,7 @@
 package upstream
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -109,6 +110,7 @@ func Fetch(ctx context.Context, src source.Source, accession string, held []stri
 		answer.Raw = append(answer.Raw, raw...)
 	}
 	if absent != nil {
+		answer.Experiment.ID = cmp.Or(answer.Experiment.ID, accession)
 		answer.Absent = &NotListedError{Status: answer.Withdrawn[accession], SetAside: answer.SetAside, Unconfirmed: answer.Unconfirmed, Err: absent}
 		return answer, answer.Absent
 	}
@@ -208,7 +210,7 @@ func Why(word string, unconfirmed error) string {
 	case unconfirmed != nil:
 		return fmt.Sprintf("the archive may have withdrawn it, and could not be asked: %v", unconfirmed)
 	}
-	return "no archive says that it withdrew the run"
+	return "no archive says that it withdrew it"
 }
 
 // Declared returns the samples and the issues of the source, with each withdrawn

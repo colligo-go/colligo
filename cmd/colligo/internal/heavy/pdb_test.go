@@ -189,6 +189,22 @@ func TestARevisionOfAnEntryIsAnotherFile(t *testing.T) {
 	}
 }
 
+func TestAnEntryThatAnotherReplacedLeavesTheStudyIncomplete(t *testing.T) {
+	c, a := pdbCLI(t, "1HHB", "1.1")
+	c.fetch("--config", c.conf, "pdb:1HHB")
+	delete(a.revisions, "1HHB")
+	a.replaced["1HHB"] = "4HHB"
+	const gone = "  ✗ 1HHB  the source no longer lists it: the archive withdrew it (obsolete, replaced by 4HHB); colligo status lists it\n"
+	if code, stdout, stderr := c.recheck(); code != verifier.ExitIncomplete || !strings.Contains(stdout, gone) {
+		t.Errorf("recheck: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := c.fetch("--config", c.conf, "pdb:1HHB"); code != verifier.ExitIncomplete || !strings.Contains(stdout, gone) {
+		t.Errorf("fetch: exit %d\n%s%s", code, stdout, stderr)
+	}
+	_, stdout, _ := c.status("--config", c.conf)
+	contains(t, stdout, "; 1 entry the source no longer lists: 1HHB\n", "  blocking  source_status  pdb/1HHB/"+fileOf("1HHB", "1.1")+": obsolete, replaced by 4HHB\n")
+}
+
 func TestAnEntryThatIsNotThereSaysWhatBecameOfIt(t *testing.T) {
 	c, a := pdbCLI(t, "4HHB", "4.3")
 	a.replaced["1HHB"] = "4HHB"

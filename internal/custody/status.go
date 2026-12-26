@@ -215,7 +215,7 @@ func (r Report) Incomplete() string {
 	case len(r.Experiments) == 0:
 		return "no experiment is recorded"
 	case len(r.Files) == 0:
-		return "the configuration leaves out every run of the study"
+		return "the configuration leaves out the whole study"
 	}
 	return ""
 }
@@ -547,9 +547,9 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 	case len(s.Empty) > 0:
 		return "a sample has no file the source lists to download"
 	case len(s.Unlisted) > 0:
-		return "the source no longer lists a run of the study"
+		return "the source no longer lists part of the study"
 	case open(diagnoses.SourceStatus):
-		return "the source has withdrawn a run of the study"
+		return "the source has withdrawn part of the study"
 	case len(s.Rejected) > 0:
 		return "the source returned a record that could not be used"
 	case len(s.Swapped) > 0:

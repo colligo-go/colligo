@@ -464,7 +464,7 @@ func (e *Experiment) leaveOut(entry string) error {
 		return malformed
 	case strings.Contains(name, "."):
 		l.File = file
-	case strings.ContainsFunc(name, unicode.IsSpace):
+	case strings.TrimSpace(name) != name:
 		return malformed
 	default:
 		l.Run = name

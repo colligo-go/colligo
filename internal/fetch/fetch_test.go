@@ -913,7 +913,7 @@ func TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff(t *testing.T) {
 		t.Fatalf("set hash %s count %d (%v)", second, count, err)
 	}
 	added := "source_set_added SRR0000004/SRR0000004.fastq.gz blocking"
-	gone := []string{"source_set_removed  ena/PRJEB0001/" + single + " blocking", "source_accession_unlisted SRR0000002 SRR0000002: the source no longer lists it: no archive says that it withdrew the run blocking"}
+	gone := []string{"source_set_removed  ena/PRJEB0001/" + single + " blocking", "source_accession_unlisted SRR0000002 SRR0000002: the source no longer lists it: no archive says that it withdrew it blocking"}
 	if got := s.openRows(); !slices.Equal(got, append([]string{added}, gone...)) {
 		t.Fatalf("open %q", got)
 	}

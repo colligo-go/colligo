@@ -360,7 +360,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			line += fmt.Sprintf("; %d %s of the source that could not be used: %s", n, plural(n, "record", "records"), strings.Join(e.Rejected, ", "))
 		}
 		if n := len(e.Unlisted); n > 0 {
-			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, "run", "runs"), strings.Join(e.Unlisted, ", "))
+			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, unitOf(e.Source), "runs"), strings.Join(e.Unlisted, ", "))
 		}
 		if n := len(e.Swapped); n > 0 {
 			line += fmt.Sprintf("; %d %s the source has swapped: %s", n, plural(n, "file", "files"), joined(e.Swapped))
