@@ -38,7 +38,7 @@ func TestEveryTextThatFetchSaysOfARestrictedStudyIsConcealedOrIsOneOfColligo(t *
 	written := []string{
 		"assetDoc.Assembly", "assetDoc.Confidence", "assetDoc.Kind", "assetDoc.Release",
 		"experimentDoc.Error", "experimentDoc.Source",
-		"failedDoc.ID", "failedDoc.Severity", "fileDoc.Error", "fileDoc.Status",
+		"failedDoc.ID", "failedDoc.Severity", "fileDoc.Error", "fileDoc.SourceChecksum", "fileDoc.Status",
 		"setDoc.Message", "untoldDoc.Chemistry", "untoldDoc.Reason",
 	}
 	var e experimentDoc

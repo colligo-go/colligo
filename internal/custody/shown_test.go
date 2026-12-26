@@ -27,7 +27,7 @@ func TestEveryTextOfTheReportOfARestrictedStudyIsConcealedOrIsOneOfColligo(t *te
 	}
 	defer st.Close()
 	written := []string{
-		"Baseline.MTime", "Declared.MD5", "Declared.SHA256", "Duplicate.Root",
+		"Baseline.MTime", "Declared.BSDSum", "Declared.MD5", "Declared.SHA256", "Duplicate.Root",
 		"ExperimentRef.ID", "ExperimentRef.Source", "ExperimentSummary.AskedAt", "ExperimentSummary.Reason", "ExperimentSummary.RecheckDue", "ExperimentSummary.Source", "ExperimentSummary.Type",
 		"FileCustody.Custody", "FileCustody.Reason",
 		"FileRecord.Format", "FileRecord.ID", "FileRecord.LastVerifiedAt", "FileRecord.Origin", "FileRecord.Role", "FileRecord.Root", "FileRecord.Source", "FileRecord.SourceStatus", "FileRecord.Status", "FileRecord.Supersedes",

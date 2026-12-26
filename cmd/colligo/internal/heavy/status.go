@@ -193,16 +193,16 @@ type experimentStatusDoc struct {
 }
 
 type custodyDoc struct {
-	Path             secret.Name     `json:"path"`
-	Experiment       string          `json:"experiment"`
-	Sample           string          `json:"sample"`
-	Origin           string          `json:"origin"`
-	Status           model.Status    `json:"status"`
-	Custody          custody.Custody `json:"custody"`
-	NoSourceChecksum bool            `json:"no_source_checksum,omitempty"`
-	Reason           string          `json:"reason,omitempty"`
-	Signals          []signalDoc     `json:"signals"`
-	LastVerifiedAt   *string         `json:"last_verified_at"`
+	Path           secret.Name     `json:"path"`
+	Experiment     string          `json:"experiment"`
+	Sample         string          `json:"sample"`
+	Origin         string          `json:"origin"`
+	Status         model.Status    `json:"status"`
+	Custody        custody.Custody `json:"custody"`
+	SourceChecksum string          `json:"source_checksum,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Signals        []signalDoc     `json:"signals"`
+	LastVerifiedAt *string         `json:"last_verified_at"`
 }
 
 type signalDoc struct {
@@ -266,7 +266,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
-		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, NoSourceChecksum: f.NoSourceChecksum(), Reason: f.Reason, Signals: []signalDoc{}}
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, SourceChecksum: f.SourceChecksum(), Reason: f.Reason, Signals: []signalDoc{}}
 		for _, s := range f.Signals {
 			d.Signals = append(d.Signals, signalDoc{Signal: s.Kind, Source: s.Source, Detail: s.Detail, At: s.At})
 		}
@@ -382,7 +382,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedLines(uncompared(r.Files)), signalLines(r.Files))
+	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), signalLines(r.Files))
 	if n := counts[custody.CustodyAdopted]; n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
@@ -488,28 +488,48 @@ func signalledBy(f custody.FileCustody, kind string) []string {
 	return out
 }
 
-func uncompared(files []custody.FileCustody) int {
-	n := 0
+type uncompared struct {
+	none int
+	weak int
+}
+
+func (u *uncompared) count(checksum string) {
+	switch checksum {
+	case manifest.NoChecksum:
+		u.none++
+	case manifest.WeakChecksum:
+		u.weak++
+	}
+}
+
+func uncomparedOf(files []custody.FileCustody) uncompared {
+	var u uncompared
 	for _, f := range files {
-		if f.NoSourceChecksum() {
-			n++
-		}
+		u.count(f.SourceChecksum())
 	}
-	return n
+	return u
 }
 
-func uncomparedLines(n int) []string {
-	if n == 0 {
-		return nil
+func (u uncompared) lines() []string {
+	var out []string
+	if n := u.none; n > 0 {
+		out = append(out, fmt.Sprintf("  · the source publishes no checksum for %d %s: %s the one that came, and nothing published says that %s whole", n, plural(n, "file", "files"), plural(n, "its content is", "the content of each is"), plural(n, "it arrived", "they arrived")))
 	}
-	return []string{fmt.Sprintf("  · the source publishes no checksum for %d %s: %s the one that came, and nothing published says that %s whole", n, plural(n, "file", "files"), plural(n, "its content is", "the content of each is"), plural(n, "it arrived", "they arrived"))}
+	if n := u.weak; n > 0 {
+		out = append(out, fmt.Sprintf("  · the source publishes only a sum of 16 bits for %d %s: %s it, as 1 damaged file in 65,536 would", n, plural(n, "file", "files"), plural(n, "the file matches", "each file matches")))
+	}
+	return out
 }
 
-func notCompared(n int) string {
-	if n == 0 {
-		return ""
+func (u uncompared) told() string {
+	out := ""
+	if u.none > 0 {
+		out += fmt.Sprintf("; the source publishes no checksum for %d of them", u.none)
 	}
-	return fmt.Sprintf("; the source publishes no checksum for %d of them", n)
+	if u.weak > 0 {
+		out += fmt.Sprintf("; the source publishes only a sum of 16 bits for %d of them", u.weak)
+	}
+	return out
 }
 
 func suspected(files []custody.FileCustody) string {
@@ -527,7 +547,7 @@ func suspected(files []custody.FileCustody) string {
 
 func statusVerdict(r custody.Report, code int) string {
 	exit := fmt.Sprintf("exit %d", code)
-	counts, out := r.Counts(), notCompared(uncompared(r.Files))+suspected(r.Files)+leavesOut(r.LeftOut())
+	counts, out := r.Counts(), uncomparedOf(r.Files).told()+suspected(r.Files)+leavesOut(r.LeftOut())
 	switch {
 	case r.Fatal():
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit

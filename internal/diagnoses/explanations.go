@@ -49,7 +49,7 @@ var explanations = map[string]Explanation{
 		Means:   "The checksum Colligo computed is not the one that was expected, so these bytes are not the bytes the source published.",
 		Why:     "The transfer was cut or corrupted, the file was changed after the download (uncompressed, edited or compressed again), or it is a different file or version.",
 		Do:      "Download the file again and compare the checksum before using it. If you changed the file on purpose, compare with the checksum of your changed version instead.",
-		Confirm: "Compute it yourself with 'md5sum file' (or 'sha256sum file') and compare it with the published value.",
+		Confirm: "Compute it yourself with 'md5sum file' (or 'sha256sum file', or 'sum -r file' for a BSD sum) and compare it with the published value.",
 	},
 	SizeMismatch: {
 		Means:   "The size of the file is not the expected size.",

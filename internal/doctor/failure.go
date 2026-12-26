@@ -40,7 +40,7 @@ var markers = []marker{
 	says(": the body ended at byte ", "body_cut"),
 	says(": the source did not declare the size of the file", "size_unknown"),
 	{regexp.MustCompile(`: the source declares [0-9]+ bytes and serves `), "size_served"},
-	{regexp.MustCompile(`: \S+ [0-9a-f]+, the source declares `), "checksum"},
+	{regexp.MustCompile(`: (?:MD5|SHA-256|BSD sum) [0-9a-f ]+, the source declares `), "checksum"},
 	says(": the content does not match the groups verified while it arrived", "root"),
 	says(": abandoned", "abandoned"),
 	says(": stale: ", "stale"),

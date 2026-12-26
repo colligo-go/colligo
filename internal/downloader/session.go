@@ -329,7 +329,7 @@ func (s *session) receive(ctx context.Context, lease *Lease, w *partWriter) erro
 	body := lease.count(io.LimitReader(resp.Body, w.end-w.off))
 	var res facts.Result
 	if whole {
-		res, err = facts.Compute(ctx, body, facts.Options{Format: format.Uncompressed(s.req.Format), ComputeHashes: true, Identify: s.req.Identify, Sinks: []io.Writer{w}})
+		res, err = facts.Compute(ctx, body, s.factsFor(w))
 	} else {
 		_, err = io.CopyBuffer(w, body, make([]byte, copyBufferSize))
 	}
@@ -474,7 +474,7 @@ func (s *session) readOf(ctx context.Context, name secret.Name) (reading, error)
 	if err != nil {
 		return reading{}, &DiskError{Name: name, Op: "stat", Err: err}
 	}
-	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), facts.Options{Format: format.Uncompressed(s.req.Format), ComputeHashes: true, Identify: s.req.Identify})
+	res, err := facts.Compute(ctx, io.NewSectionReader(f, 0, before.Size), s.factsFor())
 	if err != nil {
 		if ctx.Err() != nil {
 			return reading{}, ctx.Err()
@@ -489,6 +489,10 @@ func (s *session) readOf(ctx context.Context, name secret.Name) (reading, error)
 		return reading{}, &DiskError{Name: name, Op: "read", Err: errChanged}
 	}
 	return reading{facts: res, stamp: after}, nil
+}
+
+func (s *session) factsFor(sinks ...io.Writer) facts.Options {
+	return facts.Options{Format: format.Uncompressed(s.req.Format), ComputeHashes: true, ComputeBSDSum: s.req.Expected.BSDSum != "", Identify: s.req.Identify, Sinks: sinks}
 }
 
 func (s *session) judge(r reading) {
@@ -534,6 +538,7 @@ func checksumMismatch(name secret.Name, res facts.Result, exp verifier.Expected)
 	for _, c := range []struct{ algorithm, want, got string }{
 		{"MD5", exp.MD5, res.MD5Hex()},
 		{"SHA-256", exp.SHA256, res.SHA256Hex()},
+		{"BSD sum", exp.BSDSum, res.BSDSum()},
 	} {
 		if c.want != "" && !strings.EqualFold(c.want, c.got) {
 			return &ChecksumError{Name: name, Algorithm: c.algorithm, Declared: strings.ToLower(c.want), Observed: c.got}

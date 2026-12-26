@@ -44,11 +44,14 @@ type FileCustody struct {
 	Signals []store.Signal
 }
 
-// NoSourceChecksum reports whether f is held as verified while its source gave no
-// checksum of it: its content is the one that came, and nothing that the source
-// published says that it arrived whole.
-func (f FileCustody) NoSourceChecksum() bool {
-	return f.Custody == CustodyVerified && f.Expected.MD5 == "" && f.Expected.SHA256 == ""
+// SourceChecksum returns manifest.WeakChecksum or manifest.NoChecksum when f is
+// held as verified and that is all its source gave to compare it with: its
+// content is the one that came, and little or nothing says that it arrived whole.
+func (f FileCustody) SourceChecksum() string {
+	if f.Custody != CustodyVerified {
+		return ""
+	}
+	return manifest.SourceChecksum(f.Expected.MD5, f.Expected.SHA256, f.Expected.BSDSum)
 }
 
 // SupersededFile is a file the source swapped under the same URL

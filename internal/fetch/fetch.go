@@ -725,7 +725,7 @@ func (d *declaration) supersede(ctx context.Context, run *store.Run, net transpo
 			return fmt.Errorf("%s: the source no longer declares the file it swapped", old.Name)
 		}
 		beside := d.dir.Join(a.Name)
-		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Name: beside, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}.InPlaceOf(recorded.ID())
+		f := store.File{Sample: recorded.Sample, URL: recorded.URL, Name: beside, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, BSDSum: a.BSDSum, PairID: a.PairID}.InPlaceOf(recorded.ID())
 		sub := f.Name.Dir()
 		if err := fsaccess.MkdirAll(sub); err != nil {
 			return &downloader.DiskError{Name: sub, Op: "mkdir", Err: err}
@@ -905,7 +905,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 				continue
 			}
 			name := dir.Join(a.Name)
-			f := store.File{Sample: sample.ID(), URL: a.URL, Name: name, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, PairID: a.PairID}
+			f := store.File{Sample: sample.ID(), URL: a.URL, Name: name, Format: a.Format, Size: a.Size, MD5: a.MD5, SHA256: a.SHA256, BSDSum: a.BSDSum, PairID: a.PairID}
 			re, err := run.SaveFile(ctx, f)
 			if err != nil {
 				return out, err
@@ -916,7 +916,7 @@ func declare(ctx context.Context, run *store.Run, req Request, fetched source.Fe
 			out.places[placeOf(s.Accession, a.Name)] = name
 			if re.Status == model.StatusDone && len(re.Changes) > 0 {
 				out.done[fsaccess.KeyOf(name.Raw)] = re
-				s.Artifacts[i].Size, s.Artifacts[i].MD5, s.Artifacts[i].SHA256 = re.Recorded.Size, re.Recorded.MD5, re.Recorded.SHA256
+				s.Artifacts[i].Size, s.Artifacts[i].MD5, s.Artifacts[i].SHA256, s.Artifacts[i].BSDSum = re.Recorded.Size, re.Recorded.MD5, re.Recorded.SHA256, re.Recorded.BSDSum
 			}
 		}
 		out.samples = append(out.samples, s)
@@ -1000,6 +1000,8 @@ func heldBy(content facts.Result, field string) string {
 		return strconv.FormatInt(content.Size, 10)
 	case "md5":
 		return content.MD5Hex()
+	case "bsd_sum":
+		return content.BSDSum()
 	}
 	return content.SHA256Hex()
 }

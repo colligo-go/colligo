@@ -270,7 +270,7 @@ func requestFor(s model.Sample, a model.Artifact, name secret.Name) downloader.R
 	if container != format.ContainerNone {
 		declared = container
 	}
-	exp := verifier.Expected{MD5: a.MD5, SHA256: a.SHA256}
+	exp := verifier.Expected{MD5: a.MD5, SHA256: a.SHA256, BSDSum: a.BSDSum}
 	if a.Size > 0 {
 		size := a.Size
 		exp.Size = &size

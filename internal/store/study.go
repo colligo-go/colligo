@@ -143,6 +143,7 @@ type File struct {
 	Size       int64
 	MD5        string
 	SHA256     string
+	BSDSum     string
 	PairID     string
 	Supersedes FileID
 }
@@ -212,7 +213,7 @@ func (r *Run) SaveFile(ctx context.Context, f File) (Redeclaration, error) {
 		recorded := f
 		recorded.Name = head.name
 		recorded.Supersedes = head.supersedes
-		recorded.Size, recorded.MD5, recorded.SHA256 = head.size.Int64, head.md5.String, head.sha256.String
+		recorded.Size, recorded.MD5, recorded.SHA256, recorded.BSDSum = head.size.Int64, head.md5.String, head.sha256.String, head.bsdSum
 		if recorded.ID() != head.id {
 			return fmt.Errorf("file %s: its id is not the one its sample, URL and supersedes give (%s)", head.id, recorded.ID())
 		}
@@ -245,10 +246,11 @@ type row struct {
 	supersedes        FileID
 	size              sql.NullInt64
 	md5, sha256, root sql.NullString
+	bsdSum            string
 }
 
 func (s *Store) currentRow(ctx context.Context, tx *sql.Tx, sample SampleID, url secret.Endpoint) (row, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected, blake3_root
+	rows, err := tx.QueryContext(ctx, `SELECT id, status, coalesce(path, ''), coalesce(supersedes, ''), size_expected, md5_expected, sha256_expected, blake3_root, `+bsdSumKept+`
 		FROM files AS f WHERE sample_id = ? AND url = ? AND NOT EXISTS (SELECT 1 FROM files WHERE supersedes = f.id)`, string(sample), fsaccess.Reveal(url.Address))
 	if err != nil {
 		return row{}, false, err
@@ -258,8 +260,12 @@ func (s *Store) currentRow(ctx context.Context, tx *sql.Tx, sample SampleID, url
 	for rows.Next() {
 		var h row
 		var rel string
-		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256, &h.root); err != nil {
+		var sum []byte
+		if err := rows.Scan(&h.id, &h.status, &rel, &h.supersedes, &h.size, &h.md5, &h.sha256, &h.root, &sum); err != nil {
 			return row{}, false, err
+		}
+		if h.bsdSum, err = keptBSDSum(sum); err != nil {
+			return row{}, false, fmt.Errorf("file %s: %w", h.id, err)
 		}
 		if h.name, _, err = s.named(rel); err != nil {
 			return row{}, false, fmt.Errorf("file %s: %w", h.id, err)
@@ -360,6 +366,9 @@ func declarationChanges(recorded, declared File, done bool) []Change {
 		{Field: "size", Recorded: sizeText(recorded.Size), Declared: sizeText(declared.Size)},
 		{Field: "md5", Recorded: strings.ToLower(recorded.MD5), Declared: strings.ToLower(declared.MD5)},
 		{Field: "sha256", Recorded: strings.ToLower(recorded.SHA256), Declared: strings.ToLower(declared.SHA256)},
+	}
+	if recorded.BSDSum != "" {
+		values = append(values, Change{Field: "bsd_sum", Recorded: recorded.BSDSum, Declared: declared.BSDSum})
 	}
 	var out []Change
 	for _, c := range values {

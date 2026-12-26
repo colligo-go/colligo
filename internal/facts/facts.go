@@ -34,6 +34,9 @@ type Options struct {
 	// ComputeMD5 takes the MD5 of the file without the rest of ComputeHashes,
 	// for the comparison with the checksums a source publishes.
 	ComputeMD5 bool
+	// ComputeBSDSum takes the checksum of the command sum, which is the only one
+	// that some sources publish.
+	ComputeBSDSum bool
 	// ComputeTree takes the BLAKE3 root and its groups without the rest of
 	// ComputeHashes, for the comparison with a root that is already known.
 	ComputeTree bool
@@ -91,6 +94,7 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 		tree   treeBuilder
 		md5h   = md5.New()
 		shah   = sha256.New()
+		bsd    bsdSummer
 		found  collector
 		inner  format.Extractor
 		contnr format.Extractor
@@ -117,6 +121,9 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 	if opts.ComputeHashes || opts.ComputeMD5 {
 		consumers = append(consumers, sink(md5h))
+	}
+	if opts.ComputeBSDSum {
+		consumers = append(consumers, sink(&bsd))
 	}
 	for _, w := range opts.Sinks {
 		consumers = append(consumers, sink(w))
@@ -147,6 +154,13 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 			return Result{}, err
 		}
 		found.add([]model.Fact{digests})
+	}
+	if opts.ComputeBSDSum {
+		sum, err := bsd.fact()
+		if err != nil {
+			return Result{}, err
+		}
+		found.add([]model.Fact{sum})
 	}
 	for _, e := range []format.Extractor{contnr, inner} {
 		if e == nil {

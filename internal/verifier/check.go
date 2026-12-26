@@ -62,7 +62,7 @@ func CheckFile(ctx context.Context, name secret.Name, opts Options) (*FileReport
 }
 
 func checkSource(ctx context.Context, rep *FileReport, f readSource, opts Options) (*FileReport, error) {
-	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), ComputeHashes: !opts.StructureOnly, Identify: opts.Identity != nil})
+	res, err := readOnce(ctx, rep.Name, f, facts.Options{Format: format.Uncompressed(opts.Format), ComputeHashes: !opts.StructureOnly, ComputeBSDSum: opts.Expected.BSDSum != "", Identify: opts.Identity != nil})
 	var changed *changedError
 	switch {
 	case err != nil && ctx.Err() != nil:

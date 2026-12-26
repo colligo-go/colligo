@@ -519,22 +519,40 @@ func TestDownloadOnTheRealDiskReachesDoneAndNeverReplacesAFile(t *testing.T) {
 }
 
 func TestChecksumMismatchSendsEveryGroupBackAndEndsAbandoned(t *testing.T) {
+	for algorithm, expected := range map[string]verifier.Expected{"MD5": {MD5: strings.Repeat("0", 32)}, "SHA-256": {SHA256: strings.Repeat("0", 64)}, "BSD sum": {BSDSum: "00000 1"}} {
+		r := newRig(t, largeContent())
+		r.req.Expected = expected
+		res, err := r.get(WithMaxAttempts(1))
+		var abandoned *AbandonedError
+		var checksum *ChecksumError
+		if !errors.As(err, &abandoned) || !errors.As(err, &checksum) || res.Status != model.StatusAbandoned || checksum.Algorithm != algorithm {
+			t.Fatalf("%s: status %s error %v", algorithm, res.Status, err)
+		}
+		if ranges := r.origin.seenRanges(); len(ranges) != 2 || ranges[1] != "bytes=0-" {
+			t.Fatalf("%s: the retry did not start from byte 0: %v", algorithm, ranges)
+		}
+		if st := r.durableState(); groupsVerified(st) != 0 {
+			t.Fatalf("%s: %d groups still verified after a checksum mismatch", algorithm, groupsVerified(st))
+		}
+		if _, ok := r.final(); ok {
+			t.Fatalf("%s: a file that failed its checksum got its final name", algorithm)
+		}
+	}
+}
+
+func TestAFileWithTheBSDSumOfItsSourceIsDoneAndKeepsItAsAFact(t *testing.T) {
 	r := newRig(t, largeContent())
-	r.req.Expected.MD5 = strings.Repeat("0", 32)
-	res, err := r.get(WithMaxAttempts(1))
-	var abandoned *AbandonedError
-	var checksum *ChecksumError
-	if !errors.As(err, &abandoned) || !errors.As(err, &checksum) || res.Status != model.StatusAbandoned {
-		t.Fatalf("status %s error %v", res.Status, err)
+	read, err := facts.Compute(context.Background(), bytes.NewReader(largeContent()), facts.Options{ComputeBSDSum: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if ranges := r.origin.seenRanges(); len(ranges) != 2 || ranges[1] != "bytes=0-" {
-		t.Fatalf("the retry did not start from byte 0: %v", ranges)
-	}
-	if st := r.durableState(); groupsVerified(st) != 0 {
-		t.Fatalf("%d groups still verified after a checksum mismatch", groupsVerified(st))
-	}
-	if _, ok := r.final(); ok {
-		t.Fatal("a file that failed its checksum got its final name")
+	r.req.Expected = verifier.Expected{BSDSum: read.BSDSum()}
+	for _, what := range []string{"downloaded", "read again"} {
+		res, err := r.get()
+		r.expectDone(res, err)
+		if got := res.Facts.BSDSum(); got != read.BSDSum() {
+			t.Errorf("%s: the facts have %q, and the source declares %q", what, got, read.BSDSum())
+		}
 	}
 }
 

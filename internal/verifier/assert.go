@@ -23,6 +23,7 @@ import (
 type Expected struct {
 	MD5    string
 	SHA256 string
+	BSDSum string
 	BLAKE3 string
 	Size   *int64
 	Reads  *int64
@@ -155,6 +156,7 @@ func integrityStage(res facts.Result, exp Expected, withHashes bool) []model.Ass
 	if withHashes {
 		check("MD5", exp.MD5, res.MD5Hex())
 		check("SHA-256", exp.SHA256, res.SHA256Hex())
+		check("BSD sum", exp.BSDSum, res.BSDSum())
 		check("BLAKE3", exp.BLAKE3, res.RootHex())
 	}
 	if exp.Size != nil {
