@@ -36,6 +36,7 @@ colligo/
 │   ├── request/      turns what the user typed into one request: paths, folders, list files, samplesheets, source references (§16 "Input"); reads no data file, only the first 64 KiB of a folder entry to tell data from clutter
 │   ├── samplesheet/  reads nf-core samplesheets (rnaseq and generic) and resolves their paths; never opens a data file
 │   ├── md5sum/       reads the MD5 list that comes with a download and finds the file that each line names (§16 "Input"); never opens a data file
+│   ├── listing/      the small file in which a source publishes the checksums of a folder, such as the `MD5SUMS` of GENCODE (§15)
 │   ├── render/       presentation of a report, apart from the checks: text, json, theme, format, progress (§16 "Text output")
 │   ├── lockfile/     reads and writes `colligo.lock`, the lock of an analysis (§13)
 │   ├── manifest/     the portable manifest of a study, its attestation, and the certificate of a file (§13)

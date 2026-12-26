@@ -4,17 +4,14 @@
 package gencode
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/listing"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
@@ -161,14 +158,15 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoTransport, Detail: "the adapter was built without a transport"}
 	}
 	dir := s.base.Join(nil, release.directory())
-	raw, err := s.get(ctx, dir.Join(nil, checksumFile), release)
+	list := listOf(release, s.maxResponse)
+	raw, err := list.Fetch(ctx, s.transport, dir.Join(nil, checksumFile), s.now())
 	if raw != nil {
 		fetched.Raw = append(fetched.Raw, *raw)
 	}
 	if err != nil {
 		return fetched, err
 	}
-	sums, issues := parseSums(raw.Body)
+	sums, issues := list.Read(raw.Body)
 	fetched.Issues = issues
 	if len(sums) == 0 {
 		if len(issues) == 0 {
@@ -246,7 +244,7 @@ func assemblyOf(fetched source.Fetched) string {
 		}
 	}
 	for _, raw := range fetched.Raw {
-		sums, _ := parseSums(raw.Body)
+		sums, _ := listOf(Release{}, 0).Read(raw.Body)
 		listed := make([]string, 0, len(sums))
 		for name := range sums {
 			listed = append(listed, name)
@@ -290,72 +288,6 @@ func fileFor(kind string, release Release, sums map[string]string) (string, bool
 	return want, ok
 }
 
-func parseSums(body []byte) (map[string]string, []model.ValidationIssue) {
-	sums := map[string]string{}
-	var issues []model.ValidationIssue
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	line := 0
-	for scanner.Scan() {
-		line++
-		text := strings.TrimRight(scanner.Text(), "\r")
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		m := md5Line.FindStringSubmatch(text)
-		switch {
-		case m == nil:
-			issues = append(issues, issue("md5sums_line_malformed", fmt.Sprintf("line %d is not an MD5 and a file name", line)))
-		case strings.ContainsAny(m[2], "/\\") || m[2] == "." || m[2] == "..":
-			issues = append(issues, issue("md5sums_name_unsafe", fmt.Sprintf("line %d names a file outside the release", line)))
-		case sums[m[2]] != "" && sums[m[2]] != m[1]:
-			issues = append(issues, issue("md5sums_name_repeated", fmt.Sprintf("line %d lists %s again with another MD5", line, m[2])))
-			delete(sums, m[2])
-		default:
-			sums[m[2]] = m[1]
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		issues = append(issues, issue("md5sums_line_malformed", fmt.Sprintf("line %d: %v", line+1, err)))
-	}
-	return sums, issues
-}
-
-func (s *Source) get(ctx context.Context, endpoint secret.Endpoint, release Release) (*model.RawResponse, error) {
-	resp, err := s.transport.Get(ctx, endpoint, &transport.ByteRange{End: -1})
-	if err != nil {
-		var missing *transport.NotFoundError
-		if errors.As(err, &missing) {
-			return nil, &model.NotFoundError{Source: sourceID, Accession: release.Label()}
-		}
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceUnavailable, Detail: "the transport failed", Err: err}
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, s.maxResponse+1))
-	if err != nil {
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceUnavailable, Detail: "the body could not be read", Err: err}
-	}
-	if int64(len(body)) > s.maxResponse {
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceTooLarge, Detail: fmt.Sprintf("the body exceeds %d bytes", s.maxResponse)}
-	}
-	raw := &model.RawResponse{
-		Source:      sourceID,
-		URL:         endpoint,
-		StatusCode:  resp.Status,
-		ContentType: resp.ContentType,
-		FetchedAt:   s.now().UTC(),
-		Body:        body,
-	}
-	whole := resp.Status == 200 || resp.Status == 206 && resp.Start == 0 && (resp.Total < 0 || resp.Total == int64(len(body)))
-	if !whole {
-		return raw, &model.SourceError{Source: sourceID, Kind: model.SourceUnexpectedStatus, Detail: fmt.Sprintf("the status is %d from byte %d", resp.Status, resp.Start)}
-	}
-	trimmed := bytes.TrimSpace(body)
-	if strings.Contains(strings.ToLower(resp.ContentType), "html") || bytes.HasPrefix(trimmed, []byte("<")) {
-		return raw, &model.SourceError{Source: sourceID, Kind: model.SourceNotTabular, Detail: "the body is html, expected MD5SUMS"}
-	}
-	return raw, nil
-}
-
-func issue(code, message string) model.ValidationIssue {
-	return model.ValidationIssue{Severity: model.Blocking, Code: code, Subject: checksumFile, Message: message}
+func listOf(release Release, limit int64) listing.List {
+	return listing.List{Source: sourceID, Accession: release.Label(), Name: secret.NewName(checksumFile), Code: "md5sums", Line: md5Line, Limit: limit}
 }
