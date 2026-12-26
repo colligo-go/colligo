@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"path"
 	"strings"
+
+	"github.com/colligo-go/colligo/internal/fsaccess"
 )
 
 // Endpoint wraps a URL. The query string never appears in String, GoString
@@ -25,12 +27,27 @@ func NewEndpoint(raw string) (Endpoint, error) {
 	return Endpoint{u: u}, nil
 }
 
+// Restrict returns e as one of a restricted study, which prints its host alone.
+func (e Endpoint) Restrict() Endpoint { return Endpoint{u: e.u, restricted: true} }
+
 func (e Endpoint) String() string {
+	if e.u != nil && e.restricted {
+		return e.u.Scheme + "://" + e.u.Host + "/[REDACTED]"
+	}
+	return e.address()
+}
+
+// Address returns the URL that the database of a study keeps, public or
+// restricted: without its query, user and fragment. As Raw of a Name, it needs
+// an fsaccess.FSAccess.
+func (e Endpoint) Address(fs fsaccess.FSAccess) string {
+	_ = fs
+	return e.address()
+}
+
+func (e Endpoint) address() string {
 	if e.u == nil {
 		return ""
-	}
-	if e.restricted {
-		return e.u.Scheme + "://" + e.u.Host + "/[REDACTED]"
 	}
 	redacted := *e.u
 	redacted.User = nil

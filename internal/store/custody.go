@@ -78,7 +78,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			&root, &at, &vsize, &mt, &inode, &supersedes, &f.LeftOut); err != nil {
 			return nil, err
 		}
-		if f.URL, err = secret.NewEndpoint(url); err != nil {
+		if f.URL, err = s.endpoint(url); err != nil {
 			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)
 		}
 		f.Status = model.Status(status)
@@ -102,7 +102,7 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 }
 
 func (s *Store) named(rel string) (name, path secret.Name, err error) {
-	name = s.root.Join(secret.NewName(rel))
+	name = s.root.Join(s.Conceal(secret.NewName(rel)))
 	path, err = name.Rel(s.root)
 	return name, path, err
 }
@@ -253,7 +253,7 @@ func (s *Store) Experiments(ctx context.Context) ([]ExperimentRecord, error) {
 		}
 		l := LeftOut{Run: name, Reason: reason}
 		if field == fileLeftOut {
-			l = LeftOut{File: s.root.Join(secret.NewName(name)).Base(), Reason: reason}
+			l = LeftOut{File: s.Conceal(s.root.Join(secret.NewName(name)).Base()), Reason: reason}
 		}
 		if i, ok := index[experiment]; ok {
 			out[i].LeftOut = append(out[i].LeftOut, l)

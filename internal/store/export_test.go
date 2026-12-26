@@ -19,6 +19,13 @@ func (r *Run) saveDiscrepancy(ctx context.Context, d Discrepancy) error {
 	})
 }
 
+func withPlatform(goos string) Option {
+	return func(o *options) error {
+		o.platform = goos
+		return nil
+	}
+}
+
 func withDetector(detect func(string) (Filesystem, error)) Option {
 	return func(o *options) error {
 		o.detect = detect

@@ -74,6 +74,7 @@ type Client struct {
 	observe        func(Signal)
 	spacing        *spacer
 	keys           []key
+	restricted     bool
 }
 
 var _ Transport = (*Client)(nil)
@@ -164,6 +165,9 @@ func parseTarget(endpoint secret.Endpoint) (*url.URL, error) {
 }
 
 func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRange) (*Response, error) {
+	if c.restricted {
+		endpoint = endpoint.Restrict()
+	}
 	target, err := parseTarget(endpoint)
 	if err != nil {
 		return nil, err

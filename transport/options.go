@@ -160,6 +160,15 @@ func WithKey(host, header string, value secret.Secret) Option {
 	}
 }
 
+// WithRestricted makes every error and every line of the log show the host alone
+// of what is asked, as a restricted study needs (CONFIDENTIALITY.md §5.5).
+func WithRestricted() Option {
+	return func(c *Client) error {
+		c.restricted = true
+		return nil
+	}
+}
+
 // WithObserver receives every sign of congestion the client sees before a
 // body: a 429 or 503, a timeout, a reset. It must not block.
 func WithObserver(observe func(Signal)) Option {
