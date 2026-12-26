@@ -319,11 +319,13 @@ func CheckRuns(decl Declaration, kept map[string]facts.Result) Report {
 }
 
 // Computed is a file whose facts were already taken, by the read that brought
-// it to disk. PairAs, when set, is the name it pairs under instead of Name.
+// it to disk. PairAs, when set, is the name it pairs under instead of Name, and
+// Format is what the source says, which counts when no extractor reads it.
 type Computed struct {
 	Name   secret.Name
 	Result facts.Result
 	PairAs secret.Name
+	Format string
 }
 
 // CheckComputedAgainstSource is CheckAgainstSource over facts already
@@ -336,7 +338,11 @@ func CheckComputedAgainstSource(files []Computed, decl Declaration, opts Options
 	links, expected := linkToSource(names, decl)
 	reports := make([]*FileReport, len(files))
 	for i, f := range files {
-		reports[i] = reportFromFacts(newReport(f.Name, StatusVerified), f.Result, expected[i], opts)
+		judged := opts
+		if format.Unread(f.Format) {
+			judged.Format = f.Format
+		}
+		reports[i] = reportFromFacts(newReport(f.Name, StatusVerified), f.Result, expected[i], judged)
 		reports[i].PairAs = f.PairAs
 	}
 	EvaluatePairs(reports)
@@ -417,7 +423,7 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 					Declared: declaredName(a), Observed: "absent", Detail: s.Accession}))
 				blocker = firstOf(blocker, diagnoses.SourceFileMissing)
 			default:
-				blocker = firstOf(blocker, failedAtOrAbove(linked[j].Assertions, model.Blocking))
+				blocker = firstOf(blocker, uncountable(linked[j].Assertions))
 			}
 		}
 		content, totals := contentAssertions(s, linked, blocker)
@@ -437,6 +443,13 @@ func (l sourceLinks) compare(reports []*FileReport, decl Declaration) *SourceRep
 		src.Runs = append(src.Runs, run)
 	}
 	return src
+}
+
+func uncountable(as []model.Assertion) string {
+	if slices.ContainsFunc(as, func(a model.Assertion) bool { return a.SkippedBy == NoExtractor }) {
+		return NoExtractor
+	}
+	return failedAtOrAbove(as, model.Blocking)
 }
 
 func condemn(accession string, as []model.Assertion, files []*FileReport) {

@@ -15,6 +15,7 @@ import (
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
@@ -382,7 +383,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), signalLines(r.Files))
+	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), unreadLines(unreadOf(r.Files)), signalLines(r.Files))
 	if n := counts[custody.CustodyAdopted]; n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
@@ -508,6 +509,16 @@ func uncomparedOf(files []custody.FileCustody) uncompared {
 		u.count(f.SourceChecksum())
 	}
 	return u
+}
+
+func unreadOf(files []custody.FileCustody) map[string]int {
+	formats := map[string]int{}
+	for _, f := range files {
+		if (f.Custody == custody.CustodyVerified || f.Custody == custody.CustodyAdopted) && format.Unread(f.Format) {
+			formats[f.Format]++
+		}
+	}
+	return formats
 }
 
 func (u uncompared) lines() []string {

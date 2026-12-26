@@ -265,17 +265,12 @@ func unsafeName(name secret.Name) string {
 }
 
 func requestFor(s model.Sample, a model.Artifact, name secret.Name) downloader.Request {
-	container, content := format.FromName(name)
-	declared := content
-	if container != format.ContainerNone {
-		declared = container
-	}
 	exp := verifier.Expected{MD5: a.MD5, SHA256: a.SHA256, BSDSum: a.BSDSum}
 	if a.Size > 0 {
 		size := a.Size
 		exp.Size = &size
 	}
-	return downloader.Request{URL: a.URL, Name: name, Format: declared, Expected: exp, Identify: s.Layout == "REFERENCE"}
+	return downloader.Request{URL: a.URL, Name: name, Format: format.Declared(name, a.Format), Expected: exp, Identify: s.Layout == "REFERENCE"}
 }
 
 func stillToWrite(fsys fsaccess.FS, plan []planned) (need int64, missing int, err error) {
@@ -305,7 +300,7 @@ func report(files []File, decl verifier.Declaration) verifier.Report {
 	var computed []verifier.Computed
 	for _, f := range files {
 		if f.Facts != nil {
-			computed = append(computed, verifier.Computed{Name: f.Name, Result: *f.Facts, PairAs: f.PairAs})
+			computed = append(computed, verifier.Computed{Name: f.Name, Result: *f.Facts, PairAs: f.PairAs, Format: f.Declared.Format})
 		}
 	}
 	return verifier.CheckComputedAgainstSource(computed, decl, verifier.Options{})

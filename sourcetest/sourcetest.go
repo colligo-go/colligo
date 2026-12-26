@@ -351,7 +351,7 @@ func Run(t *testing.T, c Case) {
 				t.Errorf("Resolve(%s) gave %d files (%v), and Fetch declared %d", s.Accession, len(resolved), err, len(s.Artifacts))
 			}
 			for _, a := range s.Artifacts {
-				if !format.Known(a.Format) {
+				if _, named := format.FromName(a.Name); a.Format == "" || named != "" && !format.Known(a.Format) {
 					t.Errorf("%s is of the format %q, which Colligo does not know", a.Name, a.Format)
 				}
 				if r.asked(a.URL) {

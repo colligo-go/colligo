@@ -26,6 +26,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/manifest"
@@ -767,6 +768,8 @@ type fileDoc struct {
 	Error          string       `json:"error,omitempty"`
 	Failed         []failedDoc  `json:"failed,omitempty"`
 	SourceChecksum string       `json:"source_checksum,omitempty"`
+	ContentChecked bool         `json:"content_checked"`
+	format         string
 	unconfirmed    bool
 }
 
@@ -861,6 +864,8 @@ func document(results []outcome, code int) fetchDoc {
 			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
 			if f.Status == model.StatusDone && f.Err == nil {
 				d.SourceChecksum = manifest.SourceChecksum(f.Declared.MD5, f.Declared.SHA256, f.Declared.BSDSum)
+				d.ContentChecked = !format.Unread(f.Declared.Format)
+				d.format = f.Declared.Format
 			}
 			if f.Err != nil {
 				d.Error = f.Err.Error()
@@ -968,6 +973,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			continue
 		}
 		var alone uncompared
+		unread := map[string]int{}
 		done, held, inferred := 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
@@ -975,6 +981,9 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 				held++
 			}
 			alone.count(f.SourceChecksum)
+			if format.Unread(f.format) {
+				unread[f.format]++
+			}
 			little.count(f.SourceChecksum)
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
@@ -1031,7 +1040,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = slices.Concat(lines, problems, alone.lines(), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
+			lines = slices.Concat(lines, problems, alone.lines(), unreadLines(unread), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
 				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
 			}

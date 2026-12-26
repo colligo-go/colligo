@@ -246,7 +246,7 @@ func quoted(from secret.Name, text string) string {
 
 func structureStage(file secret.Name, res facts.Result, declared, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
-	if unread(declared) {
+	if format.Unread(declared) {
 		content = nil
 	}
 	whole := confirmedBy != "" || container.endsWhole()
@@ -308,8 +308,6 @@ func commonMistake(content string) (id, label string, mistaken bool) {
 	return "", "", false
 }
 
-func unread(declared string) bool { return declared != "" && !format.Known(declared) }
-
 func unreadStage(res facts.Result, declared string) []model.Assertion {
 	_, _, recognised := commonMistake(declared)
 	switch {
@@ -322,7 +320,7 @@ func unreadStage(res facts.Result, declared string) []model.Assertion {
 }
 
 func formatStage(res facts.Result, declared string) []model.Assertion {
-	if unread(declared) {
+	if format.Unread(declared) {
 		return unreadStage(res, declared)
 	}
 	var out []model.Assertion

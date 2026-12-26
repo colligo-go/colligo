@@ -90,3 +90,6 @@ func Known(label string) bool {
 	_, ok := Lookup(label)
 	return ok
 }
+
+// Unread tells a format that someone declares and no extractor reads.
+func Unread(label string) bool { return label != "" && !Known(label) }

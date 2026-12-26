@@ -116,7 +116,7 @@ Cost, stated precisely: for BGZF, BAM and CRAM there is an end marker, when the 
 | fasta       | `>`             | last line ends in a line break, or something else shows the file is whole (below); no name given to two sequences; `;` comment line rejected; UTF-8 BOM at the start rejected |
 | gtf / gff3  | text            | every feature line up to `##FASTA` has 9 tab-separated fields; last line as in fasta; UTF-8 BOM at the start rejected                       |
 
-No other format has a validator. BAM and CRAM are recognised and named (`input_alignment`), and what is neither one of them nor of the table is `format_unknown`: VCF, HDF5, RDS and tables. `check` calls none of them `verified`. `adopt` takes them under custody by their hashes, and checks the gzip or the BGZF around them.
+No other format has a validator. BAM and CRAM are recognised and named (`input_alignment`), and what is neither one of them nor of the table is `format_unknown`: VCF, HDF5, RDS and tables. `check` calls none of them `verified`. `adopt` takes them under custody by their hashes, and checks the gzip or the BGZF around them; `fetch` does the same when the source says that the file is of a format without a validator (SPEC §16, "A format that Colligo does not read").
 
 The declared format comes from the source, or from `--format`. Inferred from the extension → `confidence = inferred` and `advisory`.
 

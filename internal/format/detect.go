@@ -129,3 +129,16 @@ func FromName(name secret.Name) (container, content string) {
 	}
 	return container, content
 }
+
+// Declared is the format that a file is held to: the one that its source says,
+// when no extractor reads it, such as bam, or else the one that its name says.
+func Declared(name secret.Name, said string) string {
+	if Unread(said) {
+		return said
+	}
+	container, content := FromName(name)
+	if container != ContainerNone {
+		return container
+	}
+	return content
+}

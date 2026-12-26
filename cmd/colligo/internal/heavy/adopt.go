@@ -258,6 +258,17 @@ type adoptDoc struct {
 	ExitCode      int                   `json:"exit_code"`
 }
 
+func unreadLines(formats map[string]int) []string {
+	n := 0
+	for _, files := range formats {
+		n += files
+	}
+	if n == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("  ! %d %s in a format colligo does not read (%s): only the hashes are kept, and the content was not checked", n, plural(n, "file is", "files are"), strings.Join(slices.Sorted(maps.Keys(formats)), ", "))}
+}
+
 func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fetchSettings) error {
 	if s.jsonOut {
 		doc := adoptDoc{SchemaVersion: 1, Source: req.Source, Experiment: req.Experiment, Counts: res.Counts(), Files: []adoptedFileDoc{}, Duplicates: duplicateDocs(res.Duplicates), ExitCode: code}
@@ -287,13 +298,7 @@ func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fe
 				unread[f.Format]++
 			}
 		}
-		if len(unread) > 0 {
-			n := 0
-			for _, files := range unread {
-				n += files
-			}
-			lines = append(lines, fmt.Sprintf("  ! %d %s in a format colligo does not read (%s): only the hashes are kept, and the content was not checked", n, plural(n, "file is", "files are"), strings.Join(slices.Sorted(maps.Keys(unread)), ", ")))
-		}
+		lines = append(lines, unreadLines(unread)...)
 		if n := res.Counts()[adopt.Adopted]; n > 0 {
 			lines = append(lines, fmt.Sprintf("  ! %d %s no MD5 to compare with: colligo can tell from now on whether %s, and not that %s whole", n, plural(n, "file has", "files have"), plural(n, "it changes", "they change"), plural(n, "it arrived", "they arrived")))
 		}

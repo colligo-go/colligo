@@ -429,11 +429,7 @@ func declaredFormat(f store.FileRecord) string {
 	if f.Origin == store.OriginAdopted {
 		return f.Format
 	}
-	container, content := format.FromName(f.Name)
-	if container != format.ContainerNone {
-		return container
-	}
-	return content
+	return format.Declared(f.Name, f.Format)
 }
 
 func expected(d store.Declared) verifier.Expected {

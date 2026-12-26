@@ -368,10 +368,26 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("%s not known", v.Format())
 		}
 	}
-	if Known("nope") {
-		t.Error("nope known")
+	if Known("nope") || !Unread("nope") || Unread("") || Unread(ContentFastq) {
+		t.Error("nope known, or a format that is said to be unread and is read")
 	}
 	var _ model.Fact
+}
+
+func TestAFileIsHeldToTheFormatOfItsNameUnlessNoExtractorReadsWhatItsSourceSays(t *testing.T) {
+	for _, c := range []struct{ name, said, want string }{
+		{"x.fastq.gz", ContentFastq, ContainerGzip},
+		{"x.fastq", ContentFastq, ContentFastq},
+		{"x.fa.bgz", "", ContainerBgzf},
+		{"x.lib.gz", ContentFasta, ContainerGzip},
+		{"x.hmm.gz", "hmm", "hmm"},
+		{"x.bam", "bam", "bam"},
+		{"x.bam", "", ""},
+	} {
+		if got := Declared(secret.NewName(c.name), c.said); got != c.want {
+			t.Errorf("%s, said to be %q, is held to %q, want %q", c.name, c.said, got, c.want)
+		}
+	}
 }
 
 func TestBGZFTailIsFoundWhateverTheWriteSplit(t *testing.T) {
