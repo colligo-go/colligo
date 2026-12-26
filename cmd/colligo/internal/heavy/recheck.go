@@ -1,6 +1,7 @@
 package heavy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,8 +52,9 @@ exit codes:
   2  fatal: a source could not be read, or the database failed
   3  blocking: a source withdrew or no longer lists a run, or declares other
      files or another content; a run does not fit the type or the chemistry
-     declared; a file that the source declares is not downloaded; nothing could
-     be asked; or the clock is behind the last event of the study
+     declared, or is there beside the one that took its place; a file that the
+     source declares is not downloaded; nothing could be asked; or the clock is
+     behind the last event of the study
   4  interrupted: what the sources already asked said is recorded
 
 flags:
@@ -228,7 +230,7 @@ func emitRecheck(w io.Writer, results []outcome, notAsked []string, code int, s 
 		if e.SourceSet != nil {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message)
 		}
-		lines = slices.Concat(lines, others, untoldLines(e.Untold), leftOutLines(e.LeftOut))
+		lines = slices.Concat(lines, others, untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 	}
 	if !s.quiet {
 		for _, token := range notAsked {
@@ -254,12 +256,12 @@ func recheckVerdict(doc recheckDoc, permissive bool) string {
 		exit += " (--permissive)"
 	}
 	var left []manifest.LeftOut
-	failed, gone, misdeclared, changed, incomplete := false, false, false, false, false
+	decision, failed, gone, changed, incomplete := "", false, false, false, false
 	for _, e := range doc.Experiments {
 		left = append(left, e.LeftOut...)
 		failed = failed || e.Error != ""
 		gone = gone || len(e.Unlisted)+len(e.Undeclared) > 0 || slices.ContainsFunc(e.Failed, func(f failedRunDoc) bool { return f.ID == diagnoses.SourceStatus })
-		misdeclared = misdeclared || e.misdeclared()
+		decision = cmp.Or(decision, e.decision())
 		changed = changed || e.SourceSet != nil || slices.ContainsFunc(e.Files, func(f fileDoc) bool { return f.Status == model.StatusDone && f.Error != "" })
 		incomplete = incomplete || !e.Complete
 	}
@@ -272,8 +274,10 @@ func recheckVerdict(doc recheckDoc, permissive bool) string {
 		return "✗ NOTHING ASKED  no experiment of the study came from colligo fetch  " + exit
 	case gone:
 		return "✗ CHANGED  a source withdrew, or no longer lists, part of what the study holds; to go on without it, name it in left_out, as colligo fetch -h shows  " + exit
-	case misdeclared:
-		return "✗ NOT AS DECLARED  " + correctDeclaration + "  " + exit
+	case decision == correctDeclaration:
+		return "✗ NOT AS DECLARED  " + decision + "  " + exit
+	case decision != "":
+		return "✗ CHANGED  " + decision + "  " + exit
 	case changed:
 		return "✗ CHANGED  a source declares other files, or another content, than it did; colligo fetch downloads what is new  " + exit
 	case incomplete:

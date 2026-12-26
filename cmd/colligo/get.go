@@ -25,7 +25,6 @@ import (
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
-	"github.com/colligo-go/colligo/source/ena"
 	"github.com/colligo-go/colligo/transport"
 )
 
@@ -57,7 +56,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		return verifier.ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(stderr, "colligo get: give one accession, such as PRJEB12345, ena:SRR1234567 or an ENA address")
+		fmt.Fprintln(stderr, "colligo get: give one accession, such as PRJEB12345, ena:SRR1234567 or ENCSR000AEM, or the address of its page")
 		return verifier.ExitUsage
 	}
 	if s.jobs < 1 {
@@ -84,7 +83,7 @@ func runGet(args []string, stdout, stderr io.Writer, net transport.Transport) in
 		screen = bar
 	}
 	log := s.presentation.logger(screen)
-	net, limiter, err := doors.Network(net, []source.Source{ena.New()}, log)
+	net, limiter, err := doors.Network(net, []source.Source{doors.Adapter(ref.ID, nil)}, log)
 	if err != nil {
 		fmt.Fprintf(stderr, "colligo: %v\n", err)
 		return verifier.ExitFatal
@@ -140,7 +139,7 @@ func getSourceFailed(ref request.SourceRef, err error, stderr io.Writer) int {
 	}
 	var bad *model.SourceError
 	if errors.As(err, &bad) && bad.Kind == model.SourceInvalidAccession {
-		fmt.Fprintf(stderr, "colligo get: %q is not an %s accession\n", ref.Accession, ref.ID)
+		fmt.Fprintf(stderr, "colligo get: %q: %s\n", ref.Accession, bad.Detail)
 		return verifier.ExitUsage
 	}
 	fmt.Fprintf(stderr, "colligo get: %v\nnothing was downloaded\n", err)

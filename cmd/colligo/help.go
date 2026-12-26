@@ -30,11 +30,12 @@ type helpText struct {
 
 var helpTexts = map[string]helpText{
 	"check": {
-		does: "Reads each file once and says whether the data is what it should be: complete, well formed, and the mates of a pair agree.\nWith --source it also compares the files with what the archive declares for them.",
+		does: "Reads each file once and says whether the data is what it should be: complete, well formed, and the mates of a pair agree.\nWith --source it also compares the files with what ENA or ENCODE declares for them.",
 		examples: []string{
 			"colligo check .                          check every data file of this folder",
 			"colligo check --source ena .             compare them with ENA; the accession is deduced from the file names",
 			"colligo check --source https://www.ebi.ac.uk/ena/browser/view/DRR021374 .",
+			"colligo check --source encode:ENCSR000AEM .",
 			"colligo check --files-from files.txt     check the files listed one per line",
 			"find . -name '*.fastq.gz' | colligo check --files-from -",
 			"colligo check --samplesheet samples.csv  check an nf-core samplesheet against the files it lists",
@@ -59,10 +60,11 @@ var helpTexts = map[string]helpText{
 		},
 	},
 	"get": {
-		does: "Downloads the FASTQ files an accession lists (a run, an experiment, a sample or a study of the ENA, or a series or sample of GEO),\nchecks each one as it arrives against the size, MD5 and counts ENA declares, and writes samplesheet.csv for nf-core/rnaseq and\ncolligo.lock. The samplesheet of a series or sample of GEO names each run by its GSM, so the pipeline joins the runs of one sample.\nA new run resumes where the last one stopped and reads every finished file again. Without every file done, it writes neither,\nunless --permissive.",
+		does: "Downloads the FASTQ files an accession lists (a run, an experiment, a sample or a study of the ENA, a series or sample of GEO, or an\nexperiment of ENCODE), checks each one as it arrives against the size, MD5 and counts its source declares, and writes samplesheet.csv\nfor nf-core/rnaseq and colligo.lock. The samplesheet of a series or sample of GEO names each run by its GSM, so the pipeline joins the\nruns of one sample. A new run resumes where the last one stopped and reads every finished file again. Without every file done, it\nwrites neither, unless --permissive.",
 		examples: []string{
 			"colligo get PRJEB12345                    download a study into this folder",
 			"colligo get GSE12345                      download the runs of a GEO series",
+			"colligo get ENCSR000AEM                   download the runs of an experiment of ENCODE",
 			"colligo get --dir reads ena:SRR1234567    one run into reads/",
 			"colligo get --permissive PRJEB12345       keep the samplesheet of the runs that are done",
 			"colligo check --samplesheet samplesheet.csv --source ena:PRJEB12345   check what get wrote, later",
