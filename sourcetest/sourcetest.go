@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/colligo-go/colligo/internal/format"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
@@ -289,7 +290,7 @@ func Run(t *testing.T, c Case) {
 		var g errgroup.Group
 		results := make([]source.Fetched, 4)
 		for i := range results {
-			g.Go(func() error {
+			guard.Go(&g, func() error {
 				f, err := adapter.Fetch(context.Background(), c.Found)
 				results[i] = f
 				return err

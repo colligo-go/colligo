@@ -19,6 +19,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/samplesheet"
 	"github.com/colligo-go/colligo/internal/verifier"
@@ -150,11 +151,11 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 	if err != nil {
 		return Result{}, err
 	}
-	guard := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
-	if err := guard.Check(); err != nil {
+	space := downloader.NewSpaceGuard(opts.FS, within(opts.Dir, SamplesheetName), need, opts.Logger)
+	if err := space.Check(); err != nil {
 		return Result{}, err
 	}
-	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(guard)}
+	own := []downloader.Option{downloader.WithFS(opts.FS), downloader.WithLogger(opts.Logger), downloader.WithSpaceGuard(space)}
 	if opts.Progress != nil {
 		var done atomic.Int64
 		own = append(own, downloader.WithProgress(func(n int64) { opts.Progress(done.Add(n), need) }))
@@ -171,7 +172,7 @@ func Download(ctx context.Context, net transport.Transport, decl verifier.Declar
 		if p.file.Err != nil {
 			continue
 		}
-		g.Go(func() error {
+		guard.Go(&g, func() error {
 			res, err := d.Get(ctx, p.request, journalFor(opts, p.file))
 			p.file.Status, p.file.Err, p.file.Assertions = res.Status, err, res.Assertions
 			opts.Logger.Debug("file finished", logf.Name("file", p.file.Name), logf.Str("status", string(res.Status)), logf.Err(err))

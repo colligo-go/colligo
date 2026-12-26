@@ -251,6 +251,45 @@ func TestNoInitFunctions(t *testing.T) {
 	}
 }
 
+func TestNoWorkerEndsTheProgramWithThePanicOfAFile(t *testing.T) {
+	root := filepath.Join("..", "..")
+	own := []string{"internal/guard/guard.go", "internal/store/writer.go"}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git") {
+			return fs.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.GoStmt:
+				t.Errorf("%s starts a goroutine of its own: use guard.Go in an errgroup", rel)
+			case *ast.SelectorExpr:
+				if on, ok := n.X.(*ast.Ident); n.Sel.Name == "Go" && !(ok && on.Name == "guard") && !slices.Contains(own, filepath.ToSlash(rel)) {
+					t.Errorf("%s starts a worker that a panic leaves with its message: use guard.Go", rel)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWorkflowsRunBuiltPrograms(t *testing.T) {
 	workflows, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
 	if err != nil || len(workflows) == 0 {

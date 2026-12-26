@@ -17,6 +17,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -161,7 +162,7 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Workers, 1))
 	for i, f := range files {
-		g.Go(func() error {
+		guard.Go(g, func() error {
 			out, err := take(gctx, st, run, ids[i], f)
 			if err != nil {
 				return err

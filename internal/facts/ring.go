@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
+
+	"github.com/colligo-go/colligo/internal/guard"
 )
 
 type chunk struct {
@@ -73,10 +75,10 @@ func (r *ring) run(ctx context.Context, src io.Reader, first *chunk, consumers [
 	}
 	for i, fn := range consumers {
 		in := r.outs[i]
-		g.Go(func() error { return fn(ctx, in, r.release) })
+		guard.Go(g, func() error { return fn(ctx, in, r.release) })
 	}
 	var total int64
-	g.Go(func() error {
+	guard.Go(g, func() error {
 		defer func() {
 			for _, out := range r.outs {
 				close(out)

@@ -18,6 +18,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -192,7 +193,7 @@ func Verify(ctx context.Context, st *store.Store, run *store.Run, opts Options) 
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Workers)
 	for i, f := range held {
-		g.Go(func() error {
+		guard.Go(g, func() error {
 			out, err := verifyFile(gctx, st, run, f, found[f.ID], modes[i])
 			res.Files[i] = out
 			return err

@@ -12,6 +12,7 @@ import (
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/identity"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
@@ -147,7 +148,7 @@ func checkFiles(ctx context.Context, names []secret.Name, opts Options, expected
 		if expected != nil {
 			fileOpts.Expected = expected[i]
 		}
-		g.Go(func() error {
+		guard.Go(g, func() error {
 			rep, err := CheckFile(gctx, name, fileOpts)
 			reports[i] = rep
 			return err

@@ -11,6 +11,7 @@ import (
 
 	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/fsaccess"
+	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/lockfile"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
@@ -99,7 +100,7 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Jobs, 1))
 	for i, f := range m.Files {
-		g.Go(func() (err error) {
+		guard.Go(g, func() (err error) {
 			out.Files[i], read[i], err = attestFile(gctx, name, files[i], f, opts.Progress)
 			return err
 		})
