@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+There is no 0.5.0: this version has slices 5 and 6.
+
 ### Added
 
 - A study of restricted data: with `classification = "restricted"` in any `[sources.<id>]`, every command of a study works on data of controlled access, such as files of dbGaP or of a hospital taken with `colligo adopt`. Each name, sample and accession is shown as an opaque id, the same one every time, and the answers of the source are not kept. The folder has to be yours alone (`chmod 700`) and in none that a program copies to a cloud: colligo refuses it otherwise, exit 1. `--allow-insecure-permissions` and `--allow-synced-path` go on, and the run records it. `COLLIGO_SYNC_DIRS` names other folders that are copied. `--debug` and `colligo lock` are refused there. Not on native Windows.
@@ -312,7 +316,8 @@ First release: slices 0 and 1, the light door. One command, no database, no conf
 - A performance baseline on a documented reference machine: a full `check` of a `.fastq.gz` at 106% of pure-Go gunzip (target 110%), and the three hashes at 110% of the slowest one alone (target 120%), measured as the median of 5 runs under recorded conditions.
 - Continuous integration on every pull request (gitleaks, gofmt, vet, `noleak`, `go test -race` with the Python verifier and `b3sum` required) plus a weekly job with the slow tests and 30 minutes of fuzzing per target.
 
-[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/colligo-go/colligo/compare/v0.4.0...v0.6.0
 [0.4.0]: https://github.com/colligo-go/colligo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/colligo-go/colligo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/colligo-go/colligo/compare/v0.1.0...v0.2.0
