@@ -60,7 +60,7 @@ var explanations = map[string]Explanation{
 	StructureInvalid: {
 		Means:   "The file is the right kind of file, but its inside is broken: it ends too early or holds damaged records.",
 		Why:     "Usually an interrupted download or copy, a disk that filled up while writing, or a compression error. Many tools accept such a file silently and give results that look fine but rest on part of the data.",
-		Do:      "Download or copy the file again. Do not analyse the damaged one. A FASTA or a GTF whose last line has no line break fails too, because a file cut in the middle of a line looks the same: if you made the file and know it is whole, add the line break with 'echo >> file.fa'. So does a file of the PDB without its END record, or a CIF without the # that ends each of its other categories.",
+		Do:      "Download or copy the file again. Do not analyse the damaged one. A FASTA or a GTF whose last line has no line break fails too, because a file cut in the middle of a line looks the same: if you made the file and know it is whole, add the line break with 'echo >> file.fa'. So does a FASTQ with a read on more than one line, which the format allows: 'seqkit seq file.fastq' writes each read on four. So does a file of the PDB without its END record, or a CIF without the # that ends each of its other categories.",
 		Confirm: "For a gzip file, 'gzip -t file.gz' prints an error such as 'unexpected end of file' when it is cut. For FASTQ, the number of lines must be a multiple of 4: 'zcat file.gz | wc -l'.",
 	},
 	SequenceNameRepeated: {

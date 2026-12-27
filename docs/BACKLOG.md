@@ -163,6 +163,16 @@ Unlocks when: a real study begins from the matrix of a series, and not from its 
 
 ---
 
+## A FASTQ with a read on more than one line
+
+The format allows the sequence and the quality of a read to be broken into lines, as in a FASTA, and `check` calls such a file `structure_invalid`, exit 3, though nothing is wrong with it. Seen on 2026-12-26, with a file made by hand: `fastq_info` 0.25.3 and FastQC 0.13.0 refuse it too, and `seqkit` 2.14.0 and `fqtools` 2.0 read it. None of the real files of `VALIDATION.md` is like that.
+
+Status: a quality line may begin with `@`, so only the length of the sequence says where a read ends, and the parser that is fast because it looks for four lines would need a second path. The set of files of Cock et al. (2010), which the paper of fqtools used (`RELATED.md` §4), is the test for it.
+
+Unlocks when: a real file arrives with its reads broken into lines.
+
+---
+
 ## A path for small files
 
 One hash and no tree for the files of KB to MB of `tabular` (`DESIGN.md` §4). Most of it is there already: a file of up to 8 MiB has no outboard, and the read takes no 8 MiB buffer for it (SPEC §7). On 2026-12-25, with the files in memory, 10,000 FASTA of 2 kB took 2 s in `check --md5sum`, 12 s in `adopt` and 6 s in `verify --deep`.

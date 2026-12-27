@@ -52,6 +52,7 @@ func TestFastqEdgeCases(t *testing.T) {
 		{"cut inside a header", "@r1\nAC\n+\nII\n@r", false, 0},
 		{"empty sequence and empty quality", "@r1\n\n+\n\n", true, 1},
 		{"header only", "@r1\n", false, 0},
+		{"a read broken into lines", "@r1\nACGT\nAC\n+\nIIII\nII\n", false, 0},
 		{"UTF-8 BOM before the first header", "\xef\xbb\xbf@r1\nAC\n+\nII\n", false, 0},
 	}
 	for _, tc := range cases {
