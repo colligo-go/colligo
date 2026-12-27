@@ -36,7 +36,7 @@ func TestASuspectFileKeepsItsCustodyAndItsStudyComplete(t *testing.T) {
 	}
 }
 
-func TestAFileOfAnotherIndividualIsInvalidWhateverConfirmedIt(t *testing.T) {
+func TestAFileOfAnotherIndividualIsInvalidUntilWhoSaidItTakesItBack(t *testing.T) {
 	s := fetched(t)
 	s.signal(big, store.SignalIdentityConfirmed, "ngscheckmate", `{}`)
 	r := s.status(StatusOptions{})
@@ -44,11 +44,11 @@ func TestAFileOfAnotherIndividualIsInvalidWhateverConfirmedIt(t *testing.T) {
 		t.Fatalf("an identity that was confirmed: %+v", f)
 	}
 	s.signal(big, store.SignalIdentityMismatch, "somalier", `{"relatedness":0.02}`)
-	s.signal(big, store.SignalIdentityConfirmed, "somalier", `{}`)
+	s.signal(big, store.SignalIdentityConfirmed, "ngscheckmate", `{}`)
 	r = s.status(StatusOptions{})
 	f := custodyByPath(r)[big]
 	if f.Custody != CustodyInvalid || f.Current || !strings.Contains(f.Reason, "somalier") || !strings.Contains(f.Reason, `{"relatedness":0.02}`) {
-		t.Fatalf("%+v", f)
+		t.Fatalf("one tool answered for another: %+v", f)
 	}
 	if r.Incomplete() != "a file failed a check" || r.ExitCode(true) != verifier.ExitIncomplete || r.ExitCode(false) != verifier.ExitOK {
 		t.Fatalf("exit %d and %d: %s", r.ExitCode(true), r.ExitCode(false), r.Incomplete())
@@ -56,6 +56,12 @@ func TestAFileOfAnotherIndividualIsInvalidWhateverConfirmedIt(t *testing.T) {
 	var status string
 	if err := s.query(`SELECT status FROM files WHERE path = ?`, big).Scan(&status); err != nil || status != "done" {
 		t.Fatalf("a signal wrote the status of the file: %q (%v)", status, err)
+	}
+
+	s.signal(big, store.SignalIdentityConfirmed, "somalier", `{"relatedness":0.99}`)
+	r = s.status(StatusOptions{})
+	if f := custodyByPath(r)[big]; f.Custody != CustodyVerified || !f.Current || !r.Complete() || r.ExitCode(true) != verifier.ExitOK {
+		t.Fatalf("a mismatch that was taken back: %+v, %s", f, r.Incomplete())
 	}
 }
 

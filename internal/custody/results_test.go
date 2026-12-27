@@ -128,6 +128,19 @@ func TestAResultIsStaleWhenAnInputOfItNoLongerHolds(t *testing.T) {
 	}
 }
 
+func TestAResultHoldsAgainOnceTheMismatchOfItsInputIsTakenBack(t *testing.T) {
+	s := fetched(t)
+	s.results()
+	s.signal(big, store.SignalIdentityMismatch, "somalier", `{}`)
+	if got := unprocessedOf(s.status(StatusOptions{Results: qc}))[single]; !strings.Contains(got, "stale value for mapped, assigned") {
+		t.Fatalf("a result of another individual: %q", got)
+	}
+	s.signal(big, store.SignalIdentityConfirmed, "somalier", `{}`)
+	if got := unprocessedOf(s.status(StatusOptions{Results: qc}))[single]; got != "" {
+		t.Fatalf("a mismatch that was taken back: %q", got)
+	}
+}
+
 func TestAResultIsStaleThroughTheResultsItWasMadeFrom(t *testing.T) {
 	a, b, c := store.Result{Table: "t", Record: "a"}, store.Result{Table: "t", Record: "b"}, store.Result{Table: "t", Record: "c"}
 	edges := []store.Edge{

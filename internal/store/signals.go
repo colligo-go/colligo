@@ -19,15 +19,16 @@ type Signal struct {
 	At     string
 }
 
-// Signals returns the signals on each content, by its BLAKE3 root, and of the
-// ones a source repeated only the last. Scribo may never have left any.
+// Signals returns the signals on each content, by its BLAKE3 root, that count
+// (CONTRACT.md §4): of each source, its last suspicion and its last word on the
+// identity. Scribo may never have left any.
 func (s *Store) Signals(ctx context.Context) (map[string][]Signal, error) {
 	exists, err := tableExists(ctx, s.db, "input_signals")
 	if err != nil || !exists {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT input_root, signal, source, detail, created_at FROM input_signals
-		WHERE id IN (SELECT max(id) FROM input_signals GROUP BY input_root, signal, source) ORDER BY id`)
+		WHERE id IN (SELECT max(id) FROM input_signals GROUP BY input_root, source, signal = 'suspect') ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

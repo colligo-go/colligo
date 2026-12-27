@@ -4,12 +4,13 @@ Shared normative document. An identical copy lives in `Colligo/docs/CONTRACT.md`
 
 This document defines everything the two tools write or read in common in the same database. Outside it, each one owns its own tables and neither writes to the other's tables.
 
-Contract version: **3**.
+Contract version: **4**.
 
 No version has changed a table yet, so a database written under an older one needs no migration.
 
 - **Version 2** lists in §3 every column of `files` that Scribo reads (the sample, the status and the verification baseline, besides the root and the path) and says in §6 how a file root maps to the status of the rows that hold it. A tool of version 1 that does not read `files.status` misses the invalidations of §6.
 - **Version 3** names the local filesystems of §2 instead of the network ones; lists in §3 every table Colligo creates, the columns Scribo reads to know a suppressed run and to pair FASTQs, and the accession as the name of a sample in a result; and says which edges of `result_inputs` are current and how a result used as an input is written down (§3), so that §6 can say when a result stops being stale and when a change in one result reaches the ones built on it. Nothing had been written to `result_inputs` before this version.
+- **Version 4** says in §4 which signals on a content count, so that a tool can take back an `identity_mismatch` that was wrong, and in §3 where Scribo reads whether a study is restricted. A tool of version 3 goes on telling a mismatch that was taken back.
 
 ---
 
@@ -94,6 +95,10 @@ Colligo's `samples` table is the source of sample identity. Scribo reads: `id`, 
 - What a result carries is the `accession`, never the `id`: the `id` is a hash that only Colligo uses, while the accession is the name the samplesheet gives the sample, and so the one the pipeline and MultiQC give back. The same accession in two experiments is one sample.
 - `source_status` is the status of the accession at its source, as the source writes it, from the last time Colligo asked. NULL means that the source gives none. Any other value than `public`, in any letter case, means that the source withdrew the data (§6).
 
+### `study_meta` — owner: Colligo
+
+Scribo reads the row whose `key` is `classification`: its `value`, a BLOB, holds the text `public` or `restricted`. A study is public only when it says `public`; one that says nothing is taken for restricted.
+
 ### `files` and `facts` — owner: Colligo
 
 Scribo reads, from `files`, `blake3_root`, `path`, `sample_id`, `format`, `pair_id`, `status` and the verification baseline (`verified_size`, `verified_mtime`, `verified_inode`), and the facts of `facts` indexed by root. This is how a result is linked to a verified input and how the input × result invariants (§5) obtain, for example, the input's read count.
@@ -159,6 +164,8 @@ CREATE INDEX IF NOT EXISTS idx_input_signals_root ON input_signals(input_root);
 
 The original custody state is never overwritten. A signal is one more assertion, with a declared source, in the same logic of declared against observed.
 
+Of what each `source` said of a content, two signals count, by the highest `id`: its last `suspect`, and its last word on the identity, `identity_confirmed` or `identity_mismatch`. A tool that compares the samples again and finds them right leaves an `identity_confirmed`, and its own `identity_mismatch` of before no longer counts. It takes back nothing that another source said: while the last word of any source is `identity_mismatch`, the assertion fails. No signal takes back a `suspect`.
+
 ---
 
 ## 5. Input × result invariants
@@ -180,7 +187,7 @@ Scribo evaluates rules that link a result value to the facts of the inputs. Mini
 
 Nodes: file roots, result records and accessions. Edges: the current edges of `result_inputs` (result → input, §3) and Colligo's file → sample → accession relation.
 
-A result is **stale** if any node reachable from it is invalidated: a `stale`, `invalid` or `superseded` file; an accession the source withdrew (`source_status`, §3); an `identity_mismatch` signal; a result that changed after it was used, which is one whose record has a row in its `{table}_history` with an `id` greater than the one in the edge; or a result that is itself stale. Staleness is reachability in the graph, computed on demand, never stored as a column.
+A result is **stale** if any node reachable from it is invalidated: a `stale`, `invalid` or `superseded` file; an accession the source withdrew (`source_status`, §3); an `identity_mismatch` signal that counts (§4); a result that changed after it was used, which is one whose record has a row in its `{table}_history` with an `id` greater than the one in the edge; or a result that is itself stale. Staleness is reachability in the graph, computed on demand, never stored as a column.
 
 Edges belong to a field, so a field is stale by its own edges and a record is stale when one of its fields is. A field stops being stale when it is written again from inputs that are not invalidated: the edges of that write become the current ones, and the old inputs are no longer reachable.
 
@@ -198,4 +205,4 @@ A file root is invalidated when **any** row of `files` with that root has status
 
 - **Scrub priority.** Colligo orders the scrub by number of dependent results (distinct records in `result_inputs`), then by `last_verified_at`.
 - **Garbage collection.** Colligo's `gc` (postponed, see Colligo's `BACKLOG.md`) uses `result_inputs` to tell an unused file, a regenerable file and an irreplaceable file apart.
-- **Failure corpus.** `reconciled` rows, invariant violations and `suspect` signals are exportable (`scribo export-signals`) as cases for Colligo's `FAILURES.md` (planned; the file does not exist yet).
+- **Failure corpus.** `reconciled` rows, invariant violations and `suspect` signals can be exported (`scribo export-signals`, postponed, see Scribo's `BACKLOG.md`) as cases for Colligo's `FAILURES.md` (planned; the file does not exist yet).

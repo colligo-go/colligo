@@ -184,6 +184,11 @@ func TestStatusSaysWhatScriboObservedOfAFileAfterThePipeline(t *testing.T) {
 	if code, stdout, _ := c.lock("--config", c.conf, "--out", filepath.Join(c.dir, "colligo.lock")); code != verifier.ExitIncomplete || !strings.Contains(stdout, "✗ "+mate+"  invalid: its content is the one verified, but its results are not of the individual") {
 		t.Errorf("lock: exit %d\n%s", code, stdout)
 	}
+
+	signal("_1", store.SignalIdentityConfirmed, "somalier", `{"relatedness":0.99}`)
+	if code, stdout, _ := c.status("--config", c.conf, "--require-complete"); code != verifier.ExitOK || !strings.HasSuffix(stdout, want) {
+		t.Errorf("a mismatch that was taken back: exit %d\n%s", code, stdout)
+	}
 }
 
 func TestASetThatTheSourceChangedIsCompleteOnceItWasAskedAgain(t *testing.T) {
