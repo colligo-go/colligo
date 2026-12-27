@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,16 +60,21 @@ func outOfReach(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
 }
 
-func interruptedHere(req *http.Request) (*http.Response, error) {
-	self, err := os.FindProcess(os.Getpid())
-	if err == nil {
-		err = self.Signal(os.Interrupt)
+func interruptedOnce() answers {
+	interrupt := sync.OnceValue(func() error {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			return err
+		}
+		return self.Signal(os.Interrupt)
+	})
+	return func(req *http.Request) (*http.Response, error) {
+		if err := interrupt(); err != nil {
+			return nil, err
+		}
+		<-req.Context().Done()
+		return nil, req.Context().Err()
 	}
-	if err != nil {
-		return nil, err
-	}
-	<-req.Context().Done()
-	return nil, req.Context().Err()
 }
 
 func (c *cli) twoExperiments() {
@@ -311,12 +317,12 @@ func TestASourceThatCannotBeReadDoesNotStopTheOthers(t *testing.T) {
 func TestAnInterruptedRecheckKeepsWhatTheSourcesAlreadySaid(t *testing.T) {
 	c := newCLI(t, publicENA)
 	c.twoExperiments()
-	c.whenAskedFor("PRJEB0001", interruptedHere)
+	c.whenAskedFor("PRJEB0001", interruptedOnce())
 	if code, stdout, _ := c.recheck(); code != verifier.ExitInterrupted || strings.Contains(stdout, "SRR0000003") {
 		t.Errorf("exit %d, and it went on to the next experiment\n%s", code, stdout)
 	}
 	c.ena.Withdraw("SRR0000001", "suppressed")
-	c.whenAskedFor("SRR0000003", interruptedHere)
+	c.whenAskedFor("SRR0000003", interruptedOnce())
 	code, stdout, _ := c.recheck()
 	if code != verifier.ExitInterrupted || !strings.HasSuffix(stdout, "\n! INTERRUPTED  a source was not asked, or did not finish its answer; run colligo recheck --upstream again  exit 4\n") {
 		t.Errorf("exit %d\n%s", code, stdout)

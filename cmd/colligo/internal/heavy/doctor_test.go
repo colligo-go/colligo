@@ -202,7 +202,7 @@ func TestDoctorReadsNothingOfAServerThatAnswers(t *testing.T) {
 
 func TestDoctorThatIsInterruptedSaysNothingOfTheStudy(t *testing.T) {
 	c := newCLI(t, publicENA)
-	c.everyHost(interruptedHere)
+	c.everyHost(interruptedOnce())
 	if code, stdout, stderr := c.doctor(); code != verifier.ExitInterrupted || stdout != "" || stderr != "colligo doctor: context canceled\n" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
