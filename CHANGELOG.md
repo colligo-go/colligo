@@ -4,7 +4,9 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-Slices 5, 6 and 7 go out together as 0.7.0: there is no 0.5.0 and no 0.6.0.
+## [0.7.0] - 2026-12-27
+
+This version has slices 5, 6 and 7: there is no 0.5.0 and no 0.6.0.
 
 ### Added
 
@@ -334,7 +336,8 @@ First release: slices 0 and 1, the light door. One command, no database, no conf
 - A performance baseline on a documented reference machine: a full `check` of a `.fastq.gz` at 106% of pure-Go gunzip (target 110%), and the three hashes at 110% of the slowest one alone (target 120%), measured as the median of 5 runs under recorded conditions.
 - Continuous integration on every pull request (gitleaks, gofmt, vet, `noleak`, `go test -race` with the Python verifier and `b3sum` required) plus a weekly job with the slow tests and 30 minutes of fuzzing per target.
 
-[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/colligo-go/colligo/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/colligo-go/colligo/compare/v0.4.0...v0.7.0
 [0.4.0]: https://github.com/colligo-go/colligo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/colligo-go/colligo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/colligo-go/colligo/compare/v0.1.0...v0.2.0
