@@ -4,6 +4,10 @@ All notable changes to Colligo. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- CONTRACT.md version 4, changed together with Scribo. A file that somalier or NGSCheckMate reported as of another individual is no longer `invalid` for ever: when the same tool confirms its identity later, `status` counts the file and its results again. What another tool said still holds. §3 says where Scribo reads whether a study is restricted.
+
 ## [0.7.0] - 2026-12-27
 
 This version has slices 5, 6 and 7: there is no 0.5.0 and no 0.6.0.

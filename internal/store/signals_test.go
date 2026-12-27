@@ -47,7 +47,7 @@ func TestTheSignalThatScriboWroteIsRead(t *testing.T) {
 	}
 }
 
-func TestTheSignalsOnAContentAreTheLastOfEachSource(t *testing.T) {
+func TestTheSignalsThatCountAreTheLastWordOfEachSource(t *testing.T) {
 	d := newDeclaring(t)
 	ctx := context.Background()
 	if got, err := d.s.Signals(ctx); err != nil || got != nil {
@@ -61,7 +61,10 @@ func TestTheSignalsOnAContentAreTheLastOfEachSource(t *testing.T) {
 			(1, 'bb', 'identity_confirmed', 'somalier', '{}', 't3'),
 			(1, 'aa', 'suspect', 'invariant:a <= b', '{"value":8}', 't4'),
 			(1, 'aa', 'identity_mismatch', 'somalier', '{}', 't5'),
-			(1, 'aa', 'identity_confirmed', 'somalier', '{}', 't6')`,
+			(1, 'aa', 'identity_mismatch', 'ngscheckmate', '{}', 't6'),
+			(1, 'aa', 'identity_confirmed', 'somalier', '{}', 't7'),
+			(1, 'bb', 'identity_mismatch', 'somalier', '{"relatedness":0.02}', 't8'),
+			(1, 'bb', 'suspect', 'somalier', '{}', 't9')`,
 	} {
 		if _, err := d.s.db.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -69,8 +72,8 @@ func TestTheSignalsOnAContentAreTheLastOfEachSource(t *testing.T) {
 	}
 	got, err := d.s.Signals(ctx)
 	want := map[string][]Signal{
-		"aa": {{SignalSuspect, "outlier:rate", `{"z":7}`, "t2"}, {SignalSuspect, "invariant:a <= b", `{"value":8}`, "t4"}, {SignalIdentityMismatch, "somalier", "{}", "t5"}, {SignalIdentityConfirmed, "somalier", "{}", "t6"}},
-		"bb": {{SignalIdentityConfirmed, "somalier", "{}", "t3"}},
+		"aa": {{SignalSuspect, "outlier:rate", `{"z":7}`, "t2"}, {SignalSuspect, "invariant:a <= b", `{"value":8}`, "t4"}, {SignalIdentityMismatch, "ngscheckmate", "{}", "t6"}, {SignalIdentityConfirmed, "somalier", "{}", "t7"}},
+		"bb": {{SignalIdentityMismatch, "somalier", `{"relatedness":0.02}`, "t8"}, {SignalSuspect, "somalier", "{}", "t9"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %v (%v)\nwant %v", got, err, want)
