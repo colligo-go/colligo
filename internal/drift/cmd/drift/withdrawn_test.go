@@ -35,13 +35,13 @@ func askForKnownRuns(t *testing.T, server *enafake.Server) (int, string, string)
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := runWithdrawn(client, &out, &errOut)
+	code := knownRuns.ask(client, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
 func TestTheKnownRunsAreWhatTheArchivesSaidOfThem(t *testing.T) {
 	code, out, errOut := askForKnownRuns(t, archivesOfTheDay(t))
-	if code != exitClean || errOut != "" || strings.Count(out, "ok     ") != len(knownRuns) {
+	if code != exitClean || errOut != "" || strings.Count(out, "ok     ") != len(knownRuns.said) {
 		t.Errorf("code %d\n%s%s", code, out, errOut)
 	}
 }

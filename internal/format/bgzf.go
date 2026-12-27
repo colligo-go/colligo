@@ -19,6 +19,22 @@ const (
 // within its last BGZFMaxBlock bytes.
 const BGZFMaxBlock = 64 << 10
 
+// BGZFHeader is the size of the header that the writers of BGZF give a block.
+const BGZFHeader = 18
+
+// BGZFBlockSize returns the size of the block that begins with head, or 0 when
+// head is not that header.
+func BGZFBlockSize(head []byte) int {
+	if len(head) < BGZFHeader || !bytes.Equal(head[:4], bgzfEOF[:4]) || !bytes.Equal(head[10:16], bgzfEOF[10:16]) {
+		return 0
+	}
+	size := int(binary.LittleEndian.Uint16(head[16:])) + 1
+	if size < BGZFHeader+gzipTrailer {
+		return 0
+	}
+	return size
+}
+
 // EndsOnBGZFBlock reports whether tail finishes with a whole block, which a
 // file cut inside its last block does not. It needs at most the last
 // BGZFMaxBlock bytes.

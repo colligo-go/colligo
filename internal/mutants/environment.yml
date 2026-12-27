@@ -1,0 +1,14 @@
+name: benchmark
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - curl=8.24.0
+  - fastq_utils=0.25.3
+  - fastqc=0.13.0
+  - fqtools=2.0
+  - iseq=2.0.0
+  - samtools=1.24
+  - seqkit=2.14.0
+  - sra-tools=3.4.1
+  - wget=1.25.0

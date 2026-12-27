@@ -10,6 +10,7 @@ type Fact struct {
 	Value            json.RawMessage `json:"value"`
 }
 
+// NewFact keeps value as its JSON.
 func NewFact(kind, version string, value any) (Fact, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 
 func pinOf(t *testing.T, data []byte) string {
 	t.Helper()
-	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{Hashes: true, SkipExtractors: true})
+	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{ComputeHashes: true, SkipExtractors: true})
 	if err != nil {
 		t.Fatal(err)
 	}

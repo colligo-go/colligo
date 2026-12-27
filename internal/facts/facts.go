@@ -26,17 +26,20 @@ const (
 )
 
 type Options struct {
-	Format string
-	Hashes bool
+	Format        string
+	ComputeHashes bool
 	// Identify adds the identity facts, such as the seqcol digest of a
 	// FASTA, to the same read.
 	Identify bool
-	// MD5 computes the MD5 of the file without the rest of Hashes, for the
-	// comparison with the checksums a source publishes.
-	MD5 bool
-	// Tree computes the BLAKE3 root and its groups without the rest of Hashes,
-	// for the comparison with a root that is already known.
-	Tree bool
+	// ComputeMD5 takes the MD5 of the file without the rest of ComputeHashes,
+	// for the comparison with the checksums a source publishes.
+	ComputeMD5 bool
+	// ComputeBSDSum takes the checksum of the command sum, which is the only one
+	// that some sources publish.
+	ComputeBSDSum bool
+	// ComputeTree takes the BLAKE3 root and its groups without the rest of
+	// ComputeHashes, for the comparison with a root that is already known.
+	ComputeTree bool
 	// Sinks receive every byte of the read, in order, each in its own
 	// goroutine beside the hashes and extractors: the .part writer of a
 	// download is one. An error from a sink ends the read and is returned.
@@ -91,6 +94,7 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 		tree   treeBuilder
 		md5h   = md5.New()
 		shah   = sha256.New()
+		bsd    bsdSummer
 		found  collector
 		inner  format.Extractor
 		contnr format.Extractor
@@ -109,14 +113,17 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 
 	var consumers []consumer
-	if opts.Hashes || opts.Tree {
+	if opts.ComputeHashes || opts.ComputeTree {
 		consumers = append(consumers, sink(&tree))
 	}
-	if opts.Hashes {
+	if opts.ComputeHashes {
 		consumers = append(consumers, sink(shah))
 	}
-	if opts.Hashes || opts.MD5 {
+	if opts.ComputeHashes || opts.ComputeMD5 {
 		consumers = append(consumers, sink(md5h))
+	}
+	if opts.ComputeBSDSum {
+		consumers = append(consumers, sink(&bsd))
 	}
 	for _, w := range opts.Sinks {
 		consumers = append(consumers, sink(w))
@@ -134,19 +141,26 @@ func Compute(ctx context.Context, src io.Reader, opts Options) (Result, error) {
 	}
 	res.Size = size
 
-	if opts.Hashes || opts.MD5 {
+	if opts.ComputeHashes || opts.ComputeMD5 {
 		copy(res.MD5[:], md5h.Sum(nil))
 	}
-	if opts.Hashes || opts.Tree {
+	if opts.ComputeHashes || opts.ComputeTree {
 		res.Root, res.Groups = tree.sum()
 	}
-	if opts.Hashes {
+	if opts.ComputeHashes {
 		copy(res.SHA256[:], shah.Sum(nil))
 		digests, err := digestsFact(res)
 		if err != nil {
 			return Result{}, err
 		}
 		found.add([]model.Fact{digests})
+	}
+	if opts.ComputeBSDSum {
+		sum, err := bsd.fact()
+		if err != nil {
+			return Result{}, err
+		}
+		found.add([]model.Fact{sum})
 	}
 	for _, e := range []format.Extractor{contnr, inner} {
 		if e == nil {
@@ -195,13 +209,22 @@ func sink(w io.Writer) consumer {
 	}
 }
 
-type chanReader struct {
-	in       <-chan *chunk
-	release  func(*chunk)
-	cur      *chunk
-	off      int
-	consumed int64
+type payloadSource interface {
+	open() (io.Reader, error)
+	consumed() int64
 }
+
+type chanReader struct {
+	in      <-chan *chunk
+	release func(*chunk)
+	cur     *chunk
+	off     int
+	given   int64
+}
+
+func (r *chanReader) open() (io.Reader, error) { return gzip.NewReader(r) }
+
+func (r *chanReader) consumed() int64 { return r.given }
 
 func (r *chanReader) Read(p []byte) (int, error) {
 	for r.cur == nil || r.off == len(r.cur.data) {
@@ -217,7 +240,7 @@ func (r *chanReader) Read(p []byte) (int, error) {
 	}
 	n := copy(p, r.cur.data[r.off:])
 	r.off += n
-	r.consumed += int64(n)
+	r.given += int64(n)
 	return n, nil
 }
 
@@ -243,20 +266,18 @@ func (r *untilFailure) Read(p []byte) (int, error) {
 }
 
 func payload(container format.Extractor, declared string, identify bool, res *Result, found *collector) consumer {
-	return func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error {
-		cr := &chanReader{in: in, release: release}
-		defer cr.finish()
+	read := func(ctx context.Context, src payloadSource) error {
 		report := func(decompressed int64, err error) {
 			if r, ok := container.(format.PayloadReporter); ok {
-				r.ReportPayload(cr.consumed, decompressed, err)
+				r.ReportPayload(src.consumed(), decompressed, err)
 			}
 		}
-		gz, err := gzip.NewReader(cr)
+		inflated, err := src.open()
 		if err != nil {
 			report(0, err)
 			return nil
 		}
-		content := &untilFailure{Reader: gz}
+		content := &untilFailure{Reader: inflated}
 		rg := newRing(contentCount, contentSize)
 		first, err := rg.start(ctx, content)
 		if err != nil {
@@ -282,6 +303,14 @@ func payload(container format.Extractor, declared string, identify bool, res *Re
 		}
 		found.add(fs)
 		return nil
+	}
+	return func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error {
+		cr := &chanReader{in: in, release: release}
+		defer cr.finish()
+		if res.Container == format.ContainerBgzf {
+			return inflateBlocks(ctx, cr, read)
+		}
+		return read(ctx, cr)
 	}
 }
 

@@ -42,12 +42,12 @@ type Attested struct {
 }
 
 // Attestation is what comparing a folder with a manifest found, file by file in
-// the order of the manifest. Read is the bytes that were read.
+// the order of the manifest. BytesRead counts the bytes that were read.
 type Attestation struct {
-	Manifest Manifest
-	Files    []Attested
-	Read     int64
-	Elapsed  time.Duration
+	Manifest  Manifest
+	Files     []Attested
+	BytesRead int64
+	Elapsed   time.Duration
 }
 
 func (a Attestation) Counts() map[State]int {
@@ -86,12 +86,12 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	if err := m.name(opts.Names); err != nil {
 		return Attestation{}, err
 	}
-	switch folder, err := fsaccess.IsDir(root.Raw); {
+	switch isFolder, err := fsaccess.IsDir(root.Raw); {
 	case errors.Is(err, fs.ErrNotExist):
 		return Attestation{}, &lockfile.PlaceError{Name: root, Reason: "does not exist"}
 	case err != nil:
 		return Attestation{}, fmt.Errorf("%s: %w", root, err)
-	case !folder:
+	case !isFolder:
 		return Attestation{}, &lockfile.PlaceError{Name: root, Reason: "is not a folder"}
 	}
 	files := make([]secret.Name, len(m.Files))
@@ -100,20 +100,20 @@ func Attest(ctx context.Context, name, root secret.Name, opts AttestOptions) (At
 	}
 	opts.Progress.Expect(files)
 	out := Attestation{Manifest: m, Files: make([]Attested, len(m.Files))}
-	read := make([]int64, len(m.Files))
+	bytesRead := make([]int64, len(m.Files))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Jobs, 1))
 	for i, f := range m.Files {
 		guard.Go(g, func() (err error) {
-			out.Files[i], read[i], err = attestFile(gctx, name, files[i], f, opts.Progress)
+			out.Files[i], bytesRead[i], err = attestFile(gctx, name, files[i], f, opts.Progress)
 			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return Attestation{}, err
 	}
-	for _, n := range read {
-		out.Read += n
+	for _, n := range bytesRead {
+		out.BytesRead += n
 	}
 	out.Elapsed = time.Since(start)
 	return out, nil

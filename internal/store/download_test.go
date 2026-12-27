@@ -146,6 +146,9 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	if in := s.Interrupted(); in == nil || in.NotDone != 1 || !in.Cancelled {
 		t.Fatalf("the interrupted run was reported as %+v", in)
 	}
+	if got, err := s.VerifiedFractions(ctx); err != nil || len(got) != 1 || got[f.ID()] != 1./3 {
+		t.Fatalf("with one group of three: %v (%v)", got, err)
+	}
 	res, err := d.Get(ctx, req, run.Journal(f.ID(), final))
 	if err != nil || res.Status != model.StatusDone {
 		t.Fatalf("the resumed download ended %s: %v", res.Status, err)
@@ -164,5 +167,8 @@ func TestADownloadInterruptedResumesFromTheGroupsInTheStore(t *testing.T) {
 	}
 	if status != "done" || verified != 3 {
 		t.Fatalf("files.status %s with %d verified groups", status, verified)
+	}
+	if got, err := s.VerifiedFractions(ctx); err != nil || got[f.ID()] != 1 {
+		t.Fatalf("with every group: %v (%v)", got, err)
 	}
 }

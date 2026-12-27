@@ -1,0 +1,7 @@
+{
+  "url": "https://ftp.ensembl.org/pub/release-116/fasta/drosophila_melanogaster/dna/CHECKSUMS",
+  "accession": "drosophila_melanogaster-116",
+  "captured_at": "2026-12-26",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "89277fb390277718da94bfebdc4b6a6107ae77e6ca13aa6679fec30ea382aae2"
+}

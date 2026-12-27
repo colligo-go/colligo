@@ -46,6 +46,8 @@ const (
 	ContentFastq   = "fastq"
 	ContentFasta   = "fasta"
 	ContentGTF     = "gtf"
+	ContentCIF     = "cif"
+	ContentPDB     = "pdb"
 	ContentHTML    = "html"
 	ContentSRA     = "sra"
 	ContentSAM     = "sam"
@@ -56,7 +58,7 @@ const (
 )
 
 func Registry() []FormatValidator {
-	return []FormatValidator{gzipValidator{}, bgzfValidator{}, fastqValidator{}, fastaValidator{}, gtfValidator{}}
+	return []FormatValidator{gzipValidator{}, bgzfValidator{}, fastqValidator{}, fastaValidator{}, gtfValidator{}, cifValidator{}, pdbValidator{}}
 }
 
 // Versions are the ones that the extractors write their facts with.
@@ -90,3 +92,6 @@ func Known(label string) bool {
 	_, ok := Lookup(label)
 	return ok
 }
+
+// Unread tells a format that someone declares and no extractor reads.
+func Unread(label string) bool { return label != "" && !Known(label) }

@@ -192,7 +192,7 @@ func TestAnAdoptedFileThatIsDamagedLaterIsNamedByItsGroup(t *testing.T) {
 	archive := append([]byte("NCBI.sra"), bytes.Repeat([]byte("colligo "), 2*facts.GroupSize/8+1)...)
 	raw := s.write("sra/SRR0000009.sra", archive)
 	res := s.adopt(File{Name: raw, Sample: "SRR0000009"})
-	if f := res.Files[0]; f.Outcome != Adopted || f.Format != "sra" || !f.Unchecked || f.Read != int64(len(archive)) || res.ExitCode(false) != verifier.ExitOK {
+	if f := res.Files[0]; f.Outcome != Adopted || f.Format != "sra" || !f.Unchecked || f.BytesRead != int64(len(archive)) || res.ExitCode(false) != verifier.ExitOK {
 		t.Fatalf("adopted %+v", f)
 	}
 	if v := s.verify(custody.Deep); v.Files[0].Outcome != custody.Verified {
@@ -317,14 +317,14 @@ func TestAdoptingAgainReadsOnlyWhatIsNotUnderCustody(t *testing.T) {
 	}
 	s.write("b.fastq.gz", late)
 	res := s.adopt(list...)
-	if res.Files[0].Outcome != Unchanged || res.Files[0].Read != 0 || res.Files[0].Root == "" || res.Files[1].Outcome != Done || res.ExitCode(false) != verifier.ExitOK {
+	if res.Files[0].Outcome != Unchanged || res.Files[0].BytesRead != 0 || res.Files[0].Root == "" || res.Files[1].Outcome != Done || res.ExitCode(false) != verifier.ExitOK {
 		t.Fatalf("again %+v", res.Files)
 	}
 	if open := s.open(); len(open) != 0 {
 		t.Fatalf("the file came whole, and its old failure is still open: %+v", open)
 	}
 	list[0].MD5 = md5Of(good)
-	if res := s.adopt(list...); res.Files[0].Outcome != Done || res.Files[0].Read == 0 || res.Files[1].Outcome != Unchanged {
+	if res := s.adopt(list...); res.Files[0].Outcome != Done || res.Files[0].BytesRead == 0 || res.Files[1].Outcome != Unchanged {
 		t.Fatalf("with the MD5 that came later: %+v", res.Files)
 	}
 	list[0].MD5 = ""

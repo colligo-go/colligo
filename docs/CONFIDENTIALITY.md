@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12), the tabular export (§5.8) and derived files (§2) come in Slice 7, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12), the tabular export (§5.8) and derived files (§2) came in Slice 7, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -48,7 +48,7 @@ A study that contains any `restricted` source is a **restricted study**, and res
 
 The study's classification is written to `study_meta` at creation and is **immutable**. A public study cannot be promoted to restricted, because the data has already been written in the clear; the promotion would be a hack. The error instructs the user to create a new study.
 
-**A derived artifact inherits the strictest classification among its parents.** A GTF merged from GENCODE (`public`) with a `restricted` file is `restricted`. Enforced at the registration of the derivative, not at use.
+**A derived artifact inherits the strictest classification among its parents.** A GTF merged from GENCODE (`public`) with a `restricted` file is `restricted`. Enforced at the registration of the derivative, not at use: `adopt` records the strictest class among its source and its parents. In a restricted study the program that made it, its version and the hash of its parameters are not shown, since who adopted the file typed them.
 
 ---
 
@@ -146,7 +146,7 @@ A restricted study needs stable identifiers for auditing without exposing names.
 
 | Class        | Behaviour                                                               |
 | ------------ | ----------------------------------------------------------------------- |
-| `public`     | Body stored compressed (zstd), default TTL 90d.                         |
+| `public`     | Body stored compressed (zstd), for as long as the study.                |
 | `restricted` | **The body is not stored.** `body_hash`, size and timestamp are stored. |
 
 Enforced in the `store` layer, consulting the study's classification. The caller has no parameter to turn it off. A malicious or buggy adapter cannot persist a restricted body because the decision is not its own.
@@ -168,7 +168,7 @@ On opening a restricted study:
 
 On opening and in `doctor`, the study path is compared, part by part and without regard to letter case, against known cloud-sync patterns (`Dropbox`, `Google Drive`, `OneDrive`, `iCloud Drive`, `Sync`, `Nextcloud`, and the folders of `COLLIGO_SYNC_DIRS`, separated as in `PATH`).
 
-Restricted study inside one of them → **error**. Override `--allow-synced-path`, recorded.
+Restricted study inside one of them → **error**. Override `--allow-synced-path`, recorded. A public study is opened, with a warning: nothing leaks, but a copy taken while the database is written may be one that no longer opens.
 
 This is not paranoia: it is the most common vector of accidental leakage of research data.
 
@@ -232,9 +232,9 @@ A read name tells the instrument, the run and the flow cell, and a sequence name
 
 ### 5.8 Tabular export
 
-TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest. The `.custody.json` sidecar follows the same table.
+TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest: `colligo export` makes its rows from the manifest, and no code of its own decides what a name shows. The `.custody.json` sidecar follows the same table. Both are `0600`.
 
-Export of a restricted study to a path outside the study root → a warning, without the path, and an error if the destination is a synced directory. `manifest export` does it, for the manifest and for the list of names.
+Export of a restricted study to a path outside the study root → a warning, without the path, and an error if the destination is a synced directory. `manifest export` does it, for the manifest and for the list of names, and `export` for its table.
 
 ### 5.9 Repository
 
@@ -268,9 +268,11 @@ Every request, a redirect included, leaves through one point of `transport`, whi
 
 Includes — tool version, git SHA, Go, OS/arch, config hash, classification per source, effective PRAGMAs, file count per state, error types of the last 20 failures, result of `doctor`.
 
-Excludes — names, paths, URLs, accessions, bodies, salt, credentials, and any value with entropy.
+Excludes — names, paths, URLs, accessions, bodies, salt, credentials, and any value with entropy. The config hash of a restricted study is one: it is `withheld`, since whoever guesses the accessions could confirm them with it. A source of another module is `other_1`, because its id may be the name of a hospital.
 
-Stable format, so that two machines can be diffed.
+Stable format, so that two machines can be diffed (SPEC §16 "`redact-report`").
+
+The text of an error is not in it, nor in what `colligo doctor` writes: an error quotes what it was given. Each one is reduced to words that are written in the code of Colligo, and a message that none of them fits is `other`.
 
 ---
 
@@ -291,10 +293,11 @@ Every line of this table is a test. If any fails, the build fails.
 | What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
 | Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
+| Nor does a restricted table, or its sidecar      | the same study exported in each format; grep           |
+| `doctor` and `redact-report` name nothing        | sentinel in every name, id and error of a study; grep  |
+| A file made from a restricted one is restricted  | class of a file with one restricted parent, or its own |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |
-
-The rule of §2 for derived files, that one of a restricted parent is restricted, gets its line here with `derived_files` (Slice 7): until then no command records one.
 
 The sentinel technique deserves a note: a unique, improbable value (`COLLIGO_CANARY_7f3a…`) is injected as a file name, credential and response body in the test fixtures, and the suite greps for it in **every** artifact produced — log, export, manifest, report, database. A single leak at any end shows up. `TestNothingThatARestrictedStudyWritesNamesWhatItHolds` runs every command of a study over one and is the global grep; it found two leaks while it was written.
 

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "<dir>/4hhb.cif",
+      "status": "declared",
+      "content": "cif",
+      "size": 393,
+      "entry": {
+        "id": "4HHB",
+        "revision": "4.3",
+        "date": "2026-08-12"
+      },
+      "reason": "the file declares entry 4HHB, revision 4.3, and a file can be edited: no official checksum matches this one"
+    },
+    {
+      "path": "<dir>/4hhb.pdb",
+      "status": "declared",
+      "content": "pdb",
+      "size": 324,
+      "entry": {
+        "id": "4HHB",
+        "date": "2026-08-12"
+      },
+      "reason": "the file declares entry 4HHB, and a file can be edited: no official checksum matches this one"
+    }
+  ],
+  "exit_code": 0
+}

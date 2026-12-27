@@ -1,10 +1,11 @@
 // Package sourcetest is the conformance suite of a source adapter: what
-// every implementation of source.Source must do, whoever wrote it. An
-// adapter's own tests call Run with recorded responses.
+// every implementation of source.Source must do, whoever wrote it. An adapter's
+// own tests call Run with recorded responses, as those of examples/clinic do.
 package sourcetest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,6 +43,9 @@ type Case struct {
 	NotFoundBody []byte
 	ContentType  string
 	Sentinel     string
+	// MadeFrom is the value of FoundBody that the adapter makes the names of its
+	// files from, such as the number of an entry, when FoundBody has none of them.
+	MadeFrom string
 }
 
 // Recorder is a transport that answers every request with one body and
@@ -58,6 +62,8 @@ type Recorder struct {
 
 var _ transport.Transport = (*Recorder)(nil)
 
+// Get answers with Err when there is one, and else with Body under Status, which is
+// 200 when it is 0.
 func (r *Recorder) Get(ctx context.Context, endpoint secret.Endpoint, _ *transport.ByteRange) (*transport.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -178,9 +184,10 @@ func (c Case) with(t *testing.T, listed secret.Name, hostile string) []byte {
 		}
 		written = quoted[1 : len(quoted)-1]
 	}
-	body := bytes.ReplaceAll(c.FoundBody, []byte(listed.String()), written)
+	name := cmp.Or(c.MadeFrom, listed.String())
+	body := bytes.ReplaceAll(c.FoundBody, []byte(name), written)
 	if bytes.Equal(body, c.FoundBody) {
-		t.Fatalf("the answer for %s does not have the name %s of a file it lists", c.Found, listed)
+		t.Fatalf("the answer for %s does not have %s, which names a file that it lists: when the adapter makes the name, MadeFrom is what it makes it from", c.Found, name)
 	}
 	return body
 }
@@ -351,7 +358,7 @@ func Run(t *testing.T, c Case) {
 				t.Errorf("Resolve(%s) gave %d files (%v), and Fetch declared %d", s.Accession, len(resolved), err, len(s.Artifacts))
 			}
 			for _, a := range s.Artifacts {
-				if !format.Known(a.Format) {
+				if _, named := format.FromName(a.Name); a.Format == "" || named != "" && !format.Known(a.Format) {
 					t.Errorf("%s is of the format %q, which Colligo does not know", a.Name, a.Format)
 				}
 				if r.asked(a.URL) {
@@ -472,8 +479,8 @@ func Run(t *testing.T, c Case) {
 		if err == nil {
 			t.Fatal("a transport that failed gave no error")
 		}
-		var se *model.SourceError
-		if !errors.As(err, &se) {
+		var sourceErr *model.SourceError
+		if !errors.As(err, &sourceErr) {
 			t.Fatalf("a transport failure gave %T, want model.SourceError", err)
 		}
 		if len(fetched.Samples) != 0 {

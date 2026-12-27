@@ -28,7 +28,7 @@ func textTailFact(content string, tail []byte) model.Fact {
 	if v, ok := format.Lookup(label); ok {
 		version = v.Version()
 	}
-	s := structureFact{Format: label, Valid: true, NoFinalNewline: !bytes.HasSuffix(tail, []byte{'\n'})}
+	s := structureFact{Format: label, Valid: true, NoFinalNewline: !bytes.HasSuffix(tail, []byte{'\n'}), Ended: format.EndsOnLastRecord(label, tail)}
 	if s.NoFinalNewline && label == format.ContentFastq && !format.EndsOnFastqRecord(tail) {
 		s.Valid, s.Reason, s.NoFinalNewline = false, "last line is incomplete", false
 	}

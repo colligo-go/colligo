@@ -1,0 +1,7 @@
+{
+  "url": "https://data.rcsb.org/rest/v1/holdings/status/1HHB",
+  "accession": "1HHB",
+  "captured_at": "2026-12-26",
+  "recorded_with": "curl 8.24.0",
+  "sha256": "7878c53b7cc0144f8df89af9ea8cb14873127113ec619457064cafa0098cf1c7"
+}

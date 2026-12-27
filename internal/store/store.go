@@ -122,6 +122,8 @@ func Open(ctx context.Context, name secret.Name, opts ...Option) (*Store, error)
 		if err := s.checkExposure(o); err != nil {
 			return nil, err
 		}
+	} else if s.isSynced(o) {
+		s.warnings = append(s.warnings, "the study is in a folder that is copied to a cloud: the copy may take the database while it is written, and takes every partial download")
 	}
 	if err := s.resolveJournalMode(o, fsaccess.Reveal(s.file.Dir().Raw)); err != nil {
 		return nil, err

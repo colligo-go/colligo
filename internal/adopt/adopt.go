@@ -35,12 +35,14 @@ type File struct {
 }
 
 // Request is a set of files of one experiment of one source, whose
-// classification is the one the configuration declares.
+// classification is the one the configuration declares. Derivation is nil for
+// files that were not made from others of the study.
 type Request struct {
 	Source         string
 	Classification string
 	Experiment     string
 	Type           string
+	Derivation     *Derivation
 	Files          []File
 }
 
@@ -91,16 +93,20 @@ type FileResult struct {
 	Failed      []model.Assertion
 	Notes       []model.Assertion
 	Root        string
-	Read        int64
+	BytesRead   int64
 }
 
 func (f *FileResult) fail(outcome Outcome, severity model.Severity, reason string) {
 	f.Outcome, f.Severity, f.Reason = outcome, severity, reason
 }
 
+// Result is what adopt did with the files of a request. Derivation is how they
+// were made, from Parents, and nil for files that came from outside.
 type Result struct {
 	Files      []FileResult
 	Duplicates []custody.Duplicate
+	Derivation *store.Derivation
+	Parents    []custody.Parent
 }
 
 func (r Result) Counts() map[Outcome]int {
@@ -130,14 +136,15 @@ func (r Result) ExitCode(permissive bool) int {
 }
 
 // Adopt declares every file in the study, then reads each one and records what
-// it found. It returns a RefusedError with nothing recorded, and another error
-// when the run cannot go on: what was read until then stays recorded.
+// it found. A RefusedError, a ParentError or a NamingError leaves nothing recorded;
+// with another error the run cannot go on, and what was read until then is kept.
 func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, opts Options) (Result, error) {
 	files, err := check(opts.DB, req)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := against(ctx, st, req, files); err != nil {
+	made, err := against(ctx, st, req, files)
+	if err != nil {
 		return Result{}, err
 	}
 	if err := run.SaveSource(ctx, store.Source{ID: req.Source, Classification: req.Classification}); err != nil {
@@ -151,9 +158,18 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 	var samples []store.Sample
 	recorded := map[store.SampleID]bool{}
 	declared := make([]store.AdoptedFile, len(files))
+	role := "run"
+	if made != nil && made.ofReferences {
+		role = "reference"
+	}
 	for i, f := range files {
-		sample := store.Sample{Experiment: req.Experiment, Accession: f.Sample, Role: "run"}
+		sample := store.Sample{Experiment: req.Experiment, Accession: f.Sample, Role: role}
 		declared[i] = store.AdoptedFile{Sample: sample.ID(), Name: f.Name}
+		if made != nil {
+			derivation := made.derivation
+			derivation.BuiltAt = f.written
+			declared[i].Derivation = &derivation
+		}
 		if !recorded[sample.ID()] {
 			recorded[sample.ID()] = true
 			samples = append(samples, sample)
@@ -164,6 +180,9 @@ func Adopt(ctx context.Context, st *store.Store, run *store.Run, req Request, op
 		return Result{}, err
 	}
 	res := Result{Files: make([]FileResult, len(files))}
+	if made != nil {
+		res.Derivation, res.Parents = &made.derivation, made.parents
+	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(opts.Workers, 1))
 	for i, f := range files {
@@ -189,22 +208,23 @@ func (r Result) shownBy(st *store.Store) Result {
 		r.Files[i].Sample = st.Shown(r.Files[i].Sample)
 	}
 	custody.ConcealDuplicates(st, r.Duplicates)
+	r.Derivation = custody.ShownDerivation(st, r.Derivation)
 	return r
 }
 
-func against(ctx context.Context, st *store.Store, req Request, files []taken) error {
+func against(ctx context.Context, st *store.Store, req Request, files []taken) (*provenance, error) {
 	experiments, err := st.Experiments(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, e := range experiments {
 		if e.ID == req.Experiment && e.Source != req.Source {
-			return &RefusedError{Problems: []Problem{{Reason: fmt.Sprintf("the study holds %s from the source %s, not from %s", st.Shown(e.ID), e.Source, req.Source)}}}
+			return nil, &RefusedError{Problems: []Problem{{Reason: fmt.Sprintf("the study holds %s from the source %s, not from %s", st.Shown(e.ID), e.Source, req.Source)}}}
 		}
 	}
 	records, err := st.Files(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	held := map[fsaccess.Key]*store.FileRecord{}
 	for i, r := range records {
@@ -218,10 +238,13 @@ func against(ctx context.Context, st *store.Store, req Request, files []taken) e
 			problems = append(problems, Problem{Line: f.Line, Name: f.Name, Reason: reason})
 		}
 	}
-	if len(problems) > 0 {
-		return &RefusedError{Problems: problems}
+	switch {
+	case len(problems) > 0:
+		return nil, &RefusedError{Problems: problems}
+	case req.Derivation == nil:
+		return nil, nil
 	}
-	return nil
+	return provenanceOf(ctx, st, req, files, records)
 }
 
 func conflict(st *store.Store, experiment string, f taken) string {
@@ -263,7 +286,7 @@ func take(ctx context.Context, st *store.Store, run *store.Run, id store.FileID,
 		return out, nil
 	}
 	read, baseline, err := custody.ReadOnce(ctx, f.Name, f.Format, false)
-	out.Read = read.Size
+	out.BytesRead = read.Size
 	switch {
 	case ctx.Err() != nil:
 		return out, ctx.Err()

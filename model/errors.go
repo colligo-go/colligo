@@ -2,8 +2,12 @@ package model
 
 import "fmt"
 
+// SourceErrorKind says what was wrong with an answer, for a program to act on.
 type SourceErrorKind string
 
+// SourceUnavailable and SourceUnexpectedStatus are of the network or of the server,
+// and may pass. The others are an accession that cannot be asked for, or an answer
+// that the adapter cannot read.
 const (
 	SourceInvalidAccession SourceErrorKind = "invalid_accession"
 	SourceNoTransport      SourceErrorKind = "no_transport"
@@ -37,6 +41,8 @@ func (e *SourceError) Unwrap() error { return e.Err }
 
 func (e *SourceError) Severity() Severity { return Blocking }
 
+// NotFoundError says that the source answered, and that it does not have the
+// accession. A source that did not answer is a SourceError.
 type NotFoundError struct {
 	Source    string
 	Accession string

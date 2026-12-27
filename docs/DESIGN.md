@@ -136,7 +136,7 @@ Declaring `release = "GENCODE 44"` in the TOML is necessary, but it is a declara
 
 - **FASTA:** Sequence Collection digest (refget, GA4GH). It is independent of compression, line width and header text. It identifies the collection by what it contains.
 - **GENCODE GTF:** the version is in the `##description` line of the header.
-- **Ensembl GTF:** the header carries `#!genome-build` and dates, with no release number. Here the identification is by hash against the official checksum files of each release.
+- **Ensembl GTF:** the header carries `#!genome-build` and dates, with no release number, and the only checksum that Ensembl publishes has 16 bits, which many files share. The content does not say the release: it is known only of a file that `fetch` took from the folder of that release.
 
 Confirmed by the content, `release_confidence` becomes `confirmed`. It also solves the orphan file on the server that nobody knows the release of: `colligo identify file.gtf.gz`.
 
@@ -297,7 +297,7 @@ Correct is not enough. A tool that is only more correct than the others is respe
 **Visibly fast — parallelism that others do not have.**
 
 - **Verification overlapped with the download.** The other tools download and then re-read the file to check the MD5. In Colligo the facts are computed while the bytes arrive; when the download ends, the verification has ended. Measurable goal: `get` with full verification costs at most 5% above the plain download.
-- **Adaptive concurrency per server.** A fixed number of connections either underuses the server or gets blocked. Colligo adjusts by itself, like TCP congestion control: additive increase while throughput grows, multiplicative decrease at the first 429, 503, timeout or throughput drop. The limit configured per domain becomes a ceiling, not a value. The user does not need to guess `--workers`.
+- **Adaptive concurrency per server.** A fixed number of connections either underuses the server or gets blocked. Colligo adjusts by itself, like TCP congestion control: additive increase while throughput grows, multiplicative decrease at the first 429, 503, timeout or throughput drop. The limit configured per domain becomes a ceiling, not a value. The user does not need to guess a number of connections.
 - **One connection per file, several when asked.** One connection delivers the facts with the last byte; several need a final read of the file, and a public server counts each of them against everyone behind the same address. `--connections` is for the file that needs it: a large one on a server that is slow per connection, or one whose connections die before an 8 MiB group arrives.
 
 **Demonstrably reliable — proving that the tool itself does not lie.**
@@ -324,6 +324,8 @@ A GTF merged from GENCODE with Dfam was not downloaded, it was built. Without kn
 
 `derived_files` and `derived_parents` record parents, builder, version and parameter hash. A derivative inherits the strictest classification of its parents — a derivative of a restricted parent is restricted.
 
+**A derived file is a row of `files` too, with the same id.** `derived_files` has no groups, no baseline and no time of the last read. Alone, it would leave the file outside `verify`, the lock and the manifest, or ask for a second copy of all three. As an adopted file with its provenance beside it, it is verified, pinned and attested by the code that does it for the others, and the tables of `CONTRACT.md` stay as they are.
+
 Deliberately minimal scope. Inside a workflow, derivative provenance is the orchestrator's job: Nextflow's data lineage, experimental since 25.04, already records path, size and checksum of the outputs. Colligo covers the derivative built outside an orchestrator and, when it makes sense, reads the Nextflow record instead of competing with it.
 
 ### Portable manifest
@@ -332,9 +334,9 @@ The database is the canonical state, but a third party who receives your collect
 
 In a restricted study the manifest comes out with opaque names and remains **fully functional** for attestation, because hashes are not sensitive. It is the mechanism that separates "internal reproducibility" from "verifiable reproducibility".
 
-### Isolated FTP, HTTPS first, Aspera out of v1
+### HTTPS only, FTP and Aspera out of v1
 
-We prefer HTTPS and inherit `Range`, retry and checksum from the main path. FTP stays isolated, with its own resume, only where there is no alternative. Aspera is an external binary with a licence and network configuration outside our control: out of v1.
+Every source of v1 answers over HTTPS, and one way in means one `Range`, one retry and one checksum. FTP was planned for the source that has nothing else, isolated and with its own resume; none turned up (`BACKLOG.md`). Aspera is an external binary with a licence and network configuration outside our control: out of v1.
 
 ### Idiomatic and polite concurrency
 
@@ -353,8 +355,12 @@ Platform: the usage target is Linux (HPC, servers, WSL). Development also happen
 - **A blank line at the end of a FASTQ is `advisory`, not `blocking`.** It is harmless and common; blocking it generates a false alarm, and a false alarm pushes the user to `--permissive`, which is where a real problem gets through. It is counted in the fact and reported. A blank line *in the middle* remains `blocking`.
 - **A `;` line in a FASTA is rejected.** It used to be counted as bases: a silently wrong count. Ignoring it could hide garbage. In an archaic format, failing closed costs little.
 - **A false BSIZE in BGZF is rejected.** The `BC` subfield promises BGZF, and htslib, samtools and tabix depend on BSIZE to find the blocks: with it wrong, the inner gzip decompresses whole and the file still fails, or reads garbage, on random access. Validating only the EOF block let through a file that the rest of the ecosystem cannot read. The BSIZE chain must be contiguous from offset 0 to the exact end of the file, and the Python verifier checks it independently.
+- **A damage in a BGZF is told by the reader of plain gzip.** The blocks are inflated in parallel (session 7.5), but what is wrong with one of them is not said by the goroutine that met it. The byte of a damage is how far the plain reader had read when it noticed, which depends on how its buffer was filled, so that reader begins again at the last chunk of the read, where its buffer was empty, throws away what was already given, and goes on to the damage. It costs at most 1 MiB read twice, and only in a damaged file. The other way was to give a damage a better address, the start of its block. That is another fact, so it is another version of the extractor, and every study would extract again what it holds for a number that no assertion reads.
 - **A BGZF without its EOF block is `advisory`, not `invalid`.** The block is recommended by the SAM specification, not required, and the measurement of mate IDs found submitted files without it whose MD5 matched the archive (`bgzf-3` records `eof_block`; RELIABILITY M4). `structure_invalid` would have told the user to download again a file that was intact, and a downloader built on that rule would mark it `invalid` for good. The price is a blind spot: a copy cut exactly between two blocks, from a writer that closes blocks at read boundaries, shows nothing inside the file. A checksum or size of the whole file closes it, which is why a match makes the assertion pass, and the same blind spot already exists for a plain gzip of several members.
-- **A UTF-8 BOM at the start is rejected in FASTQ, FASTA and GTF.** In the GTF it contaminated the first seqname: `﻿chr1` ≠ `chr1`, and the chromosome convention fell to `unknown` instead of `ucsc`. It is the silent error of M11, with no warning and wrong numbers further on. Removing the BOM silently would be converting without warning; the sniffer ignores it only so that the error is specific (`structure_invalid`, offset 0) and not a generic "unknown format".
+- **The end of a structure is asked only of a file that shows how it ends.** The syntax of CIF and the one of PDB have no end, and a rule that asked every file for one would call intact files broken: the first that was tried, "a file whose second line is `#` ends in `#`", failed on the monomer library of CCP4. The rule that stayed asks for a last `#` when every loop of the file, two or more, comes after one, and for `END` when only the archive could have written the file. It holds for the 327 files of the archive that were read, and for the ones of eight other sources and of two programs. `VALIDATION.md`, "PDB", has the count, and what the rule does not see.
+- **The format is `cif`, and not `mmcif`.** The validator reads the syntax, which is the same for a protein, a small molecule and a dictionary. What the file means is in the facts, not in the label.
+- **An entry of the PDB is taken in its versioned file, and is no reference.** The usual file of an entry changes in place, with no checksum and with nothing in its name, so a study could not say which one it holds. The versioned archive of the wwPDB gives each revision an address, and the only place that says which one is the last, without reading a page meant for people, is the service of the RCSB: that is why one source has two hosts. The entry is of no genome and of no release, so `[reference]` says nothing of it. What it has in common with a reference is that its content says what it is, and that is an interface of its own, `source.Structures`.
+- **A UTF-8 BOM at the start is rejected in every format of text.** In the GTF it contaminated the first seqname: `﻿chr1` ≠ `chr1`, and the chromosome convention fell to `unknown` instead of `ucsc`. It is the silent error of M11, with no warning and wrong numbers further on. Removing the BOM silently would be converting without warning; the sniffer ignores it only so that the error is specific (`structure_invalid`, offset 0) and not a generic "unknown format".
 - **The independent verifier distinguishes "I disagree" (1) from "I cannot judge" (2).** An unknown schema is "I don't know"; treating it as disagreement or agreement would be claiming something that was not verified. The same holds for a missing required field and for an unknown field: the verifier only says "I agree" about a certificate that it understands entirely, and a field it does not know may carry an assertion that it does not check. That is why growing the certificate is a `schema_version` change, not an optional field; and why the `AGREE` comes accompanied by the list of what was not recomputed, instead of letting the reader suppose that everything was.
 - **A file-level `fatal` does not interrupt the other files; a tool-level `fatal` interrupts everything.** On the light door there is no state to save, and stopping at the first bad file would hide the diagnosis of the others. The exit code remains 2.
 - **Output in English.** One language only on the public interface; the identifiers in `--json` are stable regardless of the text.
@@ -378,7 +384,7 @@ Types over an agnostic core, plus `generic` as a fallback without a schema. They
 | ------------ | --------------------------------------------------- | ----------------------------- | --------------- |
 | `rnaseq`     | Bulk RNA-seq                                        | GEO, ENA, dbGaP               | No              |
 | `singlecell` | scRNA-seq (acquisition)                             | GEO, ENA                      | No              |
-| `tabular`    | MAF, VCF, dose-response, clinical, signature matrix | cBioPortal, portals, adoption | No              |
+| `tabular`    | MAF, VCF, dose-response, clinical, signature matrix | portals, adoption             | No              |
 | `reference`  | FASTA, GTF/GFF3, transcripts                        | GENCODE, Ensembl, Dfam        | N/A             |
 | `structure`  | PDB, mmCIF, protein FASTA                           | RCSB PDB, adoption            | N/A             |
 | `chipseq`    | ChIP-seq                                            | ENCODE, ENA, GEO              | Yes — Input/IgG |

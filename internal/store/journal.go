@@ -117,10 +117,10 @@ func (j *Journal) apply(ctx context.Context, tx *sql.Tx, run int64, st downloade
 		}
 		cur = downloader.NewState()
 	}
-	failure := st.LastError != cur.LastError
+	failureChanged := st.LastError != cur.LastError
 	for i, e := range appended {
 		var reason sql.NullString
-		if failure && i == len(appended)-1 {
+		if failureChanged && i == len(appended)-1 {
 			reason = nullable(st.LastError)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO file_events (run_id, file_id, from_status, to_status, reason, occurred_at) VALUES (?, ?, ?, ?, ?, ?)`,

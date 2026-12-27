@@ -72,7 +72,7 @@ func TestSinksSeeEveryByteOfTheSingleRead(t *testing.T) {
 	rand.New(rand.NewSource(3)).Read(data)
 	var copied bytes.Buffer
 	counted := &countingReader{r: bytes.NewReader(data)}
-	res, err := Compute(context.Background(), counted, Options{Hashes: true, Sinks: []io.Writer{&copied}})
+	res, err := Compute(context.Background(), counted, Options{ComputeHashes: true, Sinks: []io.Writer{&copied}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestSinksSeeEveryByteOfTheSingleRead(t *testing.T) {
 
 func TestAFailingSinkEndsTheRead(t *testing.T) {
 	data := make([]byte, 4*bufferSize)
-	_, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true, Sinks: []io.Writer{&failingSink{limit: bufferSize}}})
+	_, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true, Sinks: []io.Writer{&failingSink{limit: bufferSize}}})
 	if !errors.Is(err, errSinkFull) {
 		t.Fatalf("error %v", err)
 	}

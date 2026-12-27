@@ -254,7 +254,7 @@ func TestADamageThatAFetchSeesIsInTheStudyUntilTheFileIsDownloadedAgain(t *testi
 		{c.status, nil, "  ✗ " + rel + "  invalid: "},
 		{c.status, nil, "  fatal  groups_diverged  " + rel + ": its content no longer matches the groups verified when it was downloaded (group 0 of 1)\n"},
 		{c.verify, nil, "  ✗ " + rel + "  stale: found by an earlier run and not read again: its content no longer matches the groups verified when it was downloaded (group 0 of 1); "},
-		{c.fetch, []string{"ena:PRJEB0001"}, "  ✗ " + rel + "  stale: "},
+		{c.fetch, []string{"ena:PRJEB0001"}, "  ✗ " + rel + "  stale: an earlier read found "},
 		{c.status, nil, "open discrepancies: 1 fatal, 0 blocking, 0 advisory\n"},
 	} {
 		if code, stdout, _ := tc.run(append([]string{"--config", c.conf}, tc.args...)...); code != verifier.ExitFatal || !strings.Contains(c.relative(stdout), tc.want) {

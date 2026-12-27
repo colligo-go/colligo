@@ -44,8 +44,19 @@ func conceal(st *store.Store, r *Report) {
 // Shown is a file of the study as it may be printed: with the opaque ids of its
 // sample and experiment when the study is restricted.
 func Shown(st *store.Store, f store.FileRecord) store.FileRecord {
-	f.Experiment, f.Sample = st.Shown(f.Experiment), st.Shown(f.Sample)
+	f.Experiment, f.Sample, f.Derivation = st.Shown(f.Experiment), st.Shown(f.Sample), ShownDerivation(st, f.Derivation)
 	return f
+}
+
+// ShownDerivation is d as it may be printed. Who adopted the file typed what made
+// it, which may name anything, so a restricted study hides it.
+func ShownDerivation(st *store.Store, d *store.Derivation) *store.Derivation {
+	if d == nil || !st.Restricted() {
+		return d
+	}
+	shown := *d
+	shown.Builder, shown.Version, shown.ParamsHash = store.Hidden, store.Hidden, ""
+	return &shown
 }
 
 // ConcealDuplicates makes every file of all as Shown gives it.

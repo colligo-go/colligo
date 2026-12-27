@@ -23,6 +23,7 @@ import (
 type Expected struct {
 	MD5    string
 	SHA256 string
+	BSDSum string
 	BLAKE3 string
 	Size   *int64
 	Reads  *int64
@@ -155,6 +156,7 @@ func integrityStage(res facts.Result, exp Expected, withHashes bool) []model.Ass
 	if withHashes {
 		check("MD5", exp.MD5, res.MD5Hex())
 		check("SHA-256", exp.SHA256, res.SHA256Hex())
+		check("BSD sum", exp.BSDSum, res.BSDSum())
 		check("BLAKE3", exp.BLAKE3, res.RootHex())
 	}
 	if exp.Size != nil {
@@ -171,6 +173,7 @@ type structureFact struct {
 	Offset         int64  `json:"offset"`
 	Blank          int64  `json:"trailing_blank_lines"`
 	NoFinalNewline bool   `json:"no_final_newline,omitempty"`
+	Ended          bool   `json:"ended,omitempty"`
 	EOFBlock       *bool  `json:"eof_block,omitempty"`
 }
 
@@ -182,7 +185,7 @@ func (s *structureFact) verdict(whole bool) (valid bool, observed string) {
 	switch {
 	case !s.Valid:
 		return false, fmt.Sprintf("%s (at byte %d)", s.Reason, s.Offset)
-	case s.NoFinalNewline && s.Format != format.ContentFastq && !whole:
+	case s.NoFinalNewline && !s.Ended && s.Format != format.ContentFastq && !whole:
 		return false, "the last line has no line break, as in a file cut short"
 	}
 	return true, "valid"
@@ -244,7 +247,7 @@ func quoted(from secret.Name, text string) string {
 
 func structureStage(file secret.Name, res facts.Result, declared, confirmedBy string) []model.Assertion {
 	container, content := structureFacts(res)
-	if unread(declared) {
+	if format.Unread(declared) {
 		content = nil
 	}
 	whole := confirmedBy != "" || container.endsWhole()
@@ -266,7 +269,7 @@ func structureStage(file secret.Name, res facts.Result, declared, confirmedBy st
 	if container != nil && container.EOFBlock != nil {
 		out = append(out, eofBlockAssertion(*container.EOFBlock, confirmedBy))
 	}
-	if content != nil {
+	if content != nil && !content.Ended {
 		observed := "present"
 		if content.NoFinalNewline {
 			observed = "absent"
@@ -306,8 +309,6 @@ func commonMistake(content string) (id, label string, mistaken bool) {
 	return "", "", false
 }
 
-func unread(declared string) bool { return declared != "" && !format.Known(declared) }
-
 func unreadStage(res facts.Result, declared string) []model.Assertion {
 	_, _, recognised := commonMistake(declared)
 	switch {
@@ -320,7 +321,7 @@ func unreadStage(res facts.Result, declared string) []model.Assertion {
 }
 
 func formatStage(res facts.Result, declared string) []model.Assertion {
-	if unread(declared) {
+	if format.Unread(declared) {
 		return unreadStage(res, declared)
 	}
 	var out []model.Assertion

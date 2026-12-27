@@ -116,8 +116,8 @@ func TestACollectionConformsToItsOwnManifest(t *testing.T) {
 	if a.ExitCode() != verifier.ExitOK || a.Counts()[Conforming] != 4 || len(a.Files) != 4 || a.Manifest.StudyID != "demo" {
 		t.Fatalf("exit %d, %+v", a.ExitCode(), a.Files)
 	}
-	if want := int64(5000 + 5*facts.GroupSize + 7); a.Read != want || a.Elapsed <= 0 {
-		t.Fatalf("%d bytes read, want %d", a.Read, want)
+	if want := int64(5000 + 5*facts.GroupSize + 7); a.BytesRead != want || a.Elapsed <= 0 {
+		t.Fatalf("%d bytes read, want %d", a.BytesRead, want)
 	}
 	if one, many := a.of(oneGroup).File, a.of(manyGroup).File; one.Outboard != "" || many.Outboard != "study.json.outboard/"+many.BLAKE3Root+".obao13" {
 		t.Fatalf("outboards %q and %q", one.Outboard, many.Outboard)
@@ -209,8 +209,8 @@ func TestAnAttestationSaysWhyAFileDoesNotConform(t *testing.T) {
 			k.change(t, c)
 			a := c.attest()
 			got := a.of(k.file)
-			if got.State != k.state || !strings.Contains(got.Reason, k.says) || len(got.Groups) != 0 || a.ExitCode() != verifier.ExitIncomplete || a.Read != k.read {
-				t.Fatalf("exit %d, %s %q %v, %d bytes read, want %d", a.ExitCode(), got.State, got.Reason, got.Groups, a.Read, k.read)
+			if got.State != k.state || !strings.Contains(got.Reason, k.says) || len(got.Groups) != 0 || a.ExitCode() != verifier.ExitIncomplete || a.BytesRead != k.read {
+				t.Fatalf("exit %d, %s %q %v, %d bytes read, want %d", a.ExitCode(), got.State, got.Reason, got.Groups, a.BytesRead, k.read)
 			}
 		})
 	}

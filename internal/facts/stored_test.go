@@ -16,14 +16,14 @@ import (
 func TestAReadWithoutExtractorsCompletedFromTheStoreIsTheFullRead(t *testing.T) {
 	for name, data := range map[string][]byte{"plain": makeFastq(500), "gzip": gz(t, makeFastq(500)), "bgzf": bgzf(t, makeFastq(500), true)} {
 		t.Run(name, func(t *testing.T) {
-			full, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+			full, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !Reusable(full.Facts) {
 				t.Fatalf("facts of the current extractors are not reusable: %+v", full.Facts)
 			}
-			bare, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true, SkipExtractors: true})
+			bare, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true, SkipExtractors: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,7 +44,7 @@ func TestAReadWithoutExtractorsCompletedFromTheStoreIsTheFullRead(t *testing.T) 
 }
 
 func TestFactsOfAnOlderExtractorAreNotReusable(t *testing.T) {
-	full, err := Compute(context.Background(), bytes.NewReader(gz(t, makeFastq(50))), Options{Hashes: true})
+	full, err := Compute(context.Background(), bytes.NewReader(gz(t, makeFastq(50))), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestAContentThatNoFactNamesIsReadAgain(t *testing.T) {
 		"a BAM":           bgzf(t, []byte("BAM\x01\x00\x00\x00\x00\x00\x00\x00\x00"), true),
 		"unknown content": gz(t, []byte("neither a read nor a sequence\n")),
 	} {
-		full, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+		full, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestAContentThatNoFactNamesIsReadAgain(t *testing.T) {
 }
 
 func TestWhatIsKeptOfAContentIsWhatItsReadFound(t *testing.T) {
-	full, err := Compute(context.Background(), bytes.NewReader(gz(t, makeFastq(50))), Options{Hashes: true})
+	full, err := Compute(context.Background(), bytes.NewReader(gz(t, makeFastq(50))), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,11 +138,11 @@ func TestAStudyThatKeptNoWholeDigestIsNotBelieved(t *testing.T) {
 
 func TestAReadOfTheTreeAloneFindsTheSameRootAndNothingElse(t *testing.T) {
 	data := gz(t, makeFastq(500))
-	full, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	full, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Compute(context.Background(), bytes.NewReader(data), Options{Tree: true, SkipExtractors: true})
+	got, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeTree: true, SkipExtractors: true})
 	if err != nil || got.Root != full.Root || !slices.Equal(got.Groups, full.Groups) || got.Size != full.Size {
 		t.Fatalf("%x of %d bytes, want %x of %d (%v)", got.Root, got.Size, full.Root, full.Size, err)
 	}

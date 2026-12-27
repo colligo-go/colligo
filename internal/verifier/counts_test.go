@@ -35,7 +35,7 @@ func requireNoCounts(t *testing.T, label string, rep *FileReport) {
 func TestReadsAndBasesAreInTheJSONOfAFastqReadWhole(t *testing.T) {
 	dir := t.TempDir()
 	data := fastqText("SRR1", 25, "ACGTACGTAC")
-	cases := map[string]Options{"check": {}, "validate": {Structure: true}}
+	cases := map[string]Options{"check": {}, "validate": {StructureOnly: true}}
 	for label, opts := range cases {
 		for name, content := range map[string][]byte{"plain": data, "gzip": gzipped(t, data)} {
 			rep := run(t, opts, write(t, dir, label+"-"+name+".fastq", content)).Files[0]

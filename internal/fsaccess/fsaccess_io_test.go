@@ -47,7 +47,7 @@ func TestReadDirIsSortedAndIsDir(t *testing.T) {
 	for _, e := range entries {
 		got = append(got, e.Base)
 	}
-	if strings.Join(got, "") != "abcd" || !entries[3].Dir {
+	if strings.Join(got, "") != "abcd" || !entries[3].IsDir {
 		t.Fatalf("%v", got)
 	}
 	if isDir, err := IsDir(named(dir)); err != nil || !isDir {

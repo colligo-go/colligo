@@ -14,7 +14,7 @@ import (
 
 func computed(t *testing.T, name secret.Name, data []byte) Computed {
 	t.Helper()
-	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{Hashes: true})
+	res, err := facts.Compute(context.Background(), bytes.NewReader(data), facts.Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,4 +151,34 @@ func passedID(as []model.Assertion, id string) bool {
 		}
 	}
 	return false
+}
+
+func TestAFileThatItsSourceSaysIsOfAnUnreadFormatIsHeldByItsBytes(t *testing.T) {
+	profiles, reads := []byte("#   Release: Dfam_4.0\nHMMER3/f\n"), int64(20)
+	declared := model.Sample{Accession: "R1", Declared: model.RunCounts{ReadCount: &reads, BaseCount: &reads}, Artifacts: []model.Artifact{{Name: secret.NewName("profiles.hmm")}}}
+	for format, want := range map[string]struct {
+		code      int
+		unread    bool
+		uncounted string
+	}{
+		"hmm":   {ExitOK, true, NoExtractor},
+		"fasta": {ExitIncomplete, false, diagnoses.FormatUnknown},
+		"":      {ExitIncomplete, false, diagnoses.FormatUnknown},
+	} {
+		file := computed(t, secret.NewName("/x/profiles.hmm"), profiles)
+		file.Format = format
+		got := CheckComputedAgainstSource([]Computed{file}, Declaration{Source: "lab", Accession: "R1", Samples: []model.Sample{declared}}, Options{})
+		unread, uncounted := false, ""
+		for _, a := range got.Files[0].Assertions {
+			unread = unread || a.ID == diagnoses.FormatUnknown && a.SkippedBy == NoExtractor
+		}
+		for _, a := range got.Source.Runs[0].Assertions {
+			if a.ID == diagnoses.CountMismatch && a.Skipped {
+				uncounted = a.SkippedBy
+			}
+		}
+		if got.ExitCode(false) != want.code || unread != want.unread || uncounted != want.uncounted {
+			t.Errorf("said to be %q: exit %d, said that the content was not checked: %v, counts skipped by %q", format, got.ExitCode(false), unread, uncounted)
+		}
+	}
 }

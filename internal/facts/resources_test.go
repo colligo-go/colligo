@@ -17,6 +17,8 @@ import (
 
 	"github.com/klauspost/compress/gzip"
 	"lukechampine.com/blake3"
+
+	"github.com/colligo-go/colligo/internal/format"
 )
 
 const (
@@ -135,7 +137,7 @@ func TestComputeOfAHugelyCompressedGzipStaysUnderTheMemoryCeiling(t *testing.T) 
 	src := &countingReader{r: io.TeeReader(zeroGzipStream(t, zeroFileSize), sum)}
 	sampler := startHeapSampler(2 * time.Millisecond)
 	start := time.Now()
-	res, err := Compute(context.Background(), src, Options{Hashes: true})
+	res, err := Compute(context.Background(), src, Options{ComputeHashes: true})
 	peak := sampler.finish()
 	if err != nil {
 		t.Fatal(err)
@@ -152,6 +154,27 @@ func TestComputeOfAHugelyCompressedGzipStaysUnderTheMemoryCeiling(t *testing.T) 
 	}
 	if peak > peakHeapCeiling {
 		t.Fatalf("peak heap %d MiB above baseline, ceiling is %d MiB", peak>>20, peakHeapCeiling>>20)
+	}
+}
+
+func TestManyBlocksOfNothingButZerosStayUnderTheMemoryCeiling(t *testing.T) {
+	for what, k := range map[string]struct{ blocks, text int }{
+		"as large as a block can be": {4096, format.BGZFMaxBlock},
+		"larger than a block can be": {6, 16 << 20},
+	} {
+		packed := bytes.Repeat(bgzfBlock(t, make([]byte, k.text), gzip.BestCompression), k.blocks)
+		sampler := startHeapSampler(2 * time.Millisecond)
+		res, err := Compute(context.Background(), io.MultiReader(bytes.NewReader(packed), bytes.NewReader(format.BGZFEOFBlock())), Options{})
+		peak := sampler.finish()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := factValue[uncompressedBytes](t, res, "structure"); !got.Valid || got.Uncompressed != int64(k.blocks*k.text) {
+			t.Errorf("%s: structure %+v, want valid with %d uncompressed bytes", what, got, k.blocks*k.text)
+		}
+		if peak > peakHeapCeiling {
+			t.Errorf("%s: peak heap %d MiB above baseline, ceiling is %d MiB", what, peak>>20, peakHeapCeiling>>20)
+		}
 	}
 }
 
@@ -218,7 +241,7 @@ func TestComputeOfTwentyMillionShortReadsKeepsFactsAndMemoryStable(t *testing.T)
 	src := &countingReader{r: io.TeeReader(newShortReads(reads), sum)}
 	sampler := startHeapSampler(20 * time.Millisecond)
 	start := time.Now()
-	res, err := Compute(context.Background(), src, Options{Hashes: true})
+	res, err := Compute(context.Background(), src, Options{ComputeHashes: true})
 	peak := sampler.finish()
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +303,7 @@ func changingFile(t *testing.T, size int, change func(path string)) (res Result,
 	defer f.Close()
 	var seen bytes.Buffer
 	src := &onProgress{r: io.TeeReader(f, &seen), at: size / 2, fire: func() { change(path) }}
-	res, err = Compute(context.Background(), src, Options{Hashes: true})
+	res, err = Compute(context.Background(), src, Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +370,7 @@ func allocationsOf(t *testing.T, data []byte) (mallocs, bytesAllocated int64) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	if _, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true}); err != nil {
+	if _, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true}); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -355,11 +378,21 @@ func allocationsOf(t *testing.T, data []byte) (mallocs, bytesAllocated int64) {
 }
 
 func TestASmallFileCostsNoLargeBuffer(t *testing.T) {
-	for name, data := range map[string][]byte{"plain": makeFastq(2), "gzip": gz(t, makeFastq(2))} {
+	for name, data := range map[string][]byte{"plain": makeFastq(2), "gzip": gz(t, makeFastq(2)), "bgzf": bgzf(t, makeFastq(2), true)} {
 		allocationsOf(t, data)
 		if _, allocated := allocationsOf(t, data); allocated > bufferSize/2 {
 			t.Errorf("%s: a file of %d bytes allocates %d", name, len(data), allocated)
 		}
+	}
+}
+
+func TestABlockThatDeclaresALargeSizeCostsNoLargeBuffer(t *testing.T) {
+	const declared = 64 << 20
+	data := bgzf(t, makeFastq(2), false)
+	binary.LittleEndian.PutUint32(data[len(data)-4:], declared)
+	allocationsOf(t, data)
+	if _, allocated := allocationsOf(t, data); allocated > bufferSize {
+		t.Errorf("a block that declares %d bytes allocates %d", declared, allocated)
 	}
 }
 
@@ -372,6 +405,7 @@ func TestComputeAllocationsPerMiBStayWithinTheLimit(t *testing.T) {
 	workloads := []workload{
 		{"plain fastq", func(n int) []byte { return makeFastq(n) }},
 		{"gzip fastq", func(n int) []byte { return gz(t, incompressibleFastq(n)) }},
+		{"bgzf fastq", func(n int) []byte { return bgzf(t, incompressibleFastq(n), true) }},
 	}
 	for _, w := range workloads {
 		small, large := w.data(8_000), w.data(60_000)

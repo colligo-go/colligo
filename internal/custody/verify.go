@@ -94,7 +94,7 @@ type FileResult struct {
 	Reason    string
 	Diverging []int
 	Failed    []model.Assertion
-	Read      int64
+	BytesRead int64
 	Extracted bool
 }
 
@@ -330,7 +330,7 @@ func verifyFile(ctx context.Context, st *store.Store, run *store.Run, f store.Fi
 	reuse := f.Root != "" && facts.Reusable(stored)
 	declared := declaredFormat(f)
 	read, after, err := ReadOnce(ctx, f.Name, declared, reuse)
-	out.Read, out.Extracted = read.Size, !reuse
+	out.BytesRead, out.Extracted = read.Size, !reuse
 	switch {
 	case ctx.Err() != nil:
 		return out, ctx.Err()
@@ -429,11 +429,7 @@ func declaredFormat(f store.FileRecord) string {
 	if f.Origin == store.OriginAdopted {
 		return f.Format
 	}
-	container, content := format.FromName(f.Name)
-	if container != format.ContainerNone {
-		return container
-	}
-	return content
+	return format.Declared(f.Name, f.Format)
 }
 
 func expected(d store.Declared) verifier.Expected {
@@ -472,7 +468,7 @@ func ReadOnce(ctx context.Context, name secret.Name, declared string, reuse bool
 	if err != nil {
 		return facts.Result{}, store.Baseline{}, fmt.Errorf("its stat failed: %w", err)
 	}
-	res, err := facts.Compute(ctx, file, facts.Options{Format: format.Uncompressed(declared), Hashes: true, SkipExtractors: reuse})
+	res, err := facts.Compute(ctx, file, facts.Options{Format: format.Uncompressed(declared), ComputeHashes: true, SkipExtractors: reuse})
 	if err != nil {
 		return res, store.Baseline{}, fmt.Errorf("the read failed: %w", err)
 	}

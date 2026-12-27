@@ -16,6 +16,7 @@ var (
 	bamMagic    = []byte("BAM\x01")
 	cramMagic   = []byte("CRAM")
 	vcfMagic    = []byte("##fileformat=")
+	cif2Magic   = []byte(`#\#CIF_2`)
 	zipMagic    = []byte("PK\x03\x04")
 	zipEmptyEnd = []byte("PK\x05\x06")
 	bgzfEOF     = []byte{
@@ -28,7 +29,18 @@ var (
 	samHeader    = regexp.MustCompile(`^@(?:HD|SQ|RG|PG|CO)\t`)
 	gtfHeader    = regexp.MustCompile(`^(?:##gff-version|#{1,2}gtf-version|##sequence-region|#!gen(?:ome|ebuild)-|##(?:description|provider|contact|format): )`)
 	featureStart = regexp.MustCompile(`^[^\t]+\t[^\t]*\t[^\t]*\t[0-9]+\t[0-9]+\t[^\t]*\t[-+.?]\t`)
+	cifBlock     = regexp.MustCompile(`(?i)^data_\S*$`)
+	cifStart     = regexp.MustCompile(`(?i)^(?:_\S|data_|save_|loop_)`)
 )
+
+var pdbRecords = map[string]bool{
+	"HEADER": true, "OBSLTE": true, "TITLE": true, "SPLIT": true, "CAVEAT": true, "COMPND": true, "SOURCE": true, "KEYWDS": true, "EXPDTA": true,
+	"NUMMDL": true, "MDLTYP": true, "AUTHOR": true, "REVDAT": true, "SPRSDE": true, "JRNL": true, "REMARK": true, "USER": true, "FTNOTE": true,
+	"DBREF": true, "DBREF1": true, "DBREF2": true, "SEQADV": true, "SEQRES": true, "MODRES": true, "HET": true, "HETNAM": true, "HETSYN": true, "FORMUL": true,
+	"HELIX": true, "SHEET": true, "TURN": true, "SSBOND": true, "LINK": true, "LINKR": true, "CISPEP": true, "SITE": true, "CRYST1": true,
+	"ORIGX1": true, "ORIGX2": true, "ORIGX3": true, "SCALE1": true, "SCALE2": true, "SCALE3": true, "MTRIX1": true, "MTRIX2": true, "MTRIX3": true,
+	"MODEL": true, "ATOM": true, "ANISOU": true, "SIGATM": true, "SIGUIJ": true, "TER": true, "HETATM": true, "ENDMDL": true, "CONECT": true, "MASTER": true, "END": true,
+}
 
 func BGZFEOFBlock() []byte { return append([]byte(nil), bgzfEOF...) }
 
@@ -84,6 +96,10 @@ func DetectContent(head []byte) string {
 		return ContentFastq
 	case trimmed[0] == '>':
 		return ContentFasta
+	case isPDB(trimmed):
+		return ContentPDB
+	case isCIF(trimmed):
+		return ContentCIF
 	case isGTF(trimmed):
 		return ContentGTF
 	}
@@ -102,6 +118,59 @@ func isGTF(head []byte) bool {
 		text = rest
 	}
 	return len(head) >= sniffContentBytes && !bytes.HasPrefix(head, vcfMagic)
+}
+
+func isPDB(head []byte) bool {
+	found := false
+	for text := head; len(text) > 0; {
+		line, rest, whole := bytes.Cut(text, []byte{'\n'})
+		if !whole && found {
+			break
+		}
+		if len(bytes.TrimSpace(line)) > 0 {
+			if !pdbRecords[pdbRecord(bytes.TrimRight(line, "\r"))] {
+				return false
+			}
+			found = true
+		}
+		text = rest
+	}
+	return found
+}
+
+func isCIF(head []byte) bool {
+	inBlock := false
+	for text := head; len(text) > 0; {
+		line, rest, _ := bytes.Cut(text, []byte{'\n'})
+		line = bytes.TrimSpace(line)
+		switch {
+		case bytes.HasPrefix(line, cif2Magic):
+			return false
+		case len(line) == 0 || line[0] == '#':
+		case inBlock:
+			return cifStart.Match(line)
+		case !cifBlock.Match(line):
+			return false
+		default:
+			inBlock = true
+		}
+		text = rest
+	}
+	return false
+}
+
+// EndsOnLastRecord reports whether tail, the end of a CIF or PDB file, holds the
+// line that closes one: END, or the # after the last category.
+func EndsOnLastRecord(content string, tail []byte) bool {
+	tail = bytes.TrimSpace(tail)
+	last := tail[bytes.LastIndexByte(tail, '\n')+1:]
+	switch content {
+	case ContentCIF:
+		return bytes.HasPrefix(last, []byte{'#'})
+	case ContentPDB:
+		return pdbRecord(last) == "END"
+	}
+	return false
 }
 
 func baseOf(name secret.Name) string { return fsaccess.Reveal(name.Base().Raw) }
@@ -126,6 +195,23 @@ func FromName(name secret.Name) (container, content string) {
 		content = ContentFasta
 	case ".gtf":
 		content = ContentGTF
+	case ".cif", ".mmcif":
+		content = ContentCIF
+	case ".pdb":
+		content = ContentPDB
 	}
 	return container, content
+}
+
+// Declared is the format that a file is held to: the one that its source says,
+// when no extractor reads it, such as bam, or else the one that its name says.
+func Declared(name secret.Name, said string) string {
+	if Unread(said) {
+		return said
+	}
+	container, content := FromName(name)
+	if container != ContainerNone {
+		return container
+	}
+	return content
 }

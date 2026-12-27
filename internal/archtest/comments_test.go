@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,22 +43,36 @@ func exportedDocs(file *ast.File) map[*ast.CommentGroup]bool {
 	return docs
 }
 
+func TestEveryPublicPackageSaysWhatItIsFor(t *testing.T) {
+	fset := token.NewFileSet()
+	documented := map[string]bool{}
+	for _, path := range goFiles(t) {
+		folder := filepath.ToSlash(filepath.Dir(path))
+		if strings.Contains(folder, "/internal") || strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		documented[folder] = documented[folder] || file.Doc != nil
+	}
+	if len(documented) == 0 {
+		t.Fatal("no public package was found")
+	}
+	for folder, has := range documented {
+		if !has {
+			t.Errorf("%s: no file has the documentation of the package", folder)
+		}
+	}
+}
+
 func TestTheOnlyCommentsAreShortGoDoc(t *testing.T) {
 	fset := token.NewFileSet()
-	root := filepath.Join("..", "..")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "testdata" || d.Name() == ".git") {
-			return filepath.SkipDir
-		}
-		if filepath.Ext(path) != ".go" {
-			return nil
-		}
+	for _, path := range goFiles(t) {
 		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		docs := exportedDocs(file)
 		for _, group := range file.Comments {
@@ -67,15 +80,12 @@ func TestTheOnlyCommentsAreShortGoDoc(t *testing.T) {
 			lines := fset.Position(group.End()).Line - at.Line + 1
 			switch {
 			case strings.HasPrefix(group.List[0].Text, "//go:"):
+			case strings.HasSuffix(path, "example_test.go") && strings.HasPrefix(group.List[0].Text, "// Output:"):
 			case !docs[group]:
 				t.Errorf("%s:%d: a comment that is not the GoDoc of an exported name: say it with the code, or in docs/", at.Filename, at.Line)
 			case lines > longestGoDoc:
 				t.Errorf("%s:%d: a GoDoc of %d lines: at most %d, and the rest goes to docs/", at.Filename, at.Line, lines, longestGoDoc)
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

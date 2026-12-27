@@ -81,7 +81,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 			return nil, nil, nil, err
 		}
 		name := root.Join(secret.NewName(e.Base))
-		if e.Dir {
+		if e.IsDir {
 			if !recursive || hidden(e.Base) {
 				continue
 			}
@@ -92,7 +92,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 			names, skipped, dirLinks = append(names, sub...), append(skipped, subSkipped...), append(dirLinks, subLinks...)
 			continue
 		}
-		if e.DirLink {
+		if e.IsDirLink {
 			if !hidden(e.Base) {
 				dirLinks = append(dirLinks, name.String())
 			}
@@ -101,7 +101,7 @@ func Discover(ctx context.Context, root secret.Name, recursive bool) (names []se
 		if hidden(e.Base) {
 			continue
 		}
-		if !e.Special && looksLikeData(name) {
+		if !e.IsSpecial && looksLikeData(name) {
 			names = append(names, name)
 		} else {
 			skipped = append(skipped, name.String())
@@ -124,7 +124,7 @@ func looksLikeData(name secret.Name) bool {
 	n, _ := io.ReadFull(f, head)
 	container, content := format.Sniff(head[:n])
 	switch content {
-	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
+	case format.ContentFastq, format.ContentFasta, format.ContentGTF, format.ContentCIF, format.ContentPDB, format.ContentSRA, format.ContentSAM, format.ContentBAM, format.ContentCRAM:
 		return true
 	}
 	nameContainer, nameContent := format.FromName(name.WithoutSuffix(partialSuffix))

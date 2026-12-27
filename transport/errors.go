@@ -9,6 +9,7 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
+// NotFoundError is a 404 or a 410.
 type NotFoundError struct {
 	Endpoint secret.Endpoint
 	Status   int
@@ -20,6 +21,7 @@ func (e *NotFoundError) Error() string {
 
 func (*NotFoundError) Severity() model.Severity { return model.Blocking }
 
+// AuthError is a 401 or a 403. It is not asked again.
 type AuthError struct {
 	Endpoint secret.Endpoint
 	Status   int
@@ -63,6 +65,8 @@ func (e *ContentTypeError) Error() string {
 
 func (*ContentTypeError) Severity() model.Severity { return model.Blocking }
 
+// ResponseTooLargeError is an answer for metadata above the limit of the client. It
+// comes from Get when the server says the size, and from Body when it does not.
 type ResponseTooLargeError struct {
 	Endpoint secret.Endpoint
 	Limit    int64
@@ -88,6 +92,8 @@ func (e *RetryAfterError) Error() string {
 
 func (*RetryAfterError) Severity() model.Severity { return model.Blocking }
 
+// RetryExhaustedError is the last failure, Err, of a request that was asked Attempts
+// times.
 type RetryExhaustedError struct {
 	Endpoint secret.Endpoint
 	Attempts int
@@ -161,6 +167,8 @@ func (e *ForeignHostError) Error() string {
 
 func (*ForeignHostError) Severity() model.Severity { return model.Blocking }
 
+// UnsupportedEndpointError is an address that is no http or https URL, such as one of
+// ftp.
 type UnsupportedEndpointError struct {
 	Endpoint secret.Endpoint
 }

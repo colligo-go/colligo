@@ -1,5 +1,8 @@
 package model
 
+// Assertion is one thing that was asked of a file. Mode is the way to fail that
+// it looks for (docs/RELIABILITY.md §2). One that is Skipped was not asked, which
+// is not the same as Passed, and SkippedBy says why.
 type Assertion struct {
 	ID          string   `json:"id"`
 	Mode        string   `json:"mode"`

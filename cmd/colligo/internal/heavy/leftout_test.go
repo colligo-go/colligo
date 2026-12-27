@@ -105,6 +105,21 @@ func TestEveryCommandSaysWhatTheConfigurationLeavesOutAndWhy(t *testing.T) {
 	}
 }
 
+func TestAnEntryThatIsNoRunOfAPublicSourceIsRefusedBeforeAnything(t *testing.T) {
+	c := newCLI(t, publicENA)
+	for _, entry := range []string{"PRJEB0001: suppressed", "SRX0000002: suppressed", "withdrawn: SRR0000002"} {
+		c.goesWithout("PRJEB0001", "SRR0000003: suppressed", entry)
+		code, stdout, stderr := c.fetch("--config", c.conf, "ena:PRJEB0001")
+		if code != verifier.ExitUsage || stdout != "" || len(c.ena.Requests()) != 0 {
+			t.Errorf("%s: exit %d, %d requests\n%s%s", entry, code, len(c.ena.Requests()), stdout, stderr)
+		}
+		contains(t, stderr, "left_out of argument 1: entry 2 is neither a run of ena nor the name of a file: an entry is one of them")
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "study.db")); !os.IsNotExist(err) {
+		t.Errorf("the study exists (%v)", err)
+	}
+}
+
 func TestNothingLeftOutIsSaidAsAnEmptyList(t *testing.T) {
 	c := newCLI(t, publicENA)
 	c.fetched()
@@ -161,7 +176,7 @@ func TestAnExperimentWithoutAnyRunLeftSaysSoAndNeverThatTheSourceListsNothing(t 
 	}
 	_, stdout, _ = c.status("--config", c.conf)
 	contains(t, stdout, "ena:SRR0000003  complete: 0 files (0 declared by the source, without SRR0000003) → 0 downloaded → 0 verified\n  – SRR0000003  left out by the configuration: suppressed by the archive\ncustody: ",
-		"INCOMPLETE  the configuration leaves out every run of the study ")
+		"INCOMPLETE  the configuration leaves out the whole study ")
 	if code, stdout, _ := c.fetch("--config", c.conf, "ena:SRR0000003", "ena:PRJEB0001"); code != verifier.ExitOK || !strings.HasSuffix(stdout, "(PRJEB0001): 2 of 2 files done\nevery file is done and verified; the configuration leaves out 1 run\n") {
 		t.Errorf("exit %d\n%s", code, stdout)
 	}

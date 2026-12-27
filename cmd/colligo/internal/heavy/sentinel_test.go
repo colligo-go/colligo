@@ -111,6 +111,11 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 	w.do(verifier.ExitOK, Adopt, with(append(from, "--manifest", list)...)...)
 	w.do(verifier.ExitOK, Adopt, with(append(from, "--json", "--manifest", list)...)...)
 	w.do(verifier.ExitUsage, Adopt, with(append(from, "--sample", canary+"_other", file)...)...)
+	made := append(from, "--sample", canary+"_counts", "--format", canary, "--builder", canary, "--builder-version", canary, "--params", canary, w.put("clinic/"+canary+"_counts", []byte(canary)))
+	w.do(verifier.ExitIncomplete, Adopt, with(append([]string{"--derived-from", filepath.Join(w.dir, canary)}, made...)...)...)
+	made = append([]string{"--derived-from", file}, made...)
+	contains(t, w.do(verifier.ExitOK, Adopt, with(made...)...), "  · made by [REDACTED] [REDACTED] from ")
+	w.do(verifier.ExitOK, Adopt, with(append([]string{"--json"}, made...)...)...)
 
 	w.do(verifier.ExitOK, w.rechecked, with("--upstream")...)
 	w.do(verifier.ExitOK, w.rechecked, with("--upstream", "--json")...)
@@ -122,6 +127,11 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 	w.do(verifier.ExitUsage, Lock, with("--out", filepath.Join(w.dir, "colligo.lock"))...)
 	out, names := filepath.Join(w.dir, "manifest.json"), filepath.Join(w.dir, "names.csv")
 	w.do(verifier.ExitOK, Manifest, append([]string{"export"}, with("--permissive", "--out", out, "--names", names)...)...)
+	tables := []string{filepath.Join(w.dir, "files.tsv"), filepath.Join(w.dir, "files.csv"), filepath.Join(w.dir, "files.json")}
+	for _, table := range tables {
+		contains(t, w.do(verifier.ExitOK, Export, with("--permissive", "--out", table)...), "! WRITTEN  the table, of a study that is not complete, and beside it the table.custody.json")
+	}
+	w.do(verifier.ExitUsage, Export, with("--permissive", "--out", w.put("clinic/"+canary+"_sheet.tsv", []byte(canary)))...)
 	w.do(verifier.ExitOK, Verify, with("--deep")...)
 
 	if err := os.WriteFile(file, bytes.Replace(reads, reads[40:44], []byte("ACGT"), 1), 0o600); err != nil {
@@ -151,8 +161,30 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.holdsNone("the manifest", string(exported), secrets)
-	if text := string(exported); !strings.Contains(text, `"classification": "restricted"`) || !strings.Contains(text, `"redacted": true`) || strings.Contains(text, `"url"`) || strings.Count(text, `"blake3_root"`) != 6 {
+	if text := string(exported); !strings.Contains(text, `"classification": "restricted"`) || !strings.Contains(text, `"redacted": true`) || strings.Contains(text, `"url"`) || strings.Contains(text, `"params_hash"`) || strings.Count(text, `"blake3_root"`) != 8 {
 		t.Errorf("the manifest:\n%s", text)
+	}
+	m, err := manifest.Read(secret.NewName(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{}
+	for _, f := range m.Files {
+		listed[f.ID] = f.BLAKE3Root
+	}
+	for _, table := range tables {
+		rows, sidecar := read(t, table), read(t, table+manifest.SidecarSuffix)
+		w.holdsNone(filepath.Base(table), rows, secrets)
+		w.holdsNone("the sidecar of "+filepath.Base(table), sidecar, secrets)
+		for _, f := range m.Files {
+			if !strings.Contains(rows, f.Name.String()) || strings.Contains(rows, "://") {
+				t.Errorf("%s does not name %s as the manifest does, or has an address", filepath.Base(table), f.Name)
+			}
+		}
+		contains(t, sidecar, `"classification": "restricted"`, `"redacted": true`, `"name": "the table"`)
+	}
+	if len(m.Derived) != 1 || listed[m.Derived[0].ID] == "" || len(m.Derived[0].Parents) != 1 || listed[m.Derived[0].Parents[0].ID] != m.Derived[0].Parents[0].BLAKE3Root {
+		t.Errorf("the manifest does not say by their ids which file was made and from which: %+v", m.Derived)
 	}
 	if err := filepath.WalkDir(w.dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -171,7 +203,7 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := attested.Counts(); n[manifest.Conforming] != 5 || n[manifest.Diverging] != 1 {
+	if n := attested.Counts(); n[manifest.Conforming] != 6 || n[manifest.Diverging] != 1 {
 		t.Errorf("attested %v", n)
 	}
 	for _, f := range attested.Files {
@@ -230,6 +262,8 @@ func TestWhatComesOutOfARestrictedStudyStaysOutOfACloud(t *testing.T) {
 	}
 	contains(t, export(verifier.ExitUsage, "--out", filepath.Join(cloud, "m.json")), "copied to a cloud")
 	contains(t, export(verifier.ExitUsage, "--out", filepath.Join(w.dir, "m.json"), "--names", filepath.Join(cloud, "n.csv")), "copied to a cloud")
+	contains(t, w.do(verifier.ExitUsage, Export, "--config", w.conf, "--out", filepath.Join(cloud, "files.tsv")), "copied to a cloud")
+	contains(t, w.do(verifier.ExitOK, Export, "--config", w.conf, "--out", filepath.Join(other, "files.tsv")), "outside the folder of a restricted study")
 	if left, err := os.ReadDir(cloud); err != nil || len(left) != 0 {
 		t.Errorf("%d files went there (%v)", len(left), err)
 	}

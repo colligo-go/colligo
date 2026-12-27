@@ -250,7 +250,7 @@ func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testi
 		misdeclared   = "a run of the study does not fit the type or the chemistry that its experiment declares"
 		replaced      = "the study has a run and the one that the source put in its place, with the same reads"
 		notDownloaded = "not every declared file is downloaded"
-		unlisted      = "the source no longer lists a run of the study"
+		unlisted      = "the source no longer lists part of the study"
 		undeclared    = "the study holds a file that the source does not declare"
 		notAdopted    = "not every adopted file is under custody"
 		failed        = "a file failed a check"
@@ -286,7 +286,7 @@ func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testi
 			s.exec(`INSERT INTO samples (id, experiment_id, accession, role, confidence) VALUES ('e', 'PRJEB0001', 'ERR9', 'run', 'declared')`)
 		}}, "a sample has no file the source lists to download", verifier.ExitIncomplete},
 		"a run not listed any more": {[]func(*study){finds("source_accession_unlisted", "SRR0000009", model.Blocking, ""), declares(2)}, unlisted, verifier.ExitIncomplete},
-		"a run withdrawn":           {[]func(*study){finds("source_status", "public", model.Blocking, mateOne)}, "the source has withdrawn a run of the study", verifier.ExitIncomplete},
+		"a run withdrawn":           {[]func(*study){finds("source_status", "public", model.Blocking, mateOne)}, "the source has withdrawn part of the study", verifier.ExitIncomplete},
 		"a record not usable":       {[]func(*study){finds("source_row_rejected", "SRR0000009", model.Blocking, "")}, "the source returned a record that could not be used", verifier.ExitIncomplete},
 		"a run of another type":     {[]func(*study){finds("library_mismatch", "SRR0000002", model.Blocking, "")}, misdeclared, verifier.ExitIncomplete},
 		"a run of another kit":      {[]func(*study){finds("chemistry_mismatch", "SRR0000002", model.Blocking, "")}, misdeclared, verifier.ExitIncomplete},
@@ -300,7 +300,7 @@ func TestAStudyIsCompleteOnlyWithEveryFileAsItWasReadAndNothingBlocking(t *testi
 		"a check that failed":       {[]func(*study){finds("count_mismatch", "", model.Blocking, mateOne)}, failed, verifier.ExitIncomplete},
 		"a stat that changed":       {[]func(*study){func(s *study) { s.touch(mateOne) }}, changed, verifier.ExitIncomplete},
 		"a file never read":         {[]func(*study){set(`last_verified_at = NULL`, mateOne)}, changed, verifier.ExitIncomplete},
-		"a release not confirmed":   {[]func(*study){finds("release_unconfirmed", "", model.Blocking, mateOne)}, "nothing confirms the release of a reference", verifier.ExitIncomplete},
+		"a release not confirmed":   {[]func(*study){finds("release_unconfirmed", "", model.Blocking, mateOne)}, "a reference is not the file that its release was published with", verifier.ExitIncomplete},
 		"a file added, and held":    {[]func(*study){finds("source_set_added", "SRR0000003/SRR0000003.fastq.gz", model.Blocking, "")}, "the source has changed the set of its files, and colligo recheck --upstream confirms that the study holds them", verifier.ExitIncomplete},
 		"a finding of its own kind": {[]func(*study){finds("another", "", model.Blocking, "")}, "a blocking finding is open", verifier.ExitIncomplete},
 		"a file to come first":      {[]func(*study){set(`status = 'failed'`, mateOne), finds("source_accession_unlisted", "SRR0000009", model.Blocking, ""), finds("count_mismatch", "", model.Blocking, mateTwo)}, notDownloaded, verifier.ExitIncomplete},
@@ -336,7 +336,7 @@ func TestAStudyIsAsCompleteAsEachOfItsExperiments(t *testing.T) {
 		want   string
 	}{
 		"nothing recorded":       {Report{}, "no experiment is recorded"},
-		"every run left out":     {Report{Experiments: []ExperimentSummary{whole}}, "the configuration leaves out every run of the study"},
+		"every run left out":     {Report{Experiments: []ExperimentSummary{whole}}, "the configuration leaves out the whole study"},
 		"every one complete":     {Report{Experiments: []ExperimentSummary{whole, whole}, Files: files}, ""},
 		"the last one is not":    {Report{Experiments: []ExperimentSummary{whole, {Reason: "why"}}, Files: files}, "why"},
 		"the first one says why": {Report{Experiments: []ExperimentSummary{{Reason: "why"}, whole, {Reason: "another"}}, Files: files}, "why"},

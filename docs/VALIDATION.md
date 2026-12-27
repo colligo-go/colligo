@@ -236,6 +236,71 @@ Before session 4.5 the second night ended with exit 0 and "every file under cust
 
 `gencode.v50.primary_assembly.annotation.gtf.gz` and `GRCh38.primary_assembly.genome.fa.gz` of human release 50 were downloaded on 2026-11-01. Both MD5 values equal the ones in the official `MD5SUMS`, and `colligo identify` reports both as `identified` by checksum. The seqcol digest of the FASTA, `tmnbiAyj2fke68d_TYjq2g487US8C15r` (194 sequences), is served by the reference server `seqcolapi.databio.org`, whose names, lengths and sequences attributes equal the ones Colligo computed. It is the first entry of `identity.Known`.
 
+### Every release
+
+On 2026-12-26 the adapter read the `MD5SUMS` of the 85 releases, 5 to 50 and M1 to M39, and the header of the annotation of each one was read from the first bytes of its GTF. Nothing else was downloaded.
+
+| Releases | Genome in the list | Outcome |
+| --- | --- | --- |
+| 22 to 50, M5 to M39 | the primary assembly | `gtf` and `fasta` |
+| 17 to 21, M1 to M4 | only the one with patches | `gtf`; `fasta` is refused |
+| 5 to 16 | none | refused before any download, since nothing says of which assembly the files are |
+
+- **The headers.** All 85 name the release that was asked for, and 84 the assembly that the list gives. M1 to M9 leave out the `M`, and M8 has `(38)` for the assembly.
+- **What it found.** Until this survey `identify` took M1 to M9 for human releases, and a release without a genome of the primary assembly was downloaded and then failed.
+
+## Ensembl
+
+On 2026-12-26 the three lists of each of the 359 species of release 116 were read, those of the annotation, the genome and the transcripts, 1,077 in all, and nothing else was downloaded.
+
+| What | Outcome |
+| --- | --- |
+| Lines | every one is a sum, a count of blocks and a name |
+| Files of each species | one annotation, one genome from its `toplevel`, and one file of transcripts, all with the same assembly in the name |
+| `primary_assembly` | only the human, the mouse and the zebrafish have one |
+| Number in the name of the annotation | 116 for 356 species, and 63 for the fly, the worm and the yeast |
+
+- **The headers.** The first 2 KiB of 92 annotations were read: 60 species of release 116, and the human, the mouse, the fly and the yeast in eight releases from 75 to 115. In each one `#!genome-version` is the assembly in the name of the file.
+- **The older releases.** The lists of the human were read in 26 releases, from 43 to 117. An annotation is in a list since release 72, a genome since 67, and 117 does not exist. The list of the human genome has up to 73 KB until release 82, one line per chromosome and patch, and 5 KB since 83.
+- **What it found.** The limit of 64 KiB that GENCODE has would refuse the human genome of release 80, so the one of Ensembl is 1 MiB.
+
+## Dfam
+
+On 2026-12-26 the folders of the families of twelve releases, 2.0 to 4.0, were read, and the MD5 beside each file of the curated families since 3.6. The two libraries of release 4.0 were downloaded with `curl`, 25,366,310 bytes.
+
+| File of release 4.0 | Size | Sequences | `colligo check` |
+| --- | --- | --- | --- |
+| `Dfam-RepeatMasker.lib.gz` | 15,809,808 | 26,292 | the MD5 that Dfam publishes, a FASTA, no name twice, exit 0 |
+| `RepeatPeps.lib.gz` | 9,556,502 | 18,011 | the MD5 that Dfam publishes, a FASTA, no name twice, exit 0 |
+
+- **The parts.** Since 3.9 the curated families are in `Dfam-curated_only-1`, and there is no `-2`. The complete ones have more than one part.
+- **What it found.** The library and the peptides of 3.9 and of 4.0 have the same MD5: the new release changed the families, and not these two files. Some files are uploaded again long after their release, such as the library of 3.8, ten months later, so a study may hold a file that the source has swapped since; `recheck` finds it by its MD5.
+- **What was not downloaded.** The profiles and the records of 4.0, 1,710,522,577 and 30,902,108 bytes: only the first 8 KiB of each were read, to know their format.
+
+## PDB
+
+On 2026-12-26, to write the validators of CIF and PDB, 378 files were read. The 168 entries of the archive are eight well-known ones and 160 drawn at random from the 265,176 that were current: 333 MiB decompressed.
+
+| Files | Outcome |
+| --- | --- |
+| the versioned mmCIF of the 168 entries, and the PDB file of the 159 that have one | valid, each with its end |
+| 7 others of the archive: an assembly, a ligand, structure factors, a validation report, an ensemble of NMR | valid |
+| 18 of AlphaFold, PDBe, PDB-REDO, SWISS-MODEL, ModelArchive, PDB-IHM, the COD and the monomer library of CCP4 | valid |
+| 24 that gemmi 0.7.5 and Biopython 1.89 wrote of three entries | valid |
+| the dictionary of PDB-IHM, and the core one of the IUCr | the first is valid; the second is CIF 2.0, and is `format_unknown` |
+
+- **Independent counts.** gemmi counts in 376 of these files the 3,286,486 atoms that Colligo counts, file by file, and reads the same entry in each one, with the same revision and date in each CIF. It refuses the dictionary of PDB-IHM, for a frame that is there twice: Colligo does not look at that.
+- **The revision.** The one that each mmCIF says of itself is the one of its name and of the metadata of the archive, in the 168.
+- **Cuts.** The files of the archive of at most 6 MiB were cut 6,480 times, half of them at a random byte and half at a random line break. Two were not seen: a PDB file that lost only spaces after its `END`, and an mmCIF cut at byte 700, before its second loop.
+- **What is not seen.** ModelArchive, the COD, the library of CCP4 and gemmi as it comes write no `#` after each category, and a PDB file without `REVDAT` may have no `END`. When one of these is cut exactly between two lines, only a checksum shows it.
+- **Speed.** On the laptop of `TESTING.md` §7.1, one core reads 148 MB of CIF or 441 MB of PDB a second, counted decompressed.
+
+What the adapter relies on was asked with `curl` on the same day:
+
+- **What became of an entry.** Of the 6,149 entries that the archive took out, 150 were drawn: 113 are obsolete and name the one that replaced them, 6 are obsolete with none, and 31 are models that went to another archive. Of the 37,405 that are not released, 60 were drawn, and none has metadata.
+- **A status that means nothing.** The service that says so answers `CURRENT` also of a number that no entry has (`ZZZZ`). So only `REMOVED` is taken for an answer.
+- **What the versioned archive keeps.** Of each major revision, only the last minor one: 4HHB has 1.2, 2.0, 3.0 and 4.3. An old file may have no address any more, one more reason to keep it. An entry released three days before was already there.
+
 ## ENCODE
 
 On 2026-12-26, against the real portal, with Colligo from the branch of session 5.13: 23 FASTQ files of seven experiments, 327,324,618 bytes. Nothing disagreed. `md5sum` gives for each file the MD5 that the portal publishes, and `zcat | awk` counts in each of the 15 files that have reads the `read_count` of the portal.
@@ -323,6 +388,38 @@ On 2026-12-26, with four public files under invented patient names (a BAM, a VCF
 - **What this run found.** `verify --deep` failed the intact BAM with `format_declared`: the study keeps only the fact of its BGZF, and the check compared the declared format with nothing. It is fixed, and the same files pass.
 
 No data of controlled access was used, so nothing here shows how a source of such data behaves.
+
+## The trial of slice 7
+
+On 2026-12-27, with colligo built from the branch of slice 7: the study of the README, and two others.
+
+| Study | Files | Outcome |
+| --- | --- | --- |
+| `ena:GSM4224915` and `gencode:45`, with `[reference] release = "GENCODE 45"` | 4, 941,869,306 bytes | every file `verified`, the release `confirmed`, exit 0 |
+| `ensembl:saccharomyces_cerevisiae-116`, `dfam:4.0` and `pdb:4HHB` | 5, 24,184,660 bytes | every file `verified`, exit 0; the verdict says that the PDB publishes no checksum, and Ensembl only a sum of 16 bits |
+| `ensembl:homo_sapiens-116`, the annotation alone | 1, 141,121,632 bytes | `verified`, exit 0 |
+
+- **Independent checks.** `md5sum -c` with the `MD5SUMS` of GENCODE, the MD5 of the ENA and the one of Dfam, and `sum` with the `CHECKSUMS` of Ensembl pass for every file that has one. The mmCIF of 4HHB equals, byte for byte, the one that `curl` brings, and gemmi reads its 4,779 atoms. `zcat | awk` counts in the pair of `SRR10735620` the 458,366 reads and the 68,754,900 bases of the ENA.
+- **A release that no table of Colligo has.** `gencode:45` was exit 3 at every `fetch` before session 7.1.
+- **A number that misleads.** The annotation of the yeast of release 116 is named `R64-1-1.63.gtf.gz`, and is taken as release 116, which its folder and its list say.
+- **A connection that ends.** The server of GENCODE cut a file short six times, once at byte 169,559,689 of the 844,691,642 of the genome, and four more connections timed out before they opened. The download went on by itself each time, and took 19 minutes.
+- **A derived file.** The table of transcripts and genes made from the annotation, 252,930 lines, was taken with its parent. A file said to be made from the annotations of GENCODE 45 and of Ensembl 116 together was refused, exit 2: one says `chr1` and the other `1`.
+- **`export`** wrote the 5 rows of the first study, with the reads, the release and the parent of each file that has one.
+- **A bit that changed.** In a copy of the first study, one bit of a file of reads was changed and its time put back. `verify` read nothing, and said that it had not; `verify --deep` read everything and named the file, exit 2. `status --require-complete` and `fetch` were exit 2 after it.
+- **What this trial found.** `fetch` said `stale: stale:` of that file, which is fixed. The blocks read in parallel were worth less on real reads than on the file drawn for the test, which led to a faster parser (below). And nothing compares the species of the reads with the one of the reference: the first library picked for this study was `GSM4134046`, of *Salmonella*, and next to GENCODE 45 it ended complete, exit 0 (`BACKLOG.md`).
+
+### Blocks read in parallel
+
+The four files are real reads, written again as BGZF by `bgzip` 1.24. Each one was repeated until it had 1.4 GB of text, since the originals are small, so the names repeat and the bases and qualities are the real ones. `check --quiet` ran three times with the program before session 7.5 and three with this one, in turns, on the laptop of `TESTING.md` §7.1. Medians:
+
+| Reads | File | One block at a time | In parallel | |
+| --- | --- | --- | --- | --- |
+| 50 bases | `SRR10320671_2` | 12.7 s | 5.3 s | 2.4 times |
+| 125 bases | `DRR021374_1` | 9.3 s | 3.1 s | 3.0 times |
+| 664 bases on average | `DRR1081657_1` | 15.6 s | 4.5 s | 3.5 times |
+| 5,695 bases on average | `ERR1713486_1` | 22.4 s | 6.5 s | 3.4 times |
+
+Both programs write the same certificate of each file, but for their own version, and `md5sum` and `zcat | awk` agree with it. The gain is smaller for the short reads: these two files compress more, so there is less to inflate, and the parser of FASTQ, which is one goroutine, works by the read.
 
 ## MultiQC
 

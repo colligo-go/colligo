@@ -21,30 +21,34 @@ func (l *lineReader) keep(seg []byte) {
 
 func (l *lineReader) write(p []byte) {
 	for len(p) > 0 {
-		i := bytes.IndexByte(p, '\n')
-		seg := p
-		if i >= 0 {
-			seg = p[:i]
-		}
-		if len(seg) > 0 {
-			l.last = seg[len(seg)-1]
-			if l.scan != nil {
-				l.scan(seg, l.pos+int64(l.length))
-			}
-		}
-		if i < 0 {
-			l.keep(seg)
-			l.length += len(seg)
-			return
-		}
-		prefix := seg[:min(len(seg), maxKeptLine)]
-		if l.length > 0 {
-			l.keep(seg)
-			prefix = l.carry
-		}
-		l.end(prefix, l.length+len(seg))
-		p = p[i+1:]
+		p = l.next(p)
 	}
+}
+
+func (l *lineReader) next(p []byte) (rest []byte) {
+	i := bytes.IndexByte(p, '\n')
+	seg := p
+	if i >= 0 {
+		seg = p[:i]
+	}
+	if len(seg) > 0 {
+		l.last = seg[len(seg)-1]
+		if l.scan != nil {
+			l.scan(seg, l.pos+int64(l.length))
+		}
+	}
+	if i < 0 {
+		l.keep(seg)
+		l.length += len(seg)
+		return nil
+	}
+	prefix := seg[:min(len(seg), maxKeptLine)]
+	if l.length > 0 {
+		l.keep(seg)
+		prefix = l.carry
+	}
+	l.end(prefix, l.length+len(seg))
+	return p[i+1:]
 }
 
 func (l *lineReader) end(prefix []byte, raw int) {

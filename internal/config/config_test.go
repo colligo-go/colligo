@@ -140,6 +140,17 @@ func TestASectionOfAnExperimentIsFoundInAnyLetterCase(t *testing.T) {
 	}
 }
 
+func TestAnAccessionWithADotIsNamedInQuotes(t *testing.T) {
+	cfg, err := Parse([]byte("[experiments.\"4.0-hmm\"]\nleft_out = [\"a.hmm.gz: the source took it away\"]\n"), base)
+	if err != nil || len(cfg.Experiment("4.0-HMM").LeftOut) != 1 {
+		t.Errorf("%+v (%v)", cfg.Experiments, err)
+	}
+	_, err = Parse([]byte("[experiments.4.0]\n"), base)
+	if err == nil || !strings.Contains(err.Error(), `a name with a dot goes in quotes, as in [experiments."4.0"]`) {
+		t.Errorf("without the quotes: %v", err)
+	}
+}
+
 func TestAnExperimentTakesOnlyTheTypesOfTheDesign(t *testing.T) {
 	declaring := func(typ string) (Config, error) {
 		return Parse([]byte("[experiments.PRJEB1]\ntype = \""+typ+"\"\n"), base)
@@ -216,6 +227,11 @@ func TestAnythingOutsideTheSubsetIsAnErrorWithItsLine(t *testing.T) {
 		"too deep":           {"[sources.a.b]\n", 1},
 		"unnamed source":     {"[sources]\nclassification = \"public\"\n", 1},
 		"named study":        {"[study.x]\n", 1},
+		"quoted space":       {"[experiments.\"GENCODE 44\"]\n", 1},
+		"quoted for nothing": {"[experiments.\"GSE1\"]\n", 1},
+		"quoted source":      {"[sources.\"a.b\"]\nclassification = \"public\"\n", 1},
+		"quoted letter":      {"[experiments.\"4.\u0142\"]\n", 1},
+		"quoted unclosed":    {"[experiments.\"4.0]\n", 1},
 		"unknown key":        {"[study]\n\nnmae = \"x\"\n", 3},
 		"wrong type":         {"[download]\nworkers = \"8\"\n", 2},
 		"zero workers":       {"[download]\nworkers = 0\n", 2},
@@ -299,13 +315,14 @@ func TestNoMessageOfTheConfigurationShowsAValue(t *testing.T) {
 		"in an escape":               public + "rate_limit = \"\\u" + key[4:] + "\"\n",
 		"in an array":                "[reference]\nassets = [" + key[4:] + "]\n",
 		"as an asset":                "[reference]\nassets = [\"" + key + "\"]\n",
-		"as what is left out":        "[experiments.x]\nleft_out = [\"" + key + ": why\"]\n",
+		"as what is left out":        "[experiments.x]\nleft_out = [\"" + key + " : why\"]\n",
 		"as why it is left out":      "[experiments.x]\nleft_out = [\"SRR0000002: a\\n" + key + "\"]\n",
 		"as the classification":      "[sources.ena]\nclassification = \"" + key + "\"\n",
 		"as the mode":                "[study]\nmode = \"" + key + "\"\n",
 		"as a duration":              "[verify]\nscrub_window = \"" + key + "\"\n",
 		"as a size":                  "[verify]\nscrub_io_cap = \"" + key + "\"\n",
 		"in the header of a section": "[sources.\"" + key + "\"]\n",
+		"in the one of an accession": "[experiments.\"" + key + "\"]\n",
 		"after the header":           "[study] " + key + "\n",
 	} {
 		_, err := Parse([]byte(src), base)
@@ -365,10 +382,8 @@ func TestWhatIsLeftOutIsARunOrAFileAndHasAReason(t *testing.T) {
 		"nothing":            {"", form},
 		"no name":            {": suppressed", form},
 		"a line break":       {`SRR0000002: suppressed\nby the archive`, form},
-		"a study":            {"PRJEB1: suppressed", form},
-		"an experiment":      {"SRX0000002: suppressed", form},
-		"one of ENCODE":      {"ENCSR000AEM: suppressed", form},
 		"a run with a space": {"SRR0000002 : suppressed", form},
+		"a folder":           {"ena/SRR0000002: suppressed", form},
 		"a path":             {"ena/PRJEB1/SRR0000001_2.fastq.gz: not declared", form},
 		"a folder above":     {"..: not declared", form},
 		"the same run twice": {"SRR0000001: suppressed again", "entry 2 names what an earlier one does"},
@@ -383,6 +398,32 @@ func TestWhatIsLeftOutIsARunOrAFileAndHasAReason(t *testing.T) {
 	}
 	if _, err := Parse([]byte("[experiments.PRJEB1]\nleft_out = [\"SRR0000001: a\", \"SRR0000001.fastq.gz: a\", \"SRR0000002: a\", \"SRR0000002.fastq.gz: a\"]\n"), base); err != nil {
 		t.Errorf("two runs and a file of each are four things: %v", err)
+	}
+}
+
+func TestARunOfAnySourceIsLeftOutByItsID(t *testing.T) {
+	cfg := parse(t, "[experiments.C0001]\nleft_out = [\"S01: no consent\", \"tumour: swapped\", \"S02.T: no consent\", \"SRR1: a\", \"ENCFF001RED: b\", \"GENCODE 44: withdrawn\"]\n")
+	want := []LeftOut{
+		{Run: "S01", Reason: "no consent"},
+		{Run: "tumour", Reason: "swapped"},
+		{File: secret.NewName("S02.T"), Reason: "no consent"},
+		{Run: "SRR1", Reason: "a"},
+		{Run: "ENCFF001RED", Reason: "b"},
+		{Run: "GENCODE 44", Reason: "withdrawn"},
+	}
+	got := cfg.Experiments["C0001"].LeftOut
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, public := range []bool{false, false, true, true, true, false} {
+		if got[i].OfPublicArchive() != public {
+			t.Errorf("%+v: of a public archive %v, want %v", got[i], !public, public)
+		}
+	}
+	for _, name := range []string{"PRJEB1", "SRX0000002", "ERS1", "SAMEA1", "GSM1", "ENCSR000AEM", "ENCBS000AAA"} {
+		if (LeftOut{Run: name}).OfPublicArchive() {
+			t.Errorf("%s is no run", name)
+		}
 	}
 }
 

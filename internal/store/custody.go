@@ -6,16 +6,19 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 )
 
 // Declared is what a file was recorded with: the declaration its bytes are
-// judged against. A size of 0 and an empty checksum are not declared.
+// judged against. A size of 0 and an empty checksum are not declared. BSDSum is
+// known from the first read on, since a file is done only with the one declared.
 type Declared struct {
 	Size   int64
 	MD5    string
 	SHA256 string
+	BSDSum string
 	Reads  *int64
 	Bases  *int64
 }
@@ -29,9 +32,18 @@ const (
 const leftOut = `(f.origin = '` + OriginFetched + `' AND (f.id IN (SELECT file_id FROM discrepancies WHERE resolved = 0 AND field = '` + FileLeftOut + `' AND file_id IS NOT NULL)
 	OR (sm.experiment_id, sm.accession) IN (SELECT experiment_id, declared FROM discrepancies WHERE resolved = 0 AND field = '` + runLeftOut + `')))`
 
-// FileRecord is a file as the store holds it: Name is absolute and Path relative
-// to the study root. An adopted file has no URL, one that no read has verified no
-// Baseline and no LastVerifiedAt, and the study goes without one that is LeftOut.
+const bsdSumKept = `(SELECT value FROM facts WHERE root = f.blake3_root AND kind = 'bsd_sum' ORDER BY extractor_version DESC LIMIT 1)`
+
+func keptBSDSum(value []byte) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	return facts.BSDSumOf(value)
+}
+
+// FileRecord is a file as the store holds it: Name is absolute and Path relative to
+// the study root. An adopted file has no URL, and one that no read verified no Baseline.
+// The study goes without a LeftOut one, and one with a Derivation was made from others.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -51,15 +63,21 @@ type FileRecord struct {
 	LastVerifiedAt string
 	Supersedes     FileID
 	LeftOut        bool
+	Classification string
+	Derivation     *Derivation
 }
 
 // Files returns every file of the study, and the ones left out of it, by
 // experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
+	derived, err := s.derivations(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, coalesce(sm.source_status, ''), f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
-		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+leftOut+`
-		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
+		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+bsdSumKept+`, `+leftOut+`, src.classification
+		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id JOIN sources src ON src.id = e.source
 		ORDER BY e.id, sm.accession, f.path, f.created_at`)
 	if err != nil {
 		return nil, err
@@ -73,10 +91,14 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			supersedes                       sql.NullString
 			size, reads, bases, vsize, inode sql.NullInt64
 			status, url                      string
+			sum                              []byte
 		)
 		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.SourceStatus, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
-			&root, &at, &vsize, &mt, &inode, &supersedes, &f.LeftOut); err != nil {
+			&root, &at, &vsize, &mt, &inode, &supersedes, &sum, &f.LeftOut, &f.Classification); err != nil {
 			return nil, err
+		}
+		if f.Derivation = derived[f.ID]; f.Derivation != nil {
+			f.Classification = f.Derivation.Classification
 		}
 		if f.URL, err = s.endpoint(url); err != nil {
 			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)
@@ -86,6 +108,9 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			return nil, fmt.Errorf("file %s: %w", f.ID, err)
 		}
 		f.Expected = Declared{Size: size.Int64, MD5: md5.String, SHA256: sha256.String}
+		if f.Expected.BSDSum, err = keptBSDSum(sum); err != nil {
+			return nil, fmt.Errorf("file %s: %w", f.ID, err)
+		}
 		if reads.Valid {
 			f.Expected.Reads = &reads.Int64
 		}
@@ -130,6 +155,26 @@ func (s *Store) Groups(ctx context.Context, id FileID) (cvs []string, size int64
 		cvs, covered = append(cvs, cv.String), offset+length
 	}
 	return cvs, covered, rows.Err()
+}
+
+// VerifiedFractions returns, of each file whose groups the store holds, how many
+// of them are as they were verified, from 0 to 1.
+func (s *Store) VerifiedFractions(ctx context.Context) (map[FileID]float64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT file_id, avg(state = 'verified') FROM file_groups GROUP BY file_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[FileID]float64{}
+	for rows.Next() {
+		var id FileID
+		var fraction float64
+		if err := rows.Scan(&id, &fraction); err != nil {
+			return nil, err
+		}
+		out[id] = fraction
+	}
+	return out, rows.Err()
 }
 
 // Finding is what a read of a file under custody found against what the

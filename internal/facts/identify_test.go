@@ -48,7 +48,7 @@ func TestIdentifyAddsTheSeqcolFactToThePlainRead(t *testing.T) {
 }
 
 func TestSeqcolFactIsAbsentUnlessAsked(t *testing.T) {
-	res, err := Compute(context.Background(), strings.NewReader(identifyFasta), Options{Hashes: true})
+	res, err := Compute(context.Background(), strings.NewReader(identifyFasta), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestSeqcolDigestIsTheSameThroughGzipAndBgzf(t *testing.T) {
 		t.Fatalf("plain seqcol = %+v", want)
 	}
 	for name, packed := range map[string][]byte{"gzip": gz(t, data), "bgzf": bgzf(t, data, true)} {
-		res, err := Compute(context.Background(), bytes.NewReader(packed), Options{Identify: true, Hashes: true})
+		res, err := Compute(context.Background(), bytes.NewReader(packed), Options{Identify: true, ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +82,7 @@ func TestIdentifyReadsTheFileExactlyOnce(t *testing.T) {
 	data := bigFasta()
 	for name, content := range map[string][]byte{"plain": data, "gzip": gz(t, data)} {
 		counter := &countingReader{r: bytes.NewReader(content)}
-		res, err := Compute(context.Background(), counter, Options{Identify: true, Hashes: true})
+		res, err := Compute(context.Background(), counter, Options{Identify: true, ComputeHashes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,11 +117,11 @@ func TestSeqcolFactIsOmittedForOtherFormats(t *testing.T) {
 
 func TestMD5OptionHashesWithoutTheOtherHashes(t *testing.T) {
 	data := []byte(identifyFasta)
-	only, err := Compute(context.Background(), bytes.NewReader(data), Options{MD5: true})
+	only, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeMD5: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	all, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}

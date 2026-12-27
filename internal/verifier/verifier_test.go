@@ -256,7 +256,7 @@ func TestValidateSkipsHashesPairsAndCounts(t *testing.T) {
 	r1 := write(t, dir, "s_1.fastq", fastqText("SRR1", 10, "ACGT"))
 	r2 := write(t, dir, "s_2.fastq", fastqText("SRR1", 9, "ACGT"))
 	reads := int64(1)
-	rep := run(t, Options{Structure: true, Expected: Expected{Reads: &reads}}, r1, r2)
+	rep := run(t, Options{StructureOnly: true, Expected: Expected{Reads: &reads}}, r1, r2)
 	for _, f := range rep.Files {
 		if f.Status != StatusValid || f.MD5 != "" || len(failed(f)) != 0 {
 			t.Fatalf("%s %v", f.Status, failed(f))
@@ -310,6 +310,7 @@ func TestAFileThatItsSourceNamedGzIsJudgedByItsContent(t *testing.T) {
 	name := write(t, t.TempDir(), "CRR075613.fasta.gz", data)
 	size := int64(len(data))
 	read := run(t, Options{}, name).Files[0]
+	const bsdSum = "45683 1"
 	notGzip := "no gzip magic bytes (1f 8b) at the start"
 	settled := notGzip + "; the whole file matches its checksum"
 	for label, c := range map[string]struct {
@@ -323,6 +324,8 @@ func TestAFileThatItsSourceNamedGzIsJudgedByItsContent(t *testing.T) {
 		"another MD5":        {Expected{MD5: strings.Repeat("0", 32)}, StatusInvalid, diagnoses.MagicMismatch, notGzip},
 		"its MD5":            {Expected{MD5: read.MD5}, StatusVerified, diagnoses.ExtensionMismatch, settled},
 		"its SHA-256":        {Expected{SHA256: strings.ToUpper(read.SHA256)}, StatusVerified, diagnoses.ExtensionMismatch, settled},
+		"its BSD sum":        {Expected{BSDSum: bsdSum}, StatusVerified, diagnoses.ExtensionMismatch, settled},
+		"another BSD sum":    {Expected{BSDSum: "00001 1"}, StatusInvalid, diagnoses.MagicMismatch, notGzip},
 	} {
 		f := run(t, Options{Expected: c.expected}, name).Files[0]
 		if f.Status != c.status || !slices.Equal(failed(f), []string{c.failed}) {

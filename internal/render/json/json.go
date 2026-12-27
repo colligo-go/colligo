@@ -117,6 +117,7 @@ type attestedFile struct {
 	DivergingGroups []int             `json:"diverging_groups,omitempty"`
 	Reason          string            `json:"reason,omitempty"`
 	CustodyState    string            `json:"custody_state"`
+	SourceChecksum  string            `json:"source_checksum,omitempty"`
 	Signals         []manifest.Signal `json:"signals,omitempty"`
 }
 
@@ -124,7 +125,7 @@ type attestedFile struct {
 func Attest(w io.Writer, a manifest.Attestation, name, root secret.Name) error {
 	files := make([]attestedFile, len(a.Files))
 	for i, f := range a.Files {
-		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState, Signals: f.File.Signals}
+		files[i] = attestedFile{ID: f.File.ID, Name: f.File.Name, State: f.State, DivergingGroups: f.Groups, Reason: f.Reason, CustodyState: f.File.CustodyState, SourceChecksum: f.File.SourceChecksum, Signals: f.File.Signals}
 	}
 	return encode(w, attestDocument{
 		SchemaVersion: AttestSchemaVersion, Manifest: name, Root: root, StudyID: a.Manifest.StudyID,

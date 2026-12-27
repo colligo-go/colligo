@@ -26,6 +26,7 @@ import (
 	"github.com/colligo-go/colligo/internal/diagnoses"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/fetch"
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/fsaccess"
 	"github.com/colligo-go/colligo/internal/guard"
 	"github.com/colligo-go/colligo/internal/manifest"
@@ -39,11 +40,10 @@ import (
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
-	"github.com/colligo-go/colligo/source/gencode"
 	"github.com/colligo-go/colligo/transport"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest"}
+var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest", "export", "doctor", "redact-report"}
 
 // Run runs a command of the heavy door. A panic ends it as any other failure of
 // colligo does.
@@ -80,6 +80,12 @@ func run(outside Adapters, command string, args []string, stdout, stderr io.Writ
 		return Lock(args, stdout, stderr)
 	case "manifest":
 		return Manifest(args, stdout, stderr)
+	case "export":
+		return Export(args, stdout, stderr)
+	case "doctor":
+		return doctorFrom(outside, args, stdout, stderr, nil)
+	case "redact-report":
+		return redactFrom(outside, args, stdout, stderr)
 	}
 	return fetchFrom(outside, args, stdout, stderr, nil)
 }
@@ -112,9 +118,13 @@ Downloads what a source declares for each accession into the study, with the
 study database keeping the progress of every file, its facts and the
 responses of the source: ena:<accession> (a run, experiment, sample or study,
 or a series or sample of GEO, such as GSE12345), encode:<experiment>, such as
-encode:ENCSR000AEM, and gencode:<release> (GENCODE 44, 44, M33). An accession of
-the first two may come bare, or as the address of its page. Every source needs
-its classification in the configuration:
+encode:ENCSR000AEM, gencode:<release> (GENCODE 44, 44, M33),
+ensembl:<species>-<release>, such as ensembl:homo_sapiens-116, dfam:<release>,
+the library of RepeatMasker, or its peptides, profiles or records with
+dfam:4.0-peptides, dfam:4.0-hmm or dfam:4.0-embl, and pdb:<entry>, such as
+pdb:4HHB, the mmCIF of its last revision. An accession of the first two may come
+bare, or as the address of its page. Every source needs its classification in
+the configuration:
 
   [sources.ena]
   classification = "public"
@@ -122,8 +132,9 @@ its classification in the configuration:
 A new run resumes each file from the groups already verified. Without every
 file done the exit code is not 0.
 
-A run or a file that the source no longer gives keeps the study incomplete until
-the configuration says that the study goes without it, and why:
+A run, a release, an entry or a file that the source no longer gives keeps the
+study incomplete until the configuration says that the study goes without it, by
+the name that colligo shows, and why:
 
   [experiments.PRJEB12345]
   left_out = ["ERR0000002: suppressed by the archive"]
@@ -156,10 +167,10 @@ exit codes:
   2  fatal: a file, the disk or the database failed, or a reference is not of
      the release or the assembly of [reference]
   3  blocking: a file is not done, a check failed, the source no longer lists
-     a run or a file of the study, a record of the source could not be used,
-     a run does not fit the type or the chemistry declared, or is there
-     beside the one that took its place, a release is not confirmed, or
-     [reference] changed since the files of the study came
+     part of the study, a record of the source could not be used, a run does
+     not fit the type or the chemistry declared, or is there beside the one
+     that took its place, a release is not confirmed, or [reference] changed
+     since the files of the study came
   4  interrupted: every file keeps its progress; run fetch again
 
 flags:
@@ -370,11 +381,11 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 	if s.db != "" {
 		flags.DB = secret.NewName(s.db)
 	}
-	jobs := given(fs, "jobs")
-	if jobs && s.jobs < 1 {
+	jobsGiven := given(fs, "jobs")
+	if jobsGiven && s.jobs < 1 {
 		return cfg, errors.New("--jobs takes a number of files above 0")
 	}
-	if jobs && s.command == "fetch" {
+	if jobsGiven && s.command == "fetch" {
 		flags.Jobs = s.jobs
 	}
 	if given(fs, "connections") {
@@ -387,7 +398,7 @@ func settle(s *fetchSettings, fs *flag.FlagSet) (config.Config, error) {
 		return cfg, err
 	}
 	s.permissive = cfg.Study.Mode == "permissive"
-	if jobs && s.command != "fetch" {
+	if jobsGiven && s.command != "fetch" {
 		cfg.Verify.Workers = s.jobs
 	}
 	db, err := cfg.Study.DB.Absolute()
@@ -423,18 +434,18 @@ func unsupported(cfg config.Config) error {
 	if !cfg.Download.Resume {
 		return errors.New("[download] resume = false is not supported: fetch always resumes from the bytes already verified")
 	}
-	if _, ok := gencode.ParseRelease(cfg.Reference.Release); cfg.Reference.Release != "" && !ok {
-		return errors.New("[reference] release is not one of GENCODE: write it as 44, or as M33 for the mouse")
+	if cfg.Reference.Release != "" && releaseOf(cfg.Reference.Release) == "" {
+		return errors.New("[reference] release is not one of GENCODE nor of Ensembl: write it as 44, as M33 for the mouse, or as Ensembl 116")
 	}
 	for id, src := range cfg.Sources {
 		if askedAt[id] == "" && src.RateLimit > 0 {
-			return fmt.Errorf("[sources.%s] rate_limit has no effect: only ena and encode are asked for metadata, and a download adjusts its own connections", id)
+			return fmt.Errorf("[sources.%s] rate_limit has no effect: only ena, encode and pdb have a service of metadata, and a download adjusts its own connections", id)
 		}
 	}
 	return nil
 }
 
-var askedAt = map[string]string{"ena": "ebi.ac.uk", "encode": "encodeproject.org"}
+var askedAt = map[string]string{"ena": "ebi.ac.uk", "encode": "encodeproject.org", "pdb": "rcsb.org"}
 
 func networkOf(cfg config.Config) []transport.Option {
 	var opts []transport.Option
@@ -488,6 +499,17 @@ func (a Adapters) targetsOf(args []string, cfg config.Config) ([]target, error) 
 		if err := classified(t.source, cfg); err != nil {
 			return nil, err
 		}
+		wrong := slices.IndexFunc(cfg.Experiment(t.accession).LeftOut, func(l config.LeftOut) bool {
+			_, ok := t.leavesOut(l)
+			return !ok
+		})
+		if a[t.source] == nil && wrong >= 0 {
+			run := "a run of " + t.source
+			if _, ok := references[t.source]; ok {
+				run = t.accession
+			}
+			return nil, fmt.Errorf("left_out of argument %d: entry %d is neither %s nor the name of a file: an entry is one of them, a colon, a space and why, such as \"SRR0000002: suppressed by the archive\"", i+1, wrong+1, run)
+		}
 		out = append(out, t)
 	}
 	return out, nil
@@ -503,11 +525,19 @@ func (a Adapters) sourcesOf(targets []target, cfg config.Config) []source.Source
 	return out
 }
 
+func (t target) leavesOut(l config.LeftOut) (config.LeftOut, bool) {
+	if r, ok := references[t.source]; ok {
+		return r.leavesOut(t.accession, l)
+	}
+	return l, l.OfPublicArchive()
+}
+
 func (t target) request(from source.Source, cfg config.Config) fetch.Request {
 	declared := cfg.Experiment(t.accession)
-	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: cfg.Reference.Release}
+	req := fetch.Request{Source: from, Accession: t.accession, Classification: cfg.Sources[t.source].Classification, Type: declared.Type, Chemistry: declared.Chemistry, Assembly: cfg.Reference.Assembly, Release: releaseOf(cfg.Reference.Release)}
 	for _, l := range declared.LeftOut {
-		req.LeftOut = append(req.LeftOut, store.LeftOut(l))
+		named, _ := t.leavesOut(l)
+		req.LeftOut = append(req.LeftOut, store.LeftOut(named))
 	}
 	return req
 }
@@ -528,19 +558,17 @@ func (a Adapters) targetOf(arg string) (target, error) {
 		}
 		return target{source: id, accession: release}, nil
 	}
-	if strings.EqualFold(id, "gencode") {
+	id = strings.ToLower(id)
+	if r, ok := references[id]; ok {
 		release = strings.TrimSpace(release)
 		if release == "" {
-			return target{}, fmt.Errorf("%q names no release, such as gencode:44", arg)
+			return target{}, fmt.Errorf("%q does not say what to take, such as %s", arg, r.example)
 		}
-		if r, ok := gencode.ParseRelease(release); ok {
-			release = r.Number
-		}
-		return target{source: "gencode", accession: release}, nil
+		return target{source: id, accession: r.accession(release)}, nil
 	}
 	ref, err := doors.Accession(arg)
 	if err != nil {
-		return target{}, fmt.Errorf("%w; a GENCODE release is written gencode:44", err)
+		return target{}, fmt.Errorf("%w; a release of a reference is written gencode:44, ensembl:homo_sapiens-116 or dfam:4.0, and an entry of the PDB pdb:4HHB", err)
 	}
 	return target{source: ref.ID, accession: ref.Accession}, nil
 }
@@ -549,12 +577,8 @@ func (a Adapters) adapter(id string, net transport.Transport, cfg config.Config)
 	if a[id] != nil {
 		return a[id](net)
 	}
-	if id == "gencode" {
-		assets := cfg.Reference.Assets
-		if len(assets) == 0 {
-			assets = gencode.DefaultAssets
-		}
-		return gencode.New(gencode.WithTransport(net), gencode.WithAssets(assets...))
+	if r, ok := references[id]; ok {
+		return r.adapter(net, cfg.Reference.Assets)
 	}
 	return doors.Adapter(id, net)
 }
@@ -575,13 +599,17 @@ func openStudy(ctx context.Context, cfg config.Config, s *fetchSettings) (*store
 	if cfg.Restricted() {
 		classification = store.Restricted
 	}
-	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()})}
+	opts := []store.Option{store.WithStudy(studyID(cfg), classification), store.WithExposure(s.exposure())}
 	if cfg.JournalMode != "" {
 		opts = append(opts, store.WithJournalMode(store.JournalMode(cfg.JournalMode)))
 	}
 	st, err := store.Open(ctx, cfg.Study.DB, opts...)
 	s.study = st
 	return st, err
+}
+
+func (s *fetchSettings) exposure() store.Exposure {
+	return store.Exposure{LoosePermissions: s.loose, SyncedFolder: s.synced, SyncedFolders: syncedFolders()}
 }
 
 func syncedFolders() []secret.Name {
@@ -629,12 +657,11 @@ func argvShape(fs *flag.FlagSet, argument string, arguments int) string {
 }
 
 func resumeToken(e store.ExperimentRef) string {
-	if e.Source == "gencode" {
-		if r, ok := gencode.ParseRelease(e.ID); ok {
-			return "gencode:" + r.Number
-		}
+	id := e.ID
+	if r, ok := references[e.Source]; ok {
+		id = r.accession(id)
 	}
-	return e.Source + ":" + e.ID
+	return e.Source + ":" + id
 }
 
 func interruption(in *store.Interruption, s *fetchSettings) []string {
@@ -757,11 +784,14 @@ func worse(a, b int) int {
 }
 
 type fileDoc struct {
-	Name        secret.Name  `json:"name"`
-	Status      model.Status `json:"status"`
-	Error       string       `json:"error,omitempty"`
-	Failed      []failedDoc  `json:"failed,omitempty"`
-	unconfirmed bool
+	Name           secret.Name  `json:"name"`
+	Status         model.Status `json:"status"`
+	Error          string       `json:"error,omitempty"`
+	Failed         []failedDoc  `json:"failed,omitempty"`
+	SourceChecksum string       `json:"source_checksum,omitempty"`
+	ContentChecked bool         `json:"content_checked"`
+	format         string
+	unconfirmed    bool
 }
 
 type assetDoc struct {
@@ -853,6 +883,11 @@ func document(results []outcome, code int) fetchDoc {
 		}
 		for _, f := range o.result.Files {
 			d := fileDoc{Name: f.Name, Status: f.Status, Failed: failedDocs(failed[fsaccess.KeyOf(f.Name.Raw)])}
+			if f.Status == model.StatusDone && f.Err == nil {
+				d.SourceChecksum = manifest.SourceChecksum(f.Declared.MD5, f.Declared.SHA256, f.Declared.BSDSum)
+				d.ContentChecked = !format.Unread(f.Declared.Format)
+				d.format = f.Declared.Format
+			}
 			if f.Err != nil {
 				d.Error = f.Err.Error()
 			}
@@ -950,6 +985,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	var lines []string
 	var left []manifest.LeftOut
+	var little uncompared
 	decision, gone, empty, unconfirmed, failed, moves := "", false, false, false, false, false
 	for _, e := range doc.Experiments {
 		if e.Error != "" {
@@ -957,12 +993,19 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			moves = true
 			continue
 		}
+		var alone uncompared
+		unread := map[string]int{}
 		done, held, inferred := 0, 0, 0
 		var failures, problems []string
 		for _, f := range e.Files {
 			if f.Status != model.StatusSuperseded {
 				held++
 			}
+			alone.count(f.SourceChecksum)
+			if format.Unread(f.format) {
+				unread[f.format]++
+			}
+			little.count(f.SourceChecksum)
 			if f.Status == model.StatusDone && f.Error == "" {
 				done++
 				for _, c := range f.Failed {
@@ -1018,9 +1061,9 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 			lines = append(lines, "  ✗ "+e.SourceSet.Message+"; colligo status lists the discrepancies")
 		}
 		if !s.quiet {
-			lines = slices.Concat(lines, problems, untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
+			lines = slices.Concat(lines, problems, alone.lines(), unreadLines(unread), untoldLines(e.Untold), archivedLines(e), leftOutLines(e.LeftOut))
 			for _, a := range e.Assets {
-				lines = append(lines, fmt.Sprintf("  %s: %s, %s, release %s, %s", a.Name.Base(), a.Kind, a.Assembly, a.Release, a.Confidence))
+				lines = append(lines, a.line())
 			}
 		}
 	}
@@ -1029,7 +1072,7 @@ func emit(w io.Writer, results []outcome, code int, s *fetchSettings) error {
 	}
 	last := verdict(code, stuck(decision, gone, empty, unconfirmed, failed, moves))
 	if code == verifier.ExitOK {
-		last += leavesOut(left)
+		last += little.told() + leavesOut(left)
 	}
 	return text.Write(w, theme.NoColor(), append(lines, last))
 }
@@ -1058,7 +1101,7 @@ func sourceLines(e experimentDoc) []string {
 		lines = append(lines, fmt.Sprintf("  ✗ %s  %s; colligo status lists it", r.Run, r.Reason))
 	}
 	for _, name := range e.Undeclared {
-		lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its run and no longer declares this file; colligo status lists it", name))
+		lines = append(lines, fmt.Sprintf("  ✗ %s  the source lists its %s and no longer declares this file; colligo status lists it", name, unitOf(e.Source)))
 	}
 	for _, f := range e.Failed {
 		lines = append(lines, fmt.Sprintf("  ✗ %s  %s", f.Run, f.line()))
@@ -1106,7 +1149,7 @@ func leavesOut(left []manifest.LeftOut) string {
 }
 
 func nothingListed(source string) string {
-	if source == "gencode" {
+	if _, ok := references[source]; ok {
 		return "file"
 	}
 	return "FASTQ file"
@@ -1125,11 +1168,11 @@ func stuck(decision string, gone, empty, unconfirmed, failed, moves bool) string
 	case decision != "":
 		return decision
 	case gone:
-		return "the source no longer lists a run or a file above" + again + wayOut
+		return "the source no longer lists part of the study" + again + wayOut
 	case empty:
 		return "the source lists nothing to download for a run above" + again + wayOut
 	case unconfirmed:
-		return "every file is downloaded and intact, but nothing in a file above confirms its release" + again
+		return "every file is downloaded and intact, but a file above is not the one that its release was published with" + again
 	case failed:
 		return "every file is downloaded and intact, but a check above failed" + again
 	}

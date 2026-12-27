@@ -28,7 +28,7 @@ const (
 )
 
 // Manifest is what a study holds, written for who receives a copy of its files
-// (SPEC §13). Derived stays empty until a study records derived files.
+// (SPEC §13).
 type Manifest struct {
 	SchemaVersion  int         `json:"schema_version"`
 	StudyID        string      `json:"study_id"`
@@ -37,7 +37,7 @@ type Manifest struct {
 	CreatedAt      string      `json:"created_at"`
 	Tool           Tool        `json:"tool"`
 	Files          []File      `json:"files"`
-	Derived        []struct{}  `json:"derived"`
+	Derived        []Derived   `json:"derived"`
 	References     []Reference `json:"references"`
 	LeftOut        []LeftOut   `json:"left_out"`
 	Incomplete     []Shortfall `json:"incomplete"`
@@ -47,24 +47,45 @@ type Manifest struct {
 // BLAKE3Root the study never read it, and only its custody is known. Outboard
 // is the file, relative to the manifest, that tells which group differs.
 type File struct {
-	ID             string          `json:"id"`
-	Name           secret.Name     `json:"name"`
-	Source         string          `json:"source"`
-	Experiment     string          `json:"experiment"`
-	Sample         string          `json:"sample"`
-	URL            secret.Endpoint `json:"url,omitzero"`
-	Size           *int64          `json:"size,omitempty"`
-	Format         string          `json:"format,omitempty"`
-	GroupSize      int64           `json:"group_size"`
-	BLAKE3Root     string          `json:"blake3_root,omitempty"`
-	Outboard       string          `json:"outboard,omitempty"`
-	MD5            string          `json:"md5,omitempty"`
-	SHA256         string          `json:"sha256,omitempty"`
-	Reads          *int64          `json:"reads,omitempty"`
-	Bases          *int64          `json:"bases,omitempty"`
-	CustodyState   string          `json:"custody_state"`
-	Signals        []Signal        `json:"signals,omitempty"`
-	LastVerifiedAt string          `json:"last_verified_at,omitempty"`
+	ID               string          `json:"id"`
+	Name             secret.Name     `json:"name"`
+	Source           string          `json:"source"`
+	Experiment       string          `json:"experiment"`
+	Sample           string          `json:"sample"`
+	URL              secret.Endpoint `json:"url,omitzero"`
+	Size             *int64          `json:"size,omitempty"`
+	Format           string          `json:"format,omitempty"`
+	GroupSize        int64           `json:"group_size"`
+	BLAKE3Root       string          `json:"blake3_root,omitempty"`
+	Outboard         string          `json:"outboard,omitempty"`
+	MD5              string          `json:"md5,omitempty"`
+	SHA256           string          `json:"sha256,omitempty"`
+	Reads            *int64          `json:"reads,omitempty"`
+	Bases            *int64          `json:"bases,omitempty"`
+	CustodyState     string          `json:"custody_state"`
+	VerifiedFraction float64         `json:"verified_fraction"`
+	SourceChecksum   string          `json:"source_checksum,omitempty"`
+	Signals          []Signal        `json:"signals,omitempty"`
+	LastVerifiedAt   string          `json:"last_verified_at,omitempty"`
+}
+
+// What the source of a file published to compare it with, when that was neither
+// an MD5 nor a SHA-256: a sum of 16 bits, or nothing.
+const (
+	WeakChecksum = "weak"
+	NoChecksum   = "none"
+)
+
+// SourceChecksum returns WeakChecksum or NoChecksum, and nothing for a file whose
+// source published an MD5 or a SHA-256.
+func SourceChecksum(md5, sha256, bsdSum string) string {
+	switch {
+	case md5 != "" || sha256 != "":
+		return ""
+	case bsdSum != "":
+		return WeakChecksum
+	}
+	return NoChecksum
 }
 
 // Signal is what Source observed of the content of a file after the pipeline of
@@ -85,6 +106,25 @@ type Reference struct {
 	ChromosomeNaming  string `json:"chromosome_naming,omitempty"`
 	SeqcolDigest      string `json:"seqcol_digest,omitempty"`
 	CoordDigest       string `json:"coord_digest,omitempty"`
+}
+
+// Derived is how a file of the study was made, by the ID of that file. ParamsHash
+// stands for how the builder was run, and a restricted study leaves it out.
+type Derived struct {
+	ID             string   `json:"file_id"`
+	Classification string   `json:"classification"`
+	Builder        string   `json:"builder"`
+	BuilderVersion string   `json:"builder_version"`
+	ParamsHash     string   `json:"params_hash,omitempty"`
+	BuiltAt        string   `json:"built_at"`
+	Parents        []Parent `json:"parents"`
+}
+
+// Parent is a file that a derived one was made from. The manifest may not list
+// it, as when its source replaced it later, and the root says which it was.
+type Parent struct {
+	ID         string `json:"file_id"`
+	BLAKE3Root string `json:"blake3_root"`
 }
 
 // LeftOut is a run, or one file, that the configuration of the study takes out
@@ -117,7 +157,7 @@ func New(study string, at time.Time) Manifest {
 		SchemaVersion: SchemaVersion, StudyID: study, Classification: "public",
 		CreatedAt: at.UTC().Format(time.RFC3339),
 		Tool:      Tool{Version: buildinfo.Version(), GitSHA: buildinfo.GitSHA()},
-		Files:     []File{}, Derived: []struct{}{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
+		Files:     []File{}, Derived: []Derived{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
 	}
 }
 
@@ -243,10 +283,8 @@ func (m Manifest) Write(name secret.Name) error {
 	if err := Replaceable(name); err != nil {
 		return err
 	}
-	for _, f := range m.Files {
-		if !utf8.ValidString(f.Name.String()) {
-			return &lockfile.PlaceError{Name: f.Name, Reason: "has a name that is not UTF-8, which a JSON document cannot hold; rename it"}
-		}
+	if err := m.unwritable(); err != nil {
+		return err
 	}
 	text, err := m.encode(MaxBytes)
 	if err == nil {
@@ -258,17 +296,32 @@ func (m Manifest) Write(name secret.Name) error {
 	return nil
 }
 
+func (m Manifest) unwritable() error {
+	for _, f := range m.Files {
+		if !utf8.ValidString(f.Name.String()) {
+			return &lockfile.PlaceError{Name: f.Name, Reason: "has a name that is not UTF-8, which a JSON document cannot hold; rename it"}
+		}
+	}
+	return nil
+}
+
 func (m Manifest) encode(limit int) ([]byte, error) {
+	text, err := indented(m)
+	if err != nil {
+		return nil, err
+	}
+	if len(text) > limit {
+		return nil, fmt.Errorf("the manifest of %d files is larger than %d bytes, the most that colligo reads", len(m.Files), limit)
+	}
+	return text, nil
+}
+
+func indented(doc any) ([]byte, error) {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(m); err != nil {
-		return nil, err
-	}
-	if out.Len() > limit {
-		return nil, fmt.Errorf("the manifest of %d files is larger than %d bytes, the most that colligo reads", len(m.Files), limit)
-	}
-	return out.Bytes(), nil
+	err := enc.Encode(doc)
+	return out.Bytes(), err
 }
 
 // Replaceable is an error when a manifest cannot be written at name because a

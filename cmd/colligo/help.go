@@ -52,10 +52,11 @@ var helpTexts = map[string]helpText{
 		},
 	},
 	"identify": {
-		does: "Names a FASTA or GTF file by its content: the sequence collection digest, the GENCODE header, an official checksum.",
+		does: "Names a FASTA, GTF, CIF or PDB file by its content: the sequence collection digest, the GENCODE header, the entry and revision that a structure says it is, an official checksum.",
 		examples: []string{
 			"colligo identify genome.fa.gz",
 			"colligo identify --json annotation.gtf.gz",
+			"colligo identify 4hhb.cif.gz",
 			"colligo identify --files-from references.txt  identify the files listed one per line",
 		},
 	},

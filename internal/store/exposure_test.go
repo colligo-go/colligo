@@ -35,6 +35,20 @@ func openRestricted(t *testing.T, folder string, opts ...Option) (*Store, error)
 	return s, err
 }
 
+func TestAPublicStudyInASyncedFolderIsOpenedWithAWarning(t *testing.T) {
+	for folder, warned := range map[string]bool{"Dropbox": true, "work": false} {
+		name := secret.NewName(filepath.Join(privateFolder(t, folder), "study.db"))
+		s, err := openLocal(t, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := strings.Join(s.Warnings(), "\n"); strings.Contains(said, "copied to a cloud") != warned {
+			t.Errorf("in %s it says %q", folder, said)
+		}
+		s.Close()
+	}
+}
+
 func TestARestrictedStudyIsNotOpenedWhereOthersReachIt(t *testing.T) {
 	loose := privateFolder(t)
 	if err := os.Chmod(loose, 0o750); err != nil {

@@ -90,7 +90,7 @@ func BenchmarkComputeFastqGz(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		f, _ := os.Open(path)
-		if _, err := Compute(context.Background(), f, Options{Hashes: true}); err != nil {
+		if _, err := Compute(context.Background(), f, Options{ComputeHashes: true}); err != nil {
 			b.Fatal(err)
 		}
 		f.Close()

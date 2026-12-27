@@ -28,7 +28,7 @@ func gzipMember(t testing.TB, data []byte, header func(*gzip.Writer)) []byte {
 
 func computeBytes(t testing.TB, data []byte) Result {
 	t.Helper()
-	res, err := Compute(context.Background(), bytes.NewReader(data), Options{Hashes: true})
+	res, err := Compute(context.Background(), bytes.NewReader(data), Options{ComputeHashes: true})
 	if err != nil {
 		t.Fatal(err)
 	}

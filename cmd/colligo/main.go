@@ -1,3 +1,6 @@
+// Command colligo answers one question about genomic data: do I have the data that I
+// think I have? "colligo check" reads the files of a folder, and "colligo fetch"
+// begins a study that is watched over time. "colligo --help" lists the commands.
 package main
 
 import (
@@ -42,7 +45,8 @@ commands:
   attest     compare the files of a folder with the manifest that came with
              them; a damaged one is told by the 8 MiB groups that differ
   explain    the long explanation of a diagnosis id from a report, offline
-  identify   name a FASTA or GTF by its content: seqcol digest, GENCODE header, official checksum
+  identify   name a FASTA, GTF, CIF or PDB by its content: seqcol digest,
+             GENCODE header, entry of an archive, official checksum
   compat     say whether files share their coordinates: the names and lengths
              of the sequences of a FASTA, .fai, BAM, VCF, GTF, GFF3 or BED
   fetch      download runs of ENA and ENCODE and releases of GENCODE into a
@@ -57,6 +61,12 @@ commands:
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
   manifest   export what a study holds, for who receives a copy of its files
+  export     write a table with a row for each file of a study and how far it
+             is trusted, in TSV, CSV or JSON
+  doctor     examine where a study runs: the disk, the database, the clock,
+             the keys and whether each source answers
+  redact-report
+             a report of a problem that names nothing of the study, to publish
   version    print the version
 
 run "colligo <command> -h" for the flags of a command.
@@ -125,21 +135,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 type settings struct {
 	presentation
-	jsonOut     bool
-	permissive  bool
-	recursive   bool
-	quick       bool
-	crossCheck  bool
-	certificate bool
-	format      string
-	jobs        int
-	expected    multiFlag
-	samplesheet string
-	source      string
-	filesFrom   string
-	lock        string
-	md5List     string
-	root        string
+	jsonOut          bool
+	permissive       bool
+	recursive        bool
+	quick            bool
+	crossCheck       bool
+	writeCertificate bool
+	format           string
+	jobs             int
+	expected         multiFlag
+	samplesheet      string
+	source           string
+	filesFrom        string
+	lock             string
+	md5List          string
+	root             string
 }
 
 func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.FlagSet, *settings) {
@@ -150,13 +160,13 @@ func newFlagSet(command string, stderr io.Writer, structureOnly bool) (*flag.Fla
 	s.presentation.bind(fs)
 	fs.BoolVar(&s.permissive, "permissive", false, "exit 0 on blocking failures; nothing is hidden")
 	fs.BoolVar(&s.recursive, "recursive", false, "descend into subdirectories")
-	fs.StringVar(&s.format, "format", "", "declare the format: fastq, fasta, gtf, gzip or bgzf")
+	fs.StringVar(&s.format, "format", "", "declare the format: fastq, fasta, gtf, cif, pdb, gzip or bgzf")
 	fs.IntVar(&s.jobs, "jobs", 2, "files read at the same time")
 	fs.StringVar(&s.filesFrom, "files-from", "", "read the paths to check from this file, one per line; - reads them from standard input")
 	if !structureOnly {
 		fs.BoolVar(&s.quick, "quick", false, "read only magic bytes, the tail and a sample of the start; never verified")
 		fs.BoolVar(&s.crossCheck, "cross-check", false, "write colligo.sha256 and colligo.b3 for sha256sum -c and b3sum -c")
-		fs.BoolVar(&s.certificate, "certificate", false, "write <file>.colligo-cert.json next to each file")
+		fs.BoolVar(&s.writeCertificate, "certificate", false, "write <file>.colligo-cert.json next to each file")
 		fs.Var(&s.expected, "expected", "key=value declaration: md5, sha256, blake3, size, reads, bases (one file only)")
 		fs.StringVar(&s.samplesheet, "samplesheet", "", "check an nf-core samplesheet (CSV) against the content of the files it lists")
 		fs.StringVar(&s.lock, "lock", "", "check the files a colligo.lock pins: the same bytes, and all the lock says of them; it fails closed")
@@ -295,7 +305,7 @@ func checkRequest(ctx context.Context, req request.Request, expected verifier.Ex
 		fmt.Fprintf(stderr, "colligo: %v\nthe tool or its environment is suspect; nothing was checked\n", err)
 		return verifier.ExitFatal
 	}
-	opts := verifier.Options{Format: s.format, Expected: expected, Structure: command == "validate", Quick: s.quick, Jobs: s.jobs}
+	opts := verifier.Options{Format: s.format, Expected: expected, StructureOnly: command == "validate", Quick: s.quick, Jobs: s.jobs}
 	if s.lock != "" {
 		table, err := identity.Embedded()
 		if err != nil {
@@ -335,7 +345,7 @@ func emit(report verifier.Report, code int, s *settings, stdout, stderr io.Write
 			return verifier.ExitFatal
 		}
 	}
-	if s.certificate {
+	if s.writeCertificate {
 		for _, f := range report.Files {
 			if !manifest.Certifiable(f) {
 				continue

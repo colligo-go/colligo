@@ -246,11 +246,12 @@ func (r *Run) SaveRejectedRecords(ctx context.Context, experiment string, reject
 	})
 }
 
-// RunsHeld returns the runs that a fetch recorded for an experiment, in the
-// order they were recorded, each with its last known status at the source.
+// RunsHeld returns what a fetch recorded for an experiment, its runs or the
+// release of a reference, in the order they were recorded, each with its last
+// known status at the source.
 func (r *Run) RunsHeld(ctx context.Context, experiment string) ([]Sample, error) {
 	rows, err := r.s.db.QueryContext(ctx, `SELECT accession, role, coalesce(source_status, '') FROM samples
-		WHERE experiment_id = ? AND role = 'run' AND source_checked_at IS NOT NULL ORDER BY rowid`, experiment)
+		WHERE experiment_id = ? AND source_checked_at IS NOT NULL ORDER BY rowid`, experiment)
 	if err != nil {
 		return nil, err
 	}

@@ -158,7 +158,7 @@ func TestAScrubReadsAFileKnownToFailAfterTheOthers(t *testing.T) {
 	} {
 		res := s.verify(Options{Mode: Scrub, Ceiling: 1})
 		files := byPath(res)
-		if files[want.file].Read == 0 || files[mateOne].Outcome != Invalid || res.ExitCode(false) != verifier.ExitFatal {
+		if files[want.file].BytesRead == 0 || files[mateOne].Outcome != Invalid || res.ExitCode(false) != verifier.ExitFatal {
 			t.Fatalf("scrub %d did not read %s, or forgot the file that fails: %+v", i, want.file, files)
 		}
 		if want.oldest == "" {

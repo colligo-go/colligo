@@ -115,6 +115,7 @@ func TestAdoptTakesAListAndEveryCommandAgreesOnIt(t *testing.T) {
 	contains(t, stdout, "ega:EGAD1  incomplete: 3 files (no count declared) → 3 adopted → 1 verified\n",
 		"custody: 1 verified, 2 adopted, 0 stale, 0 unverified, 0 invalid\n",
 		"  · 2 files are adopted: their content is the one the study took, and no checksum was given to say that they arrived whole\n",
+		"  ! 1 file is in a format colligo does not read (sra): only the hashes are kept, and the content was not checked\n",
 		"  ! the same content under different samples: ",
 		"INCOMPLETE  no source has declared how many files the experiment has")
 	_, stdout, _ = c.status("--config", c.conf, "--json")

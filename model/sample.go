@@ -1,5 +1,7 @@
 package model
 
+// Experiment is what a source was asked for: a study, a run, or the release of a
+// reference. ID is its accession, in the one form that the adapter gives it.
 type Experiment struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`

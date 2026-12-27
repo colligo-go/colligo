@@ -38,7 +38,7 @@ func TestEveryTextThatFetchSaysOfARestrictedStudyIsConcealedOrIsOneOfColligo(t *
 	written := []string{
 		"assetDoc.Assembly", "assetDoc.Confidence", "assetDoc.Kind", "assetDoc.Release",
 		"experimentDoc.Error", "experimentDoc.Source",
-		"failedDoc.ID", "failedDoc.Severity", "fileDoc.Error", "fileDoc.Status",
+		"failedDoc.ID", "failedDoc.Severity", "fileDoc.Error", "fileDoc.SourceChecksum", "fileDoc.Status",
 		"setDoc.Message", "untoldDoc.Chemistry", "untoldDoc.Reason",
 	}
 	var e experimentDoc
@@ -84,6 +84,11 @@ func TestWhatStopsARestrictedStudyIsSaidWithoutItsNames(t *testing.T) {
 	list := w.put("clinic/list.csv", []byte("path,sample\n"+filepath.Join(w.dir, canary+"_absent.fastq.gz")+",S1\n"))
 	w.do(verifier.ExitUsage, Adopt, "--config", w.conf, "--source", "clinic", "--experiment", "C1", "--manifest", list)
 	contains(t, w.do(verifier.ExitUsage, Adopt, "--config", w.conf, "--source", "clinic", "--experiment", "PRJEB0009", "--sample", "S1", file), "the study holds")
+	from := []string{"--config", w.conf, "--source", "clinic", "--experiment", "C1", "--sample", "S1"}
+	genome, annotation := w.put("clinic/"+canary+".fa", []byte(">chr1\nACGT\n")), w.put("clinic/"+canary+".gtf", []byte("1\thavana\tgene\t1\t4\t.\t+\t.\tgene_id \"G1\";\n"))
+	w.do(verifier.ExitOK, Adopt, append(from, genome, annotation)...)
+	made := append(from, "--builder", canary, "--builder-version", canary, "--params", canary, "--derived-from", genome, "--derived-from", annotation, file)
+	contains(t, w.do(verifier.ExitFatal, Adopt, made...), "chr1 in parent 1, as UCSC and GENCODE do, and 1 in parent 2, as Ensembl does")
 
 	st := w.open()
 	run, err := st.BeginRun(context.Background(), store.RunMeta{Step: "fetch", ArgvShape: "fetch <accession>"})

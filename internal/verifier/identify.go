@@ -25,8 +25,8 @@ const (
 )
 
 // Identification is the answer of identify for one file: identified when its
-// content matches something official, declared when only its GENCODE header
-// says so, which anyone can edit, and conflict when the two disagree.
+// content matches something official, declared when only the file itself says
+// what it is, which anyone can edit, and conflict when the two disagree.
 type Identification struct {
 	Name      secret.Name           `json:"path"`
 	Status    string                `json:"status"`
@@ -36,6 +36,7 @@ type Identification struct {
 	Reference *identity.Reference   `json:"reference,omitempty"`
 	Checksum  *identity.Checksum    `json:"checksum,omitempty"`
 	Gencode   *identity.Gencode     `json:"gencode,omitempty"`
+	Entry     *identity.Entry       `json:"entry,omitempty"`
 	Reason    string                `json:"reason,omitempty"`
 }
 
@@ -59,7 +60,7 @@ func identifyFile(ctx context.Context, name secret.Name, table identity.Table, p
 }
 
 func identifySource(ctx context.Context, answer *Identification, f readSource, table identity.Table) (*Identification, error) {
-	res, err := readOnce(ctx, answer.Name, f, facts.Options{Identify: true, MD5: true})
+	res, err := readOnce(ctx, answer.Name, f, facts.Options{Identify: true, ComputeMD5: true})
 	var changed *changedError
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -92,8 +93,12 @@ func resolveIdentity(answer *Identification, res facts.Result, table identity.Ta
 		if err := resolveGencode(answer, res); err != nil {
 			return unreadableIdentity(answer, err)
 		}
+	case format.ContentCIF, format.ContentPDB:
+		if err := resolveEntry(answer, res); err != nil {
+			return unreadableIdentity(answer, err)
+		}
 	default:
-		answer.Reason = fmt.Sprintf("a %s file has no identity to derive from its content; only FASTA and GTF can be identified", res.Content)
+		answer.Reason = fmt.Sprintf("a %s file has no identity to derive from its content; only FASTA, GTF, CIF and PDB can be identified", res.Content)
 	}
 	if answer.Checksum != nil {
 		answer.Status, answer.Reason = IdentityIdentified, ""
@@ -164,6 +169,21 @@ func resolveGencode(answer *Identification, res facts.Result) error {
 	}
 	answer.Status = IdentityDeclared
 	answer.Reason = fmt.Sprintf("the header declares %s, and a header can be edited: no official checksum matches this file", gencode.Label)
+	return nil
+}
+
+func resolveEntry(answer *Identification, res facts.Result) error {
+	fact, ok := res.Fact(identity.EntryKind)
+	if !ok {
+		answer.Reason = "the file does not say which entry of an archive it is"
+		return nil
+	}
+	var entry identity.Entry
+	if err := json.Unmarshal(fact.Value, &entry); err != nil {
+		return err
+	}
+	answer.Status, answer.Entry = IdentityDeclared, &entry
+	answer.Reason = fmt.Sprintf("the file declares %s, and a file can be edited: no official checksum matches this one", entry.Label())
 	return nil
 }
 

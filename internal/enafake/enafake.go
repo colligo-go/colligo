@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -58,13 +59,14 @@ type Server struct {
 	cut       map[string]int
 	pauses    map[string]*pause
 	noRange   map[string]bool
+	hosts     map[string]http.Handler
 	requests  []string
 	ranges    []string
 }
 
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{t: t, groups: map[string][]string{}, withdrawn: map[string]string{}, atDDBJ: map[string]int{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, pauses: map[string]*pause{}, noRange: map[string]bool{}}
+	s := &Server{t: t, groups: map[string][]string{}, withdrawn: map[string]string{}, atDDBJ: map[string]int{}, content: map[string][]byte{}, etag: map[string]string{}, status: map[string]int{}, cut: map[string]int{}, pauses: map[string]*pause{}, noRange: map[string]bool{}, hosts: map[string]http.Handler{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -224,7 +226,7 @@ func ServeAsNCBI(w http.ResponseWriter, req *http.Request, changed time.Time, li
 }
 
 // Declare changes what the filereport says about a run without changing
-// what is served: column is status, base_count or one that says what the
+// what is served: column is status, a count or one that says what the
 // library is. A run is of the sample of GEO that its experiment_alias names.
 func (s *Server) Declare(accession, column, value string) {
 	s.mu.Lock()
@@ -234,6 +236,8 @@ func (s *Server) Declare(accession, column, value string) {
 			switch column {
 			case "status":
 				r.status = value
+			case "read_count":
+				r.readCount = value
 			case "base_count":
 				r.baseCount = value
 			case "experiment_alias":
@@ -374,8 +378,42 @@ func filePath(accession, base string) string {
 	return "/vol1/fastq/" + accession[:6] + "/" + accession + "/" + base
 }
 
+// Host answers for another host of the internet with serve.
+func (s *Server) Host(host string, serve http.Handler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hosts[host] = serve
+}
+
+// Release is the folder of a release as GENCODE publishes it: its files, by
+// name, and the MD5SUMS of them.
+type Release map[string][]byte
+
+func (r Release) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	base := path.Base(req.URL.Path)
+	if base == "MD5SUMS" {
+		for name, data := range r {
+			fmt.Fprintf(w, "%x  %s\n", md5.Sum(data), name)
+		}
+		return
+	}
+	data, ok := r[base]
+	if !ok {
+		http.NotFound(w, req)
+		return
+	}
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, md5.Sum(data)))
+	http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
+}
+
 func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
+	s.mu.Lock()
+	other := s.hosts[req.Header.Get("X-Original-Host")]
+	s.mu.Unlock()
 	switch {
+	case other != nil:
+		other.ServeHTTP(w, req)
+		return
 	case req.URL.Path == "/ena/portal/api/filereport":
 		s.report(w, req)
 		return

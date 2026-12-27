@@ -1,3 +1,6 @@
+// Package secret has the types for what must not leak: a path, a URL and a
+// credential. What fmt, JSON and a log show of each is what may be shown, and the
+// noleak analyzer reports the code that asks for more.
 package secret
 
 // Secret never exposes its value through printing or serialization. The value

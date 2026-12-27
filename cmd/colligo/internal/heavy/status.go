@@ -15,6 +15,7 @@ import (
 	"github.com/colligo-go/colligo/cmd/colligo/internal/doors"
 	"github.com/colligo-go/colligo/internal/config"
 	"github.com/colligo-go/colligo/internal/custody"
+	"github.com/colligo-go/colligo/internal/format"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/printable"
 	"github.com/colligo-go/colligo/internal/render/text"
@@ -199,9 +200,36 @@ type custodyDoc struct {
 	Origin         string          `json:"origin"`
 	Status         model.Status    `json:"status"`
 	Custody        custody.Custody `json:"custody"`
+	SourceChecksum string          `json:"source_checksum,omitempty"`
 	Reason         string          `json:"reason,omitempty"`
 	Signals        []signalDoc     `json:"signals"`
+	Derivation     *derivationDoc  `json:"derivation,omitempty"`
 	LastVerifiedAt *string         `json:"last_verified_at"`
+}
+
+type parentDoc struct {
+	Path     secret.Name `json:"path"`
+	Outdated string      `json:"outdated,omitempty"`
+}
+
+type derivationDoc struct {
+	Builder        string      `json:"builder"`
+	BuilderVersion string      `json:"builder_version"`
+	ParamsHash     string      `json:"params_hash,omitempty"`
+	BuiltAt        string      `json:"built_at,omitempty"`
+	Classification string      `json:"classification"`
+	Parents        []parentDoc `json:"parents"`
+}
+
+func derivationOf(d *store.Derivation, parents []custody.Parent) *derivationDoc {
+	if d == nil {
+		return nil
+	}
+	doc := &derivationDoc{Builder: d.Builder, BuilderVersion: d.Version, ParamsHash: d.ParamsHash, BuiltAt: d.BuiltAt, Classification: d.Classification}
+	for _, p := range parents {
+		doc.Parents = append(doc.Parents, parentDoc{Path: p.Path, Outdated: p.Outdated})
+	}
+	return doc
 }
 
 type signalDoc struct {
@@ -265,7 +293,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
-		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, Reason: f.Reason, Signals: []signalDoc{}}
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, SourceChecksum: f.SourceChecksum(), Reason: f.Reason, Signals: []signalDoc{}, Derivation: derivationOf(f.Derivation, f.Parents)}
 		for _, s := range f.Signals {
 			d.Signals = append(d.Signals, signalDoc{Signal: s.Kind, Source: s.Source, Detail: s.Detail, At: s.At})
 		}
@@ -358,7 +386,7 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 			line += fmt.Sprintf("; %d %s of the source that could not be used: %s", n, plural(n, "record", "records"), strings.Join(e.Rejected, ", "))
 		}
 		if n := len(e.Unlisted); n > 0 {
-			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, "run", "runs"), strings.Join(e.Unlisted, ", "))
+			line += fmt.Sprintf("; %d %s the source no longer lists: %s", n, plural(n, unitOf(e.Source), "runs"), strings.Join(e.Unlisted, ", "))
 		}
 		if n := len(e.Swapped); n > 0 {
 			line += fmt.Sprintf("; %d %s the source has swapped: %s", n, plural(n, "file", "files"), joined(e.Swapped))
@@ -381,8 +409,8 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	lines = append(append(lines, doubtedLines(r.Files)...), signalLines(r.Files)...)
-	if n := counts[custody.CustodyAdopted]; n > 0 {
+	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), unreadLines(unreadOf(r.Files)), signalLines(r.Files), derivedLines(r.Files))
+	if n := counts[custody.CustodyAdopted] - madeHere(r.Files); n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
 	lines = append(lines, duplicateLines(r.Duplicates)...)
@@ -456,6 +484,31 @@ func doubtedLines(files []custody.FileCustody) []string {
 	return lines
 }
 
+func madeHere(files []custody.FileCustody) int {
+	n := 0
+	for _, f := range files {
+		if f.Derivation != nil && f.Custody == custody.CustodyAdopted {
+			n++
+		}
+	}
+	return n
+}
+
+func derivedLines(files []custody.FileCustody) []string {
+	var lines []string
+	if n := madeHere(files); n > 0 {
+		lines = append(lines, fmt.Sprintf("  · %d %s made from others of the study: %s the one the study took", n, plural(n, "file was", "files were"), plural(n, "its content is", "the content of each is")))
+	}
+	for _, f := range files {
+		for _, p := range f.Parents {
+			if p.Outdated != "" {
+				lines = append(lines, fmt.Sprintf("  ! %s  out of date: it was made from %s, and %s; make it again, under another name", f.Path, p.Path, p.Outdated))
+			}
+		}
+	}
+	return lines
+}
+
 func signalLines(files []custody.FileCustody) []string {
 	var lines, sources []string
 	confirmed := 0
@@ -487,6 +540,60 @@ func signalledBy(f custody.FileCustody, kind string) []string {
 	return out
 }
 
+type uncompared struct {
+	none int
+	weak int
+}
+
+func (u *uncompared) count(checksum string) {
+	switch checksum {
+	case manifest.NoChecksum:
+		u.none++
+	case manifest.WeakChecksum:
+		u.weak++
+	}
+}
+
+func uncomparedOf(files []custody.FileCustody) uncompared {
+	var u uncompared
+	for _, f := range files {
+		u.count(f.SourceChecksum())
+	}
+	return u
+}
+
+func unreadOf(files []custody.FileCustody) map[string]int {
+	formats := map[string]int{}
+	for _, f := range files {
+		if (f.Custody == custody.CustodyVerified || f.Custody == custody.CustodyAdopted) && format.Unread(f.Format) {
+			formats[f.Format]++
+		}
+	}
+	return formats
+}
+
+func (u uncompared) lines() []string {
+	var out []string
+	if n := u.none; n > 0 {
+		out = append(out, fmt.Sprintf("  · the source publishes no checksum for %d %s: %s the one that came, and nothing published says that %s whole", n, plural(n, "file", "files"), plural(n, "its content is", "the content of each is"), plural(n, "it arrived", "they arrived")))
+	}
+	if n := u.weak; n > 0 {
+		out = append(out, fmt.Sprintf("  · the source publishes only a sum of 16 bits for %d %s: %s it, as 1 damaged file in 65,536 would", n, plural(n, "file", "files"), plural(n, "the file matches", "each file matches")))
+	}
+	return out
+}
+
+func (u uncompared) told() string {
+	out := ""
+	if u.none > 0 {
+		out += fmt.Sprintf("; the source publishes no checksum for %d of them", u.none)
+	}
+	if u.weak > 0 {
+		out += fmt.Sprintf("; the source publishes only a sum of 16 bits for %d of them", u.weak)
+	}
+	return out
+}
+
 func suspected(files []custody.FileCustody) string {
 	n := 0
 	for _, f := range files {
@@ -502,7 +609,7 @@ func suspected(files []custody.FileCustody) string {
 
 func statusVerdict(r custody.Report, code int) string {
 	exit := fmt.Sprintf("exit %d", code)
-	counts, out := r.Counts(), suspected(r.Files)+leavesOut(r.LeftOut())
+	counts, out := r.Counts(), uncomparedOf(r.Files).told()+suspected(r.Files)+leavesOut(r.LeftOut())
 	switch {
 	case r.Fatal():
 		return "✗ FATAL  a file is gone or no longer matches what was verified  " + exit
@@ -516,8 +623,12 @@ func statusVerdict(r custody.Report, code int) string {
 		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window" + out + "  " + exit
 	}
 	verdict := fmt.Sprintf("COMPLETE  %d of %d files verified within the window", counts[custody.CustodyVerified], len(r.Files))
-	if counts[custody.CustodyAdopted] > 0 {
-		verdict += fmt.Sprintf(", %d adopted without a checksum", counts[custody.CustodyAdopted])
+	made := madeHere(r.Files)
+	if n := counts[custody.CustodyAdopted] - made; n > 0 {
+		verdict += fmt.Sprintf(", %d adopted without a checksum", n)
+	}
+	if made > 0 {
+		verdict += fmt.Sprintf(", %d made from others", made)
 	}
 	if counts[custody.CustodyStale] > 0 {
 		verdict += "; colligo verify --deep reads the others"

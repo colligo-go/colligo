@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,19 @@ func TestEightBytesAtOnceAgreeWithOneAtATime(t *testing.T) {
 					t.Fatalf("%s: byte %#x at %d: index %d, want %d", k.name, c, at, got, want)
 				}
 			}
+		}
+	}
+	rng := rand.New(rand.NewSource(2))
+	for range 20_000 {
+		line := make([]byte, rng.Intn(40))
+		for i := range line {
+			line[i] = "ACGTN"[rng.Intn(5)]
+			if rng.Intn(20) == 0 {
+				line[i] = byte(rng.Intn(256))
+			}
+		}
+		if got, want := indexNotABase(line), indexMarked(line, &notABase); got != want {
+			t.Fatalf("%q: index %d, want %d", line, got, want)
 		}
 	}
 	two := []byte("ACGTACGT ACGT-ACGTACGT")

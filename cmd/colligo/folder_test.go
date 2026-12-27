@@ -82,3 +82,17 @@ func TestIdentifyWithNothingToIdentifyIsBlocking(t *testing.T) {
 		t.Fatalf("exit %d, want 3\n%s", code, out)
 	}
 }
+
+func TestTheStructuresOfAFolderAreChecked(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "r4hhbsf.ent", []byte(cliCIF))
+	put(t, dir, "pdb4hhb.ent.gz", gz([]byte(cliPDB)))
+	code, out, _ := invoke("check", dir)
+	if code != verifier.ExitOK || !strings.Contains(out, "2 files pass every check run") {
+		t.Fatalf("exit %d, want 0\n%s", code, out)
+	}
+	put(t, dir, "cut.cif", []byte(strings.TrimSuffix(cliCIF, "# \n")))
+	if code, out, _ = invoke("check", dir); code != verifier.ExitIncomplete || !strings.Contains(out, "structure_invalid") {
+		t.Fatalf("exit %d, want 3 with structure_invalid\n%s", code, out)
+	}
+}

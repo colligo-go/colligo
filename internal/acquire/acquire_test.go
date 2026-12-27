@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -254,6 +255,42 @@ func TestNotEnoughSpaceStopsBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+func TestAFolderThatRefusesAFileStopsBeforeAnyRequest(t *testing.T) {
+	s := newStudy(t)
+	s.pairedRun("SRR0000001", 200)
+	refuses := true
+	fsys := fsfake.NewFaulty(s.mem, func(op fsfake.Op) error {
+		if refuses && op.Kind == fsfake.OpRename {
+			return syscall.EINVAL
+		}
+		return nil
+	})
+	get := func() (Result, error) {
+		return Get(context.Background(), s.net, s.declaration("PRJEB0001"), Options{Dir: secret.NewName("/study"), FS: fsys})
+	}
+	_, err := get()
+	var disk *downloader.DiskError
+	if !errors.As(err, &disk) || disk.Severity() != model.Fatal || !strings.Contains(err.Error(), "cannot take a download: cannot give a file its final name in it: invalid argument") {
+		t.Fatalf("error %v", err)
+	}
+	if n := len(s.ena.Requests()); n != 0 {
+		t.Fatalf("%d requests for files that could not take their final name", n)
+	}
+	refuses = false
+	if res, err := get(); err != nil || !res.Complete {
+		t.Fatalf("%v\n%+v", err, res.Files)
+	}
+	writes := len(fsys.Ops())
+	if res, err := get(); err != nil || !res.Complete {
+		t.Fatalf("%v\n%+v", err, res.Files)
+	}
+	for _, op := range fsys.Ops()[writes:] {
+		if strings.HasPrefix(op.Base, ".colligo-probe-") {
+			t.Errorf("%s of %s, and nothing was left to download", op.Kind, op.Base)
+		}
+	}
+}
+
 func TestSpaceAlreadyDownloadedIsNotAskedForAgain(t *testing.T) {
 	s := newStudy(t)
 	s.pairedRun("SRR0000001", 200)
@@ -364,12 +401,13 @@ func TestNeedIsWhatNoFinalNameAndNoPartHoldsYet(t *testing.T) {
 		{Name: secret.NewName("a.fastq.gz"), Size: 1000},
 		{Name: secret.NewName("b.fastq.gz"), Size: 500},
 		{Name: secret.NewName("c.fastq.gz"), Size: 200},
+		{Name: secret.NewName("of-no-declared-size.fastq.gz")},
 	}}}}
 	mem.Put(fsaccess.Path(secret.NewName("/study/a.fastq.gz.part").Raw), make([]byte, 300))
 	mem.Put(fsaccess.Path(secret.NewName("/study/b.fastq.gz").Raw), make([]byte, 500))
-	need, err := stillToWrite(mem, planFiles(decl, Options{Dir: secret.NewName("/study")}))
-	if err != nil || need != 700+200 {
-		t.Fatalf("need %d, %v", need, err)
+	need, files, err := stillToWrite(mem, planFiles(decl, Options{Dir: secret.NewName("/study")}))
+	if err != nil || need != 700+200 || files != 3 {
+		t.Fatalf("need %d in %d files, %v", need, files, err)
 	}
 }
 

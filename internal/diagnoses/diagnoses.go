@@ -153,7 +153,7 @@ var catalogue = []Entry{
 	{
 		ID: FormatUnknown, Mode: "M4", Severity: model.Blocking,
 		Observation: "The content is not a format Colligo recognises.",
-		Cause:       "The file is not FASTQ, FASTA or GTF, or it is empty or damaged at the start.",
+		Cause:       "The file is not FASTQ, FASTA, GTF, CIF or PDB, or it is empty or damaged at the start.",
 		Action:      "Declare the format with --format if you know it, or check where the file came from.",
 	},
 	{

@@ -85,7 +85,7 @@ func TestAnAccessionNoSourceKnowsIsStillAFailure(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "SRR0000002.fastq", fastq("SRR0000002", 3))
 	code, out, errs := checkSource(t, net, "--source", "ena:SRR0000002", dir)
-	if code != verifier.ExitFatal || out != "" || !strings.Contains(errs, "no archive says that it withdrew the run") {
+	if code != verifier.ExitFatal || out != "" || !strings.Contains(errs, "no archive says that it withdrew it") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
 	}
 	code, out, errs = get(t, net, "--dir", dir, "PRJEB0404")

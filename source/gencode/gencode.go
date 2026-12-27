@@ -4,17 +4,14 @@
 package gencode
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/colligo-go/colligo/internal/listing"
 	"github.com/colligo-go/colligo/model"
 	"github.com/colligo-go/colligo/secret"
 	"github.com/colligo-go/colligo/source"
@@ -44,6 +41,7 @@ var (
 	releasePattern  = regexp.MustCompile(`^(?i)(?:gencode)?\s*[:_-]?\s*v?(M?)([1-9][0-9]{0,2})$`)
 	md5Line         = regexp.MustCompile(`^([0-9a-f]{32}) [ *]?(\S+)$`)
 	genomePattern   = regexp.MustCompile(`^(GRC[hm][0-9]+)\.primary_assembly\.genome\.fa\.gz$`)
+	patchedGenome   = regexp.MustCompile(`^((?:GRC[hm]|NCBIM)[0-9]+)(?:\.p[0-9]+)?\.genome\.fa\.gz$`)
 	annotationName  = "gencode.v%s.annotation.gtf.gz"
 	transcriptsName = "gencode.v%s.transcripts.fa.gz"
 )
@@ -58,6 +56,7 @@ type Release struct {
 // [reference] release takes it: "GENCODE 44", "GENCODE M33".
 func (r Release) Label() string { return "GENCODE " + r.Number }
 
+// Organism is "human" or "mouse".
 func (r Release) Organism() string {
 	if r.Mouse {
 		return "mouse"
@@ -87,13 +86,6 @@ func ParseRelease(text string) (Release, bool) {
 	return Release{Number: number, Mouse: mouse}, true
 }
 
-// Asset is what a GENCODE file is: its kind, the assembly and the release.
-type Asset struct {
-	Kind     string
-	Assembly string
-	Release  Release
-}
-
 type Source struct {
 	transport   transport.Transport
 	base        secret.Endpoint
@@ -108,14 +100,19 @@ func WithTransport(t transport.Transport) Option {
 	return func(s *Source) { s.transport = t }
 }
 
+// WithBaseURL asks another address in place of
+// https://ftp.ebi.ac.uk/pub/databases/gencode, such as the one of a test.
 func WithBaseURL(base secret.Endpoint) Option {
 	return func(s *Source) { s.base = base }
 }
 
+// WithMaxResponseBytes refuses an answer of more than n bytes. It is 64 KiB when this
+// is not given.
 func WithMaxResponseBytes(n int64) Option {
 	return func(s *Source) { s.maxResponse = n }
 }
 
+// WithClock gives the time that each answer kept in Raw is marked with.
 func WithClock(now func() time.Time) Option {
 	return func(s *Source) { s.now = now }
 }
@@ -139,7 +136,7 @@ func New(opts ...Option) *Source {
 	return s
 }
 
-var _ source.Source = (*Source)(nil)
+var _ source.Reference = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
@@ -167,14 +164,15 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoTransport, Detail: "the adapter was built without a transport"}
 	}
 	dir := s.base.Join(nil, release.directory())
-	raw, err := s.get(ctx, dir.Join(nil, checksumFile), release)
+	list := listOf(release, s.maxResponse)
+	raw, err := list.Fetch(ctx, s.transport, dir.Join(nil, checksumFile), s.now())
 	if raw != nil {
 		fetched.Raw = append(fetched.Raw, *raw)
 	}
 	if err != nil {
 		return fetched, err
 	}
-	sums, issues := parseSums(raw.Body)
+	sums, issues := list.Read(raw.Body)
 	fetched.Issues = issues
 	if len(sums) == 0 {
 		if len(issues) == 0 {
@@ -186,7 +184,11 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 	for _, kind := range s.assets {
 		file, ok := fileFor(kind, release, sums)
 		if !ok {
-			return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: fmt.Sprintf("MD5SUMS of %s lists no %s file", release.Label(), kind)}
+			detail := fmt.Sprintf("MD5SUMS of %s lists no %s file", release.Label(), kind)
+			if kind == KindFASTA {
+				detail = fmt.Sprintf("MD5SUMS of %s lists no genome of the primary assembly, which GENCODE publishes since releases 22 and M5; ask for the gtf alone", release.Label())
+			}
+			return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: detail}
 		}
 		url := dir.Join(nil, file)
 		sample.Artifacts = append(sample.Artifacts, model.Artifact{
@@ -196,6 +198,9 @@ func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, e
 			Format:       formatOf(kind),
 			SourceStatus: "public",
 		})
+	}
+	if assemblyOf(fetched) == "" {
+		return fetched, &model.SourceError{Source: sourceID, Kind: model.SourceNoUsableRuns, Detail: fmt.Sprintf("MD5SUMS of %s names no genome, so nothing says of which assembly its files are", release.Label())}
 	}
 	fetched.Samples = []model.Sample{sample}
 	return fetched, nil
@@ -214,26 +219,30 @@ func (s *Source) Resolve(ctx context.Context, sample model.Sample) ([]model.Arti
 	return nil, &model.NotFoundError{Source: sourceID, Accession: sample.Accession}
 }
 
-// AssetOf tells what a GENCODE file is from its name. The assembly of a genome
-// is in the name; that of an annotation or of the transcripts is the one of
-// the genome in the same MD5SUMS, which the caller passes.
-func AssetOf(file string, release Release, assembly string) (Asset, bool) {
-	if m := genomePattern.FindStringSubmatch(file); m != nil {
-		return Asset{Kind: KindFASTA, Assembly: m[1], Release: release}, true
+// Asset tells what a file of a release is from its name. The assembly of a
+// genome is in the name; that of the annotation and of the transcripts is the
+// one of the genome in the same MD5SUMS.
+func (s *Source) Asset(fetched source.Fetched, file secret.Name) (source.Asset, bool) {
+	release, ok := ParseRelease(fetched.Experiment.ID)
+	if !ok {
+		return source.Asset{}, false
 	}
-	switch file {
-	case fmt.Sprintf(annotationName, release.Number):
-		return Asset{Kind: KindGTF, Assembly: assembly, Release: release}, assembly != ""
-	case fmt.Sprintf(transcriptsName, release.Number):
-		return Asset{Kind: KindTranscripts, Assembly: assembly, Release: release}, assembly != ""
+	asset := source.Asset{Assembly: assemblyOf(fetched), Release: release.Label()}
+	listed := file.String()
+	switch m := genomePattern.FindStringSubmatch(listed); {
+	case m != nil:
+		asset.Kind, asset.Assembly = KindFASTA, m[1]
+	case listed == fmt.Sprintf(annotationName, release.Number):
+		asset.Kind = KindGTF
+	case listed == fmt.Sprintf(transcriptsName, release.Number):
+		asset.Kind = KindTranscripts
+	default:
+		return source.Asset{}, false
 	}
-	return Asset{}, false
+	return asset, asset.Assembly != ""
 }
 
-// AssemblyOf returns the assembly of the primary genome of a release: from
-// its declared files, or, when the genome was not asked for, from the
-// MD5SUMS that Fetch read, which lists it.
-func AssemblyOf(fetched source.Fetched) string {
+func assemblyOf(fetched source.Fetched) string {
 	var names []string
 	for _, s := range fetched.Samples {
 		for _, a := range s.Artifacts {
@@ -241,7 +250,7 @@ func AssemblyOf(fetched source.Fetched) string {
 		}
 	}
 	for _, raw := range fetched.Raw {
-		sums, _ := parseSums(raw.Body)
+		sums, _ := listOf(Release{}, 0).Read(raw.Body)
 		listed := make([]string, 0, len(sums))
 		for name := range sums {
 			listed = append(listed, name)
@@ -249,9 +258,11 @@ func AssemblyOf(fetched source.Fetched) string {
 		sort.Strings(listed)
 		names = append(names, listed...)
 	}
-	for _, name := range names {
-		if m := genomePattern.FindStringSubmatch(name); m != nil {
-			return m[1]
+	for _, pattern := range []*regexp.Regexp{genomePattern, patchedGenome} {
+		for _, name := range names {
+			if m := pattern.FindStringSubmatch(name); m != nil {
+				return m[1]
+			}
 		}
 	}
 	return ""
@@ -283,72 +294,6 @@ func fileFor(kind string, release Release, sums map[string]string) (string, bool
 	return want, ok
 }
 
-func parseSums(body []byte) (map[string]string, []model.ValidationIssue) {
-	sums := map[string]string{}
-	var issues []model.ValidationIssue
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	line := 0
-	for scanner.Scan() {
-		line++
-		text := strings.TrimRight(scanner.Text(), "\r")
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		m := md5Line.FindStringSubmatch(text)
-		switch {
-		case m == nil:
-			issues = append(issues, issue("md5sums_line_malformed", fmt.Sprintf("line %d is not an MD5 and a file name", line)))
-		case strings.ContainsAny(m[2], "/\\") || m[2] == "." || m[2] == "..":
-			issues = append(issues, issue("md5sums_name_unsafe", fmt.Sprintf("line %d names a file outside the release", line)))
-		case sums[m[2]] != "" && sums[m[2]] != m[1]:
-			issues = append(issues, issue("md5sums_name_repeated", fmt.Sprintf("line %d lists %s again with another MD5", line, m[2])))
-			delete(sums, m[2])
-		default:
-			sums[m[2]] = m[1]
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		issues = append(issues, issue("md5sums_line_malformed", fmt.Sprintf("line %d: %v", line+1, err)))
-	}
-	return sums, issues
-}
-
-func (s *Source) get(ctx context.Context, endpoint secret.Endpoint, release Release) (*model.RawResponse, error) {
-	resp, err := s.transport.Get(ctx, endpoint, &transport.ByteRange{End: -1})
-	if err != nil {
-		var missing *transport.NotFoundError
-		if errors.As(err, &missing) {
-			return nil, &model.NotFoundError{Source: sourceID, Accession: release.Label()}
-		}
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceUnavailable, Detail: "the transport failed", Err: err}
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, s.maxResponse+1))
-	if err != nil {
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceUnavailable, Detail: "the body could not be read", Err: err}
-	}
-	if int64(len(body)) > s.maxResponse {
-		return nil, &model.SourceError{Source: sourceID, Kind: model.SourceTooLarge, Detail: fmt.Sprintf("the body exceeds %d bytes", s.maxResponse)}
-	}
-	raw := &model.RawResponse{
-		Source:      sourceID,
-		URL:         endpoint,
-		StatusCode:  resp.Status,
-		ContentType: resp.ContentType,
-		FetchedAt:   s.now().UTC(),
-		Body:        body,
-	}
-	whole := resp.Status == 200 || resp.Status == 206 && resp.Start == 0 && (resp.Total < 0 || resp.Total == int64(len(body)))
-	if !whole {
-		return raw, &model.SourceError{Source: sourceID, Kind: model.SourceUnexpectedStatus, Detail: fmt.Sprintf("the status is %d from byte %d", resp.Status, resp.Start)}
-	}
-	trimmed := bytes.TrimSpace(body)
-	if strings.Contains(strings.ToLower(resp.ContentType), "html") || bytes.HasPrefix(trimmed, []byte("<")) {
-		return raw, &model.SourceError{Source: sourceID, Kind: model.SourceNotTabular, Detail: "the body is html, expected MD5SUMS"}
-	}
-	return raw, nil
-}
-
-func issue(code, message string) model.ValidationIssue {
-	return model.ValidationIssue{Severity: model.Blocking, Code: code, Subject: checksumFile, Message: message}
+func listOf(release Release, limit int64) listing.List {
+	return listing.List{Source: sourceID, Accession: release.Label(), Name: secret.NewName(checksumFile), Code: "md5sums", Line: md5Line, Limit: limit}
 }

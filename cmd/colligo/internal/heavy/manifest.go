@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/colligo-go/colligo/internal/custody"
@@ -105,28 +106,33 @@ func Manifest(args []string, stdout, stderr io.Writer) int {
 		if err := s.mayWrite(h, stderr, written, list, names != ""); err != nil {
 			return answer{}, err
 		}
-		if len(h.held) == 0 {
-			return answer{verifier.ExitIncomplete, func(code int) error {
-				return text.Write(stdout, theme.NoColor(), []string{fmt.Sprintf("✗ NOT WRITTEN  the study holds no file; colligo status shows where it stands  exit %d", code)})
-			}}, nil
-		}
-		code := verifier.ExitOK
-		if h.report.Fatal() {
-			code = verifier.ExitFatal
-		}
-		if h.report.Lacking() && !s.permissive {
-			return answer{worse(code, verifier.ExitIncomplete), func(code int) error {
-				return emitManifest(stdout, h, "✗ NOT WRITTEN  the study is not complete; --permissive writes its manifest, which says so", code, s.quiet)
-			}}, nil
-		}
-		m, err := custody.Export(h.ctx, h.store, h.held, h.report, studyID(h.cfg), written, folder)
-		if err == nil && names != "" {
-			err = writeNames(m, list)
-		}
-		return answer{code, func(code int) error {
-			return emitManifest(stdout, h, manifestVerdict(h.report, m, written), code, s.quiet)
-		}}, err
+		return s.written(stdout, h, "manifest export", "manifest", func() (string, error) {
+			m, err := custody.Export(h.ctx, h.store, h.held, h.report, studyID(h.cfg), written, folder)
+			if err == nil && names != "" {
+				err = writeNames(m, list)
+			}
+			return writtenVerdict(h.report, written, outboardsOf(m, written)), err
+		})
 	})
+}
+
+func (s *fetchSettings) written(stdout io.Writer, h holdings, command, what string, write func() (verdict string, err error)) (answer, error) {
+	if len(h.held) == 0 {
+		return answer{verifier.ExitIncomplete, func(code int) error {
+			return text.Write(stdout, theme.NoColor(), []string{fmt.Sprintf("✗ NOT WRITTEN  the study holds no file; colligo status shows where it stands  exit %d", code)})
+		}}, nil
+	}
+	code := verifier.ExitOK
+	if h.report.Fatal() {
+		code = verifier.ExitFatal
+	}
+	if h.report.Lacking() && !s.permissive {
+		return answer{worse(code, verifier.ExitIncomplete), func(code int) error {
+			return emitWritten(stdout, h, command, "✗ NOT WRITTEN  the study is not complete; --permissive writes its "+what+", which says so", code, s.quiet)
+		}}, nil
+	}
+	verdict, err := write()
+	return answer{code, func(code int) error { return emitWritten(stdout, h, command, verdict, code, s.quiet) }}, err
 }
 
 func (s *fetchSettings) mayWrite(h holdings, stderr io.Writer, out, list secret.Name, listed bool) error {
@@ -170,7 +176,7 @@ func writeNames(m manifest.Manifest, list secret.Name) error {
 	return nil
 }
 
-func emitManifest(w io.Writer, h holdings, verdict string, code int, quiet bool) error {
+func emitWritten(w io.Writer, h holdings, command, verdict string, code int, quiet bool) error {
 	var lines []string
 	if !quiet {
 		counts := h.report.Counts()
@@ -180,8 +186,8 @@ func emitManifest(w io.Writer, h holdings, verdict string, code int, quiet bool)
 				parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 			}
 		}
-		lines = append(lines, fmt.Sprintf("colligo manifest export: %d %s of the study %s: %s", len(h.held), plural(len(h.held), "file", "files"), studyID(h.cfg), strings.Join(parts, ", ")))
-		lines = append(append(lines, doubtedLines(h.report.Files)...), leftOutLines(h.report.LeftOut())...)
+		lines = append(lines, fmt.Sprintf("colligo %s: %d %s of the study %s: %s", command, len(h.held), plural(len(h.held), "file", "files"), studyID(h.cfg), strings.Join(parts, ", ")))
+		lines = slices.Concat(lines, doubtedLines(h.report.Files), uncomparedOf(h.report.Files).lines(), leftOutLines(h.report.LeftOut()))
 		for _, e := range h.report.Experiments {
 			if !e.Complete {
 				lines = append(lines, fmt.Sprintf("  ! %s  not complete: %s", experimentToken(e.Source, e.ID), e.Reason))
@@ -195,19 +201,23 @@ func emitManifest(w io.Writer, h holdings, verdict string, code int, quiet bool)
 	return text.Write(w, theme.NoColor(), append(lines, verdict))
 }
 
-func manifestVerdict(r custody.Report, m manifest.Manifest, out secret.Name) string {
+func writtenVerdict(r custody.Report, out secret.Name, beside string) string {
 	verdict := fmt.Sprintf("✓ WRITTEN  %s", out)
 	if r.Lacking() {
 		verdict = fmt.Sprintf("! WRITTEN  %s, of a study that is not complete", out)
 	}
+	return verdict + beside + uncomparedOf(r.Files).told() + leavesOut(r.LeftOut())
+}
+
+func outboardsOf(m manifest.Manifest, out secret.Name) string {
 	outboards := 0
 	for _, f := range m.Files {
 		if f.Outboard != "" {
 			outboards++
 		}
 	}
-	if outboards > 0 {
-		verdict += fmt.Sprintf(", with the outboard of %d %s in %s", outboards, plural(outboards, "file", "files"), out.WithSuffix(manifest.OutboardSuffix))
+	if outboards == 0 {
+		return ""
 	}
-	return verdict + leavesOut(m.LeftOut)
+	return fmt.Sprintf(", with the outboard of %d %s in %s", outboards, plural(outboards, "file", "files"), out.WithSuffix(manifest.OutboardSuffix))
 }

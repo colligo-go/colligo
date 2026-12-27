@@ -90,6 +90,12 @@ func TestParseGencodeReadsTheDescriptionOfRealReleases(t *testing.T) {
 			Gencode{Label: "GENCODE M33", Release: "M33", Organism: "mouse", Assembly: "GRCm39", Ensembl: "110", Date: "2023-03-01"}},
 		{"evidence-based annotation of the human genome, version 19",
 			Gencode{Label: "GENCODE 19", Release: "19", Organism: "human", Date: "2023-03-01"}},
+		{"evidence-based annotation of the mouse genome (GRCm38), version 9 (Ensembl 84)",
+			Gencode{Label: "GENCODE M9", Release: "M9", Organism: "mouse", Assembly: "GRCm38", Ensembl: "84", Date: "2023-03-01"}},
+		{"evidence-based annotation of the mouse genome (38), version 8 (Ensembl 83)",
+			Gencode{Label: "GENCODE M8", Release: "M8", Organism: "mouse", Ensembl: "83", Date: "2023-03-01"}},
+		{"evidence-based annotation of the mouse genome (NCBIM37), version 1 (Ensembl 65)",
+			Gencode{Label: "GENCODE M1", Release: "M1", Organism: "mouse", Assembly: "NCBIM37", Ensembl: "65", Date: "2023-03-01"}},
 	}
 	for _, c := range cases {
 		got, ok := ParseGencode(GTFHeader{Description: c.description, Date: "2023-03-01"})

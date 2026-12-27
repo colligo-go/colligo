@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/colligo-go/colligo/internal/acquire"
 	"github.com/colligo-go/colligo/internal/downloader"
 	"github.com/colligo-go/colligo/internal/enafake"
+	"github.com/colligo-go/colligo/internal/facts"
 	"github.com/colligo-go/colligo/internal/store"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/model"
@@ -459,21 +461,45 @@ func (r release) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
 }
 
-func TestAReferenceWhoseReleaseNothingConfirmsIsBlocking(t *testing.T) {
-	s := newStudy(t)
-	gtf := "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\"; gene_name \"DDX11L2\";\n"
-	fasta := ">chr1 1\nACGTACGTNN\n>chr2 2\nGGGGCCCC\n"
+func (s *study) gencode(number, header string) Request {
+	s.t.Helper()
+	gtf := "##description: evidence-based annotation of the human genome " + header + "\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\"; gene_name \"DDX11L2\";\n"
 	srv := httptest.NewServer(release{files: map[string][]byte{
-		"gencode.v44.annotation.gtf.gz":        gz(t, gtf),
-		"GRCh38.primary_assembly.genome.fa.gz": gz(t, fasta),
+		"gencode.v" + number + ".annotation.gtf.gz": gz(s.t, gtf),
+		"GRCh38.primary_assembly.genome.fa.gz":      gz(s.t, ">chr1 1\nACGTACGTNN\n>chr2 2\nGGGGCCCC\n"),
 	}})
-	defer srv.Close()
+	s.t.Cleanup(srv.Close)
 	base, err := secret.NewEndpoint(srv.URL)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.net = client(s.t, srv.Client())
+	return Request{Source: gencode.New(gencode.WithTransport(s.net), gencode.WithBaseURL(base)), Accession: number, Classification: "public"}
+}
+
+func TestTheOfficialListThatWasJustReadConfirmsAReleaseThatNoTableHas(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("45", "(GRCh38), version 45 (Ensembl 111)")
+	res, err := s.run(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.net = client(t, srv.Client())
-	req := Request{Source: gencode.New(gencode.WithTransport(s.net), gencode.WithBaseURL(base)), Accession: "44", Classification: "public"}
+	if len(res.Assets) != 2 || !res.Complete || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("assets %+v complete %v code %d", res.Assets, res.Complete, res.ExitCode(false))
+	}
+	for _, a := range res.Assets {
+		if a.Confidence != "confirmed" || a.Assembly != "GRCh38" || a.Release != "GENCODE 45" {
+			t.Errorf("asset %+v", a)
+		}
+	}
+	if got := s.openRows(); len(got) != 0 {
+		t.Errorf("open findings %v", got)
+	}
+}
+
+func TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("44", "(GRCh38), version 44 (Ensembl 110)")
 	res, err := s.run(req)
 	if err != nil {
 		t.Fatal(err)
@@ -553,20 +579,66 @@ func TestAReferenceAskedWithoutItsGenomeTakesTheAssemblyFromMD5SUMS(t *testing.T
 	}
 }
 
-func TestTheOfficialChecksumOfTheFileConfirmsItsRelease(t *testing.T) {
-	r44, _ := gencode.ParseRelease("44")
-	if !confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", r44) {
-		t.Fatal("the official MD5 of the 44 annotation did not confirm it")
+func TestOnlyAnotherChecksumForTheSameFileOfTheSameReleaseDoubtsIt(t *testing.T) {
+	const annotation, sum = "gencode.v44.annotation.gtf.gz", "ee330cfe6d0654ba9b9cf434d5c1bfb1"
+	other := strings.Repeat("0", 32)
+	for name, c := range map[string]struct {
+		md5, asset, release string
+		want                bool
+	}{
+		"the file as it was published":        {sum, annotation, "GENCODE 44", false},
+		"the same file with another checksum": {other, annotation, "GENCODE 44", true},
+		"the genome with that of the GTF":     {sum, "GRCh38.primary_assembly.genome.fa.gz", "GENCODE 44", true},
+		"a release that the table has not":    {other, "gencode.v45.annotation.gtf.gz", "GENCODE 45", false},
+		"a file that the table has not":       {other, "gencode.v44.other.gtf.gz", "GENCODE 44", false},
+		"the genome of a mouse release":       {other, "GRCm39.primary_assembly.genome.fa.gz", "GENCODE M33", true},
+		"the human genome in a mouse release": {other, "GRCh38.primary_assembly.genome.fa.gz", "GENCODE M33", false},
+		"the same number of another source":   {other, annotation, "Ensembl 44", false},
+	} {
+		if got := republished(c.md5, c.asset, c.release); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", gencode.Release{Number: "48"}) {
-		t.Fatal("the 44 annotation confirmed release 48")
+}
+
+func TestAReleaseThatAnOlderColligoDoubtedIsConfirmedByTheNextFetch(t *testing.T) {
+	s := newStudy(t)
+	req := s.gencode("45", "(GRCh38), version 45 (Ensembl 111)")
+	if _, err := s.run(req); err != nil {
+		t.Fatal(err)
 	}
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "GRCh38.primary_assembly.genome.fa.gz", r44) {
-		t.Fatal("the MD5 of the annotation confirmed the genome")
+	s.exec(`UPDATE reference_assets SET release_confidence = 'inferred'`)
+	s.exec(`INSERT INTO discrepancies (experiment_id, file_id, run_id, field, declared, observed, severity, created_at)
+		SELECT 'GENCODE 45', id, (SELECT max(id) FROM tool_runs), 'release_unconfirmed', 'GENCODE 45', md5_expected, 'blocking', 1 FROM files`)
+	if got := s.openRows(); len(got) != 2 {
+		t.Fatalf("open findings before the fetch: %v", got)
 	}
-	m33, _ := gencode.ParseRelease("M33")
-	if confirmed("ee330cfe6d0654ba9b9cf434d5c1bfb1", "gencode.v44.annotation.gtf.gz", m33) {
-		t.Fatal("a human file confirmed a mouse release")
+	if res, err := s.run(req); err != nil || res.ExitCode(false) != verifier.ExitOK {
+		t.Fatalf("code %d (%v)", res.ExitCode(false), err)
+	}
+	var confirmed int
+	if err := s.query(`SELECT count(*) FROM reference_assets WHERE release_confidence = 'confirmed'`).Scan(&confirmed); err != nil || confirmed != 2 || len(s.openRows()) != 0 {
+		t.Fatalf("%d assets confirmed, open %v (%v)", confirmed, s.openRows(), err)
+	}
+}
+
+func TestAReferenceWhoseHeaderNamesAnotherReleaseIsFatalAndNeverConfirmed(t *testing.T) {
+	s := newStudy(t)
+	res, err := s.run(s.gencode("45", "(GRCh38), version 46 (Ensembl 112)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Complete || res.ExitCode(true) != verifier.ExitFatal {
+		t.Fatalf("complete %v code %d", res.Complete, res.ExitCode(true))
+	}
+	want := map[string]string{"gtf": "inferred", "fasta": "confirmed"}
+	for _, a := range res.Assets {
+		if a.Confidence != want[a.Kind] {
+			t.Errorf("asset %+v, want %s", a, want[a.Kind])
+		}
+	}
+	if got := s.openRows(); len(got) != 1 || !strings.HasPrefix(got[0], "reference_mismatch") {
+		t.Errorf("open findings %v", got)
 	}
 }
 
@@ -582,11 +654,18 @@ func TestAnExperimentThatCannotNameADirectoryIsRefused(t *testing.T) {
 	}
 }
 
-type slowRedirect struct {
-	to *url.URL
+type stoppingRedirect struct {
+	to   *url.URL
+	left *atomic.Int64
 }
 
-func (r slowRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
+func stopsWithOneGroupHeld(to *url.URL, connections int) stoppingRedirect {
+	r := stoppingRedirect{to: to, left: new(atomic.Int64)}
+	r.left.Store(int64(connections)*facts.GroupSize + facts.GroupSize/2)
+	return r
+}
+
+func (r stoppingRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
 	out.URL.Scheme, out.URL.Host = r.to.Scheme, r.to.Host
 	out.Header.Set("X-Original-Host", req.URL.Host)
@@ -595,16 +674,24 @@ func (r slowRedirect) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if !strings.HasPrefix(req.URL.Path, "/ena/") {
-		resp.Body = slowBody{resp.Body}
+		resp.Body = stoppingBody{resp.Body, r.left}
 	}
 	return resp, nil
 }
 
-type slowBody struct{ io.ReadCloser }
+type stoppingBody struct {
+	io.ReadCloser
+	left *atomic.Int64
+}
 
-func (b slowBody) Read(p []byte) (int, error) {
-	time.Sleep(2 * time.Millisecond)
-	return b.ReadCloser.Read(p[:min(len(p), 32<<10)])
+func (b stoppingBody) Read(p []byte) (int, error) {
+	if b.left.Load() <= 0 {
+		time.Sleep(time.Minute)
+		return 0, errors.New("the test did not kill this process")
+	}
+	n, err := b.ReadCloser.Read(p[:min(len(p), 32<<10)])
+	b.left.Add(-int64(n))
+	return n, err
 }
 
 func TestFetchChildProcess(t *testing.T) {
@@ -629,7 +716,7 @@ func TestFetchChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	net := client(t, &http.Client{Transport: slowRedirect{to: to}})
+	net := client(t, &http.Client{Transport: stopsWithOneGroupHeld(to, connections)})
 	_, err = Fetch(context.Background(), run, net, Request{Source: ena.New(ena.WithTransport(net)), Accession: "SRR0000009", Classification: "public"}, Options{Root: secret.NewName(root), Jobs: 1, Downloader: []downloader.Option{downloader.WithConnections(connections)}})
 	t.Fatalf("the child was not killed: %v", err)
 }
@@ -666,7 +753,7 @@ func killAndResume(t *testing.T, groups, connections int) (asked []string) {
 	for {
 		var verified int
 		err := s.query(`SELECT count(*) FROM file_groups WHERE state = 'verified'`).Scan(&verified)
-		if err == nil && verified >= connections {
+		if err == nil && verified > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -843,7 +930,7 @@ func TestASourceThatChangesItsSetOfFilesIsBlockingWithTheDiff(t *testing.T) {
 		t.Fatalf("set hash %s count %d (%v)", second, count, err)
 	}
 	added := "source_set_added SRR0000004/SRR0000004.fastq.gz blocking"
-	gone := []string{"source_set_removed  ena/PRJEB0001/" + single + " blocking", "source_accession_unlisted SRR0000002 SRR0000002: the source no longer lists it: no archive says that it withdrew the run blocking"}
+	gone := []string{"source_set_removed  ena/PRJEB0001/" + single + " blocking", "source_accession_unlisted SRR0000002 SRR0000002: the source no longer lists it: no archive says that it withdrew it blocking"}
 	if got := s.openRows(); !slices.Equal(got, append([]string{added}, gone...)) {
 		t.Fatalf("open %q", got)
 	}

@@ -33,7 +33,7 @@ func TestConformance(t *testing.T) {
 | Determinism                    | the same answers → the same value, from four calls at the same time and from a second adapter |
 | Rate limit honoured            | not the adapter's: `transport` spaces the requests of every source, under a fake clock in its own tests |
 | Valid roles                    | every `Sample.Role` ∈ `Profile.ValidRoles()` (with `Profile`, `BACKLOG.md`) |
-| Safe name                      | each hostile name below, in the place of the one of a file in the recorded answer → no panic, and no name that leads to another folder; what is left the core refuses (`fsaccess.CheckFileName`) |
+| Safe name                      | each hostile name below, in the place of the one of a file in the recorded answer → no panic, and no name that leads to another folder; what is left the core refuses (`fsaccess.CheckFileName`). When the adapter makes the names, as the one of the PDB does, the hostile one takes the place of what it makes them from (`MadeFrom`) |
 | Correct typed errors           | 401, a 429 above the cap and a 503 after every retry → still reachable with `errors.As`; any failure of the transport → `model.SourceError`; an accession that the source does not have, in an empty answer or as a 404 → `model.NotFoundError` |
 | Raw persisted before the parse | a parse that fails still leaves an audit trail                            |
 | No goroutine leak              | `goleak` at the end of each rule                                          |
@@ -121,9 +121,13 @@ The `drift` job of `weekly.yml` runs `internal/drift/cmd/drift`. For every recor
 
 The same job compares the recorded GENCODE `MD5SUMS` of `source/gencode/testdata` (releases 44 and M33) with the live files: the SHA-256 in the meta file, what the adapter made of each (with the three assets, `gtf`, `fasta` and `transcripts`), the name and MD5 of each declared file, and the bytes of the body, since the `MD5SUMS` of a published release never changes. The server sends `MD5SUMS` without a media type, so there is no envelope to compare. `source/gencode/gencode_test.go` covers the adapter with the recorded and the synthetic fixtures, and checks that every file it declares for 44 and M33 has the MD5 of the identity table, under the same name and release.
 
+It compares in the same way each `CHECKSUMS` of `source/ensembl/testdata` (the human in releases 75 and 116, the fly in 116), with the one asset that the list is of, and each MD5 of `source/dfam/testdata` (releases 3.7, 3.8 and 4.0).
+
+Of the recorded entry of the PDB (`source/pdb/testdata`) it compares only what the adapter made of the answer: an entry gets a new revision now and then, and that is what `recheck` is for, not drift.
+
 And it repeats the 12 recorded searches of ENCODE in `source/encode/testdata`. The request names the fields it wants, so there is no table to compare: what the adapter makes of both answers is, with the runs that it sets aside. For each run that is whether a study takes it, its status, its layout, its library, its `read_count` and the run in its place, and for each file its name, size, MD5 and status. Three of the recordings hold revoked files and four hold archived ones, so a portal that no longer listed them, which would leave Colligo without the word it relies on (M16), is drift. So is one file that the portal condemned since: a person records the answer again.
 
-No fixture can hold the list of runs of the NCBI, 4.4 GB that change every day, and the tests of the adapter search generated ones (§6.5). So the job also asks the archives about five known runs with `ena.Source.Withdrawn` (SPEC §9): one that is out of the public at the NCBI, one that is so at the DDBJ too, one that the DDBJ and one that the ENA still have in the public, and a number that no archive gave to a run. The first two must have their word and the others none. A list in another form or order, one that moved to another host or address, a server that ignores ranges, and an archive that stops showing a public run, which would make Colligo condemn good data, are drift. So is a known run that its archive released or withdrew since: a person puts another in its place.
+No fixture can hold the list of runs of the NCBI, 4.4 GB that change every day, and the tests of the adapter search generated ones (§6.5). So the job also asks the archives about five known runs with `ena.Source.Withdrawn` (SPEC §9): one that is out of the public at the NCBI, one that is so at the DDBJ too, one that the DDBJ and one that the ENA still have in the public, and a number that no archive gave to a run. The first two must have their word and the others none. A list in another form or order, one that moved to another host or address, a server that ignores ranges, and an archive that stops showing a public run, which would make Colligo condemn good data, are drift. So is a known run that its archive released or withdrew since: a person puts another in its place. It asks the PDB in the same way about four known entries: one that another replaced, one taken out with nothing in its place, a model that went to another archive, and one that is there.
 
 For restricted sources, the job runs on the institution's infrastructure and never publishes the diff.
 
@@ -304,7 +308,7 @@ A fake server with configurable capacity, latency and 429 above a connection lim
 
 `internal/config/config_test.go` reads the TOML block of SPEC §14 and requires it to load, covers every construct outside the subset with the line of its error, a credential key in any section (the message holds the key and the line and never the value), a decoy in 20 wrong places that no message shows, a source without classification, the seven types and the eight chemistries an experiment takes and no other, the precedence of defaults, TOML, environment and flags, and a hash that ignores the order of keys and what is about this machine, and changes with each setting that changes the data. `FuzzParse` requires every error to be one of the four types and to carry its line, and every accepted source to be `public` or `restricted`.
 
-`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); `source/ena` and `source/gencode` pass it with their recorded fixtures. `sourcetest/sourcetest_test.go` breaks an adapter in one way for each rule, in a process of its own, and requires the message of that rule. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
+`sourcetest` is the conformance suite every adapter runs (`CONTRIBUTING.md`, "Running `sourcetest`"); every adapter of `source/` passes it with its recorded fixtures. `sourcetest/sourcetest_test.go` breaks an adapter in one way for each rule, in a process of its own, and requires the message of that rule. Its check that no URL with its query appears in what the adapter returns fails when the ENA adapter is made to copy the request URL into a field of `Raw`.
 
 ## 6.7 `colligo fetch` end to end
 
@@ -348,11 +352,9 @@ A table takes the same study through every reason not to be complete, one change
 
 ## 7. Mutants: benchmark of silent failures
 
-Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
+Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no other benchmark is known that measures which silent failures each bioinformatics tool lets through (`RELATED.md` §4).
 
-**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, mates reordered in the middle (`reordered_R1.fastq` and `reordered_R2.fastq` in the corpus, `pair_order`), false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
-
-The `mutants/` package generates, from valid synthetic files, versions corrupted on purpose. Each mutant class declares which failure mode of `RELIABILITY.md` it represents.
+`internal/mutants` makes small studies and damages each one on purpose (session 7.5). Each class declares which failure mode of `RELIABILITY.md` it stands for, the command of Colligo that finds it, and the exit code. The results of Colligo and of eleven other programs are in `BENCHMARK.md`.
 
 | Class             | Mutation                                                          | Mode    |
 | ----------------- | ----------------------------------------------------------------- | ------- |
@@ -373,14 +375,15 @@ The `mutants/` package generates, from valid synthetic files, versions corrupted
 | `matrix-colswap`  | two matrix columns with swapped names; one column removed (no defence yet, `BACKLOG.md`) | M18     |
 | `duplicate-run`   | same content under two accessions                                 | M19     |
 
-Two uses:
+Three uses:
 
-- **Project suite.** Every mutation of every class that Colligo declares detectable is detected, with the right exit code. A new mutant class enters together with the defence that catches it.
-- **Benchmark.** The same matrix runs against other tools: `gzip -t`, `samtools quickcheck`, FASTQ validators, `md5sum -c` against the source's MD5, iSeq, `wget -c`, `curl -C -`, `prefetch`. Output: a class × tool table with detected or not, and time to detection.
+- **Project suite**, in every PR. `TestEachKindOfDamageIsCaughtAndTheIntactFilesAreNot` runs the real program over the 16 classes, the drawn ones at 12 places each, and asks for the exit code and the finding of each one, and for exit 0 over the same files intact. For `matrix-colswap` it asks that Colligo says the same of both, so that the table changes on the day it learns to tell them apart. A new class enters together with the defence that catches it. `TestTheIndependentVerifierAgreesOnEveryDamagedFile` has every damaged file judged by the independent verifier too (§6.3).
+- **Benchmark**, weekly. `TestBenchmarkOfTheKindsOfDamage` gives the same folders to `md5sum -c`, `gzip -t`, `samtools quickcheck`, `seqkit`, `fastq_info`, `fqtools`, FastQC and iSeq. A tool counts only when it accepts the intact files.
+- **Failures of a download**, weekly. `TestBenchmarkOfTheFailuresOfADownload` has `colligo get`, `wget -c`, `curl -C -` and `prefetch` download one file while something goes wrong: `{Range ignored, short answer, reset in the middle, 429, a file swapped at its source, ENOSPC}`, at five places of the file each. It records what is on the disk in the end, how many times the command had to be typed, the bytes sent again and the time.
 
-Transport matrix, maintained: `{Range ignored, truncated body, reset in the middle, 429, 412, ENOSPC}` × `{Colligo, wget -c, curl -C -, prefetch}`, with successful resume rate, bytes retransmitted and throughput.
+The programs are the real ones, in their own processes, and none of them reaches the network: `enafake` answers for every host behind a proxy (`Server.Environment`), under an authority that lives as long as the test. The disk that fills up is a `tmpfs` in a user namespace.
 
-Runs against a local server, with no external network. Output in a versioned table, so that a regression shows up in a diff.
+The tables of `BENCHMARK.md` are written by the tests with `-update`, and compared without it, so that a regression shows up in a diff. The times and the bytes are shown and not compared.
 
 ---
 
@@ -391,6 +394,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 | Measurement                                | Comparison floor                                             | Goal                         | Measured today?                                 |
 | ------------------------------------------ | ------------------------------------------------------------ | ---------------------------- | ----------------------------------------------- |
 | Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \| wc -l` measured and reported | yes, `TestPerformanceFloor`; 107.7% (below) |
+| Full `check` of a FASTQ in BGZF            | the same file, one block at a time                           | ≥ 3 times faster on 8 processors | yes, `TestPerformanceOfBlocksInParallel`; 3.4 times (below) |
 | Full `check` of BAM                        | `samtools view -c`                                           | ≤ 110% of the floor          | no; BAM does not have a validator yet           |
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
 | Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | yes, `TestPerformanceSecondRunOfTenThousandFiles`; 0.5 s with 100 groups a file |
@@ -404,6 +408,19 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 **Last measurement.** Session 3.3 added the read-order digest to the FASTQ extractor (`fastq-5`, RELIABILITY M5). Measured on the reference machine under the recorded conditions, with go1.26.3, against `main` just before it: `check` takes 15.72 s, 107.7% of the pure-Go gunzip (14.52 s) and 135.2% of `zcat | wc -l`, against 15.70 s and 108.0% on `main`. The difference is within the spread between rounds (1.8% to 4.2%), the 110% goal holds, and the gate passes (2.4% above the median of the recorded `check_s`, tolerance 10%).
 
 **`fastq-6`.** The extractor now looks at every byte of the sequence and quality lines, and parses in a goroutine of its own beside the inflate. On the same machine, not under the recorded conditions (another program was running), with go1.27.5 and `perf_256mb.fastq.gz`, three alternated runs: `Compute` with hashes takes 5.82 s against 6.38 s before the change.
+
+**Blocks in parallel (session 7.5).** `colligo validate` of a FASTQ of 192 MiB in 88 MB of BGZF, by the program before the change and by the one after it, in turns, on the laptop of `testdata/perf/i5-8250u-sata-btrfs` (4 cores, 8 threads), not under its recorded conditions (turbo on, desktop open), with go1.26.12. Medians of 7 rounds with 8 processors and of 3 with fewer (`taskset`):
+
+| Processors | One block at a time | In parallel | |
+| --- | --- | --- | --- |
+| 1 | 3.44 s | 3.35 s | 1.0 times |
+| 2 | 2.98 s | 1.75 s | 1.7 times |
+| 4 | 2.93 s | 0.93 s | 3.2 times |
+| 8 | 2.97 s | 0.88 s | 3.4 times |
+
+The first version was only 2.2 times faster with 8 processors, and used almost twice the processor time of the sequential reader. The goroutines each had a reader of its own, but the readers were small and side by side in memory, on one cache line, and each byte that one of them read took the line from the others. Each goroutine now has its state in one allocation. After that the FASTQ parser, which is one goroutine, was what took longest: it looks at the bases 8 at a time, as it did with the qualities. A file that compresses better leaves less to gain, because there the parser is a larger part of the time.
+
+**Real reads (session 7.6).** The file above is drawn at random, and compresses less than what a sequencer writes. In a real file with reads of 125 bases the gain was 2.1 times, and 1.8 with reads of 50, since the parser took more time by the read than by the base. It now takes a record that is whole and ordinary at once, and counts the reads of one length together: 3.0 and 2.4 times. Long reads were at 3.4 and 3.5 before that, and still are. The four files are in `VALIDATION.md`, "The trial of slice 7".
 
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
@@ -428,9 +445,10 @@ The verification runs while the bytes arrive, so below its ceiling `get` costs w
 | Test                                       | Input                                                                      | What it asserts                                                                                                                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip with a huge ratio                     | 2 GiB of zeros, ~2 MiB compressed, generated in streaming                  | terminates, exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline                                                                                        |
+| BGZF with a huge ratio                     | 4,096 blocks of 64 KiB of zeros, and 6 of 16 MiB, which no block can hold  | exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline: few blocks wait at a time, and one that inflates to more than a block can hold is not kept          |
 | 20 million short reads (`COLLIGO_SLOW=1`)  | ~1.1 GiB generated in streaming, lengths 20 to 24                          | exact histogram, `read_ends`, MD5 and counts; peak ≤ 32 MiB; last quarter does not grow                                                                              |
 | file that shrinks or grows during the read | truncated or appended when half was read                                   | `Compute`: size and hashes are of the bytes actually read and it does not flag the change; what flags it is `CheckFile` (`changed_during_read`, `RELIABILITY.md` M2) |
-| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
+| allocations per MiB read                   | plain FASTQ, gzip FASTQ and BGZF FASTQ, slope between a small and a large input | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
 | single read                                | `CheckFile` and `CheckAll`, measured by `rchar` of `/proc/self/io` (Linux) | each byte read exactly once; `Discover` reads at most 64 KiB per file                                                                                                |
 | long reads (`internal/facts/longread_test.go`)      | Nanopore and PacBio headers, reads of 1 b to 3.1 Mb (one of 2 MiB), `\n` and `\r\n`, plain and gzip | every read and base counted, the 2 MiB and 3.1 Mb lengths in the histogram, `read_ends` of the first and last read; a long read cut inside its sequence or quality, plain or inside a whole gzip, is invalid; 5000 distinct lengths fill the 4096 buckets and count the rest in `length_overflow` with every base still counted |
 
@@ -454,7 +472,11 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Only adapters' packages are public | test in `internal/archtest`                        | runs                         |
 | No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
-| No `go run` in a workflow          | test in `internal/archtest`                        | runs                         |
+| No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
+| Actions of GitHub alone, by commit | test in `internal/archtest`                        | runs                         |
+| Names of files, JSON keys, flags   | test in `internal/archtest`                        | runs                         |
+| Packages and flags of the SPEC     | test in `internal/archtest`                        | runs                         |
+| Case of initialisms, receivers     | `staticcheck`, with `staticcheck.conf`             | runs                         |
 | Race                               | `go test -race -count=2 ./...`                     | runs                         |
 | Tracked real fixture               | `git ls-files` matched against forbidden patterns  | runs                         |
 | Secret in the history              | `gitleaks` in CI and before each commit            | runs                         |
@@ -462,6 +484,8 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Stable public surface              | `apidiff` against the last tag                     | planned (§9)                 |
 | No non-configured host             | instrumented transport under a restricted study    | runs today                   |
 | Real assertion coverage            | `gremlins` (mutation), quarterly, core only        | planned (§9)                 |
+
+The repository lets a workflow use the actions of GitHub alone, and refuses any other after the merge, when a weekly workflow runs for the first time. A tool that has no such action is downloaded by version and SHA-256, as `tla2tools.jar` and `micromamba` are.
 
 `-count=2` catches state leaking between runs. Mutation score is the only metric that answers "would my suite catch a hidden bug?" — coverage only says how much code ran.
 
@@ -493,6 +517,7 @@ CI sets `COLLIGO_REQUIRE_PYTHON=1` and `COLLIGO_REQUIRE_B3SUM=1`. The performanc
 | `COLLIGO_PERF_MACHINE`   | name of the directory in `testdata/perf/` with the baseline of this machine; turns on the 5% regression gate of §7.1                                             |
 | `COLLIGO_PERF_TOLERANCE_PERCENT` | with `COLLIGO_PERF_RECORD`, stores this tolerance in `baseline.json` |
 | `COLLIGO_PERF_RECORD`    | any non-empty value appends the run to `baseline.json` instead of comparing (needs `COLLIGO_PERF_MACHINE`)                                                       |
+| `COLLIGO_BENCHMARK`      | any non-empty value turns on the comparison with other tools (§7); one that is missing is a failure, and `internal/mutants/environment.yml` lists them                 |
 | `COLLIGO_SLOW`           | any non-empty value turns on the resource tests that take minutes (§7.2)                                                                                         |
 
 ### Performance benchmark
@@ -501,7 +526,7 @@ CI sets `COLLIGO_REQUIRE_PYTHON=1` and `COLLIGO_REQUIRE_B3SUM=1`. The performanc
 COLLIGO_PERF=1 COLLIGO_PERF_DIR=/path/with/space go test ./internal/facts -run TestPerformance -v
 ```
 
-The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base reads, fixed seed), measures three times (best time) the pure-Go gunzip, `zcat | wc -l` and `Compute` with hashes, and prints the three times and the ratios. It fails if `Compute` exceeds 110% of the pure-Go floor; the ratio against `zcat | wc -l` is only reported. `TestPerformanceHash` generates 1 GiB of uncompressed FASTQ and measures `Compute` with hashes against the slowest single hash (goal 120%, enforced) and against `b3sum` (reported). It needs `b3sum`, `md5sum` and `sha256sum`, and `COLLIGO_REQUIRE_B3SUM=1` turns the absence of `b3sum` into a failure. `TestPerformanceFloor` requires `zcat` on the `PATH`. `go test ./facts -bench ComputeFastqGz` measures the same `Compute` over a generated file with 256 MiB decompressed as a plain Go benchmark, with no goal.
+The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base reads, fixed seed), measures three times (best time) the pure-Go gunzip, `zcat | wc -l` and `Compute` with hashes, and prints the three times and the ratios. It fails if `Compute` exceeds 110% of the pure-Go floor; the ratio against `zcat | wc -l` is only reported. `TestPerformanceHash` generates 1 GiB of uncompressed FASTQ and measures `Compute` with hashes against the slowest single hash (goal 120%, enforced) and against `b3sum` (reported). It needs `b3sum`, `md5sum` and `sha256sum`, and `COLLIGO_REQUIRE_B3SUM=1` turns the absence of `b3sum` into a failure. `TestPerformanceFloor` requires `zcat` on the `PATH`. `go test ./internal/facts -bench ComputeFastqGz` measures the same `Compute` over a generated file with 256 MiB decompressed as a plain Go benchmark, with no goal.
 
 ---
 
@@ -520,13 +545,13 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `staticcheck`, pinned by version | PR and `main` | runs today |
 | `govulncheck` over the dependencies and the standard library (`vulnerabilities` job, not required: an advisory published today is not the fault of the PR open today) | PR, `main` and weekly | runs today |
 | `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
-| Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
+| Colligo's mutant suite (inside `go test`), §7                                                                                                  | PR and `main` | runs today                   |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
-| `apidiff` against the last tag                                                                                                                | PR            | planned, once only the packages an adapter needs are public |
+| `apidiff` against the last tag                                                                                                                | PR            | planned, for `v1.0.0`: until then any minor may change the interface |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
 | fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |
-| mutant benchmark against external tools | weekly | planned, Slice 7 |
+| tables of `BENCHMARK.md` against the tools of `internal/mutants/environment.yml` (`benchmark` job of `weekly.yml`) | weekly | runs today |
 | performance benchmark and 5% regression gate (`TestPerformance*`)                                                                             | by hand       | never in CI                  |
 | mutation testing                                                                                                                              | quarterly     | planned                      |
 

@@ -71,8 +71,8 @@ func (s *StateFile) Load(ctx context.Context) (State, error) {
 	return st, nil
 }
 
-func (f StateFile) String() string   { return "state file " + f.name.String() }
-func (f StateFile) GoString() string { return f.String() }
+func (s StateFile) String() string   { return "state file " + s.name.String() }
+func (s StateFile) GoString() string { return s.String() }
 
 func (s *StateFile) Commit(ctx context.Context, st State, _ Durability) error {
 	if err := st.Validate(); err != nil {

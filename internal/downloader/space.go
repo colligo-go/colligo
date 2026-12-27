@@ -77,25 +77,26 @@ func (g *SpaceGuard) wrote(n int64) error {
 
 func (g *SpaceGuard) check() error {
 	space, err := g.fs.Space(g.at().Raw)
+	dir := g.at().Dir()
 	if errors.Is(err, errors.ErrUnsupported) {
 		if !g.warned {
 			g.warned = true
-			g.logger.Warn("free space cannot be checked on this system", logf.Name("dir", g.at()))
+			g.logger.Warn("free space cannot be checked on this system", logf.Name("dir", dir))
 		}
 		return nil
 	}
 	if err != nil {
-		return &DiskError{Name: g.at(), Op: "read the free space of", Err: err}
+		return &DiskError{Name: dir, Op: "read the free space of", Err: err}
 	}
 	remaining := max(g.need-g.written, 0)
 	want := int64(math.Ceil(float64(remaining) * spaceMargin))
-	g.logger.Debug("free space", logf.Name("dir", g.at()), logf.Int("free", space.Free), logf.Int("total", space.Total), logf.Int("needed", want))
+	g.logger.Debug("free space", logf.Name("dir", dir), logf.Int("free", space.Free), logf.Int("total", space.Total), logf.Int("needed", want))
 	if space.Free < want {
-		return &LowSpaceError{Name: g.at(), Free: space.Free, Need: want}
+		return &LowSpaceError{Name: dir, Free: space.Free, Need: want}
 	}
 	if space.Used() >= spaceWarnAt && !g.warned {
 		g.warned = true
-		g.logger.Warn("the disk is more than 95% full", logf.Name("dir", g.at()), logf.Int("free", space.Free), logf.Int("total", space.Total))
+		g.logger.Warn("the disk is more than 95% full", logf.Name("dir", dir), logf.Int("free", space.Free), logf.Int("total", space.Total))
 	}
 	return nil
 }

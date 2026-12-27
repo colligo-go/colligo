@@ -2,6 +2,8 @@ package facts
 
 import (
 	"context"
+	"crypto/md5"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -214,7 +216,7 @@ func TestPerformanceFloor(t *testing.T) {
 		ours := bestOf(func() {
 			f := openOrFail(t, path)
 			defer f.Close()
-			if _, err := Compute(context.Background(), f, Options{Hashes: true}); err != nil {
+			if _, err := Compute(context.Background(), f, Options{ComputeHashes: true}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -230,6 +232,25 @@ func TestPerformanceFloor(t *testing.T) {
 	t.Logf("check = %.1f%% of Go gunzip (target <= 110%%), %.1f%% of zcat|wc -l (reported)", 100*m["check_vs_gunzip"], 100*m["check_vs_zcat"])
 	if m["check_vs_gunzip"] > 1.10 {
 		t.Fatalf("check is %.1f%% of the Go gunzip floor, target is 110%%", 100*m["check_vs_gunzip"])
+	}
+}
+
+func TestPerformanceOfBlocksInParallel(t *testing.T) {
+	if os.Getenv("COLLIGO_PERF") == "" {
+		t.Skip("set COLLIGO_PERF=1 to run the performance benchmark")
+	}
+	path, _ := perfFastq(t, 256)
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := bgzf(t, text, true)
+	one := bestOf(func() { readOneBlockAtATime(t, data, "", sink(md5.New()), sink(sha256.New()), sink(&treeBuilder{})) })
+	ours := bestOf(func() { computeBytes(t, data) })
+	processors, times := runtime.GOMAXPROCS(0), float64(one)/float64(ours)
+	t.Logf("BGZF of %d MiB, %d MiB inflated: one block at a time = %.2fs, check = %.2fs, %.2f times faster on %d processors (goal: 3 on 8)", len(data)>>20, len(text)>>20, one.Seconds(), ours.Seconds(), times, processors)
+	if processors >= 8 && times < 3 {
+		t.Fatalf("check is %.2f times faster than one block at a time, the goal is 3", times)
 	}
 }
 
@@ -263,7 +284,7 @@ func TestPerformanceHash(t *testing.T) {
 		ours := bestOf(func() {
 			f := openOrFail(t, path)
 			defer f.Close()
-			if _, err := Compute(context.Background(), f, Options{Hashes: true}); err != nil {
+			if _, err := Compute(context.Background(), f, Options{ComputeHashes: true}); err != nil {
 				t.Fatal(err)
 			}
 		}).Seconds()

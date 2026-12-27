@@ -200,15 +200,18 @@ func TestAManifestSaysWhatTheLastReadFoundAndHowFarItIsTrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	states := map[string]string{}
+	states, fractions := map[string]string{}, map[string]float64{}
 	for _, f := range m.Files {
-		states[f.Name.String()] = f.CustodyState
+		states[f.Name.String()], fractions[f.Name.String()] = f.CustodyState, f.VerifiedFraction
 		if known := f.Name.String() != mateTwo; (f.BLAKE3Root != "") != known || (f.Size != nil) != known || (f.MD5 != "") != known {
 			t.Errorf("%s: %+v", f.Name, f)
 		}
 	}
 	if want := map[string]string{mateOne: "stale", mateTwo: "unverified", big: "invalid"}; !maps.Equal(states, want) {
 		t.Fatalf("custody %v, want %v", states, want)
+	}
+	if want := map[string]float64{mateOne: 1, mateTwo: 1, big: 2. / 3}; !maps.Equal(fractions, want) {
+		t.Fatalf("verified %v, want %v", fractions, want)
 	}
 }
 

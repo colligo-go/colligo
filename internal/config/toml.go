@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -216,7 +217,11 @@ func (p *parser) header() (*table, error) {
 	p.skipSpaces()
 	var parts []string
 	for {
-		part, err := p.bareKeyPart()
+		name := p.bareKeyPart
+		if slices.Equal(parts, []string{"experiments"}) && strings.HasPrefix(p.src[p.pos:], `"`) {
+			name = p.accessionInQuotes
+		}
+		part, err := name()
 		if err != nil {
 			return nil, err
 		}
@@ -231,12 +236,20 @@ func (p *parser) header() (*table, error) {
 		p.skipSpaces()
 	}
 	if len(parts) > 2 {
-		return nil, p.fail("section [%s] is nested too deep", strings.Join(parts, "."))
+		return nil, p.fail("section [%s] is nested too deep: a name with a dot goes in quotes, as in [experiments.\"4.0\"]", strings.Join(parts, "."))
 	}
 	if err := p.endOfLine(); err != nil {
 		return nil, err
 	}
 	return &table{header: strings.Join(parts, "."), line: line, keys: map[string]value{}}, nil
+}
+
+func (p *parser) accessionInQuotes() (string, error) {
+	accession, err := p.basicString()
+	if err == nil && (!strings.Contains(accession, ".") || slices.ContainsFunc([]byte(accession), func(c byte) bool { return c != '.' && !bareKeyByte(c) })) {
+		err = p.fail("only an accession with a dot goes in quotes in a section header, as in [experiments.\"4.0\"]")
+	}
+	return accession, err
 }
 
 func (p *parser) bareKeyPart() (string, error) {
