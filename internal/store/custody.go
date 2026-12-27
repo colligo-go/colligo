@@ -157,6 +157,26 @@ func (s *Store) Groups(ctx context.Context, id FileID) (cvs []string, size int64
 	return cvs, covered, rows.Err()
 }
 
+// VerifiedFractions returns, of each file whose groups the store holds, how many
+// of them are as they were verified, from 0 to 1.
+func (s *Store) VerifiedFractions(ctx context.Context) (map[FileID]float64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT file_id, avg(state = 'verified') FROM file_groups GROUP BY file_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[FileID]float64{}
+	for rows.Next() {
+		var id FileID
+		var fraction float64
+		if err := rows.Scan(&id, &fraction); err != nil {
+			return nil, err
+		}
+		out[id] = fraction
+	}
+	return out, rows.Err()
+}
+
 // Finding is what a read of a file under custody found against what the
 // store holds: the field of its row in discrepancies, what was recorded and
 // what the read observed.
