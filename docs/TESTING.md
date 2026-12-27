@@ -473,6 +473,7 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | No `init()` with side effects      | test in `internal/archtest`                        | runs                         |
 | Comments are short GoDoc           | test in `internal/archtest`                        | runs                         |
 | No `go run` in CI or the Makefile  | test in `internal/archtest`                        | runs                         |
+| Actions of GitHub alone, by commit | test in `internal/archtest`                        | runs                         |
 | Names of files, JSON keys, flags   | test in `internal/archtest`                        | runs                         |
 | Packages and flags of the SPEC     | test in `internal/archtest`                        | runs                         |
 | Case of initialisms, receivers     | `staticcheck`, with `staticcheck.conf`             | runs                         |
@@ -483,6 +484,8 @@ A rule that a tool checks does not depend on someone remembering. The last colum
 | Stable public surface              | `apidiff` against the last tag                     | planned (§9)                 |
 | No non-configured host             | instrumented transport under a restricted study    | runs today                   |
 | Real assertion coverage            | `gremlins` (mutation), quarterly, core only        | planned (§9)                 |
+
+The repository lets a workflow use the actions of GitHub alone, and refuses any other after the merge, when a weekly workflow runs for the first time. A tool that has no such action is downloaded by version and SHA-256, as `tla2tools.jar` and `micromamba` are.
 
 `-count=2` catches state leaking between runs. Mutation score is the only metric that answers "would my suite catch a hidden bug?" — coverage only says how much code ran.
 

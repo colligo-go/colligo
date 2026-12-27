@@ -272,12 +272,37 @@ func TestNoWorkerEndsTheProgramWithThePanicOfAFile(t *testing.T) {
 	}
 }
 
-func TestWorkflowsRunBuiltPrograms(t *testing.T) {
-	workflows, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
-	if err != nil || len(workflows) == 0 {
+func workflows(t *testing.T) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.yml"))
+	if err != nil || len(found) == 0 {
 		t.Fatalf("no workflow found (%v)", err)
 	}
-	for _, path := range append(workflows, filepath.Join("..", "..", "Makefile")) {
+	return found
+}
+
+func TestWorkflowsUseOnlyTheActionsThatTheRepositoryAllows(t *testing.T) {
+	uses, allowed := regexp.MustCompile(`uses:\s*(\S+)`), regexp.MustCompile(`^(actions|github)/[\w/-]+@[0-9a-f]{40}$`)
+	seen := 0
+	for _, path := range workflows(t) {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range uses.FindAllStringSubmatch(string(src), -1) {
+			seen++
+			if !allowed.MatchString(action[1]) {
+				t.Errorf("%s uses %s: the repository allows the actions of GitHub alone, and they are named by commit", filepath.Base(path), action[1])
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no action found")
+	}
+}
+
+func TestWorkflowsRunBuiltPrograms(t *testing.T) {
+	for _, path := range append(workflows(t), filepath.Join(root, "Makefile")) {
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

@@ -100,6 +100,9 @@ jobs:
   benchmark:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      MICROMAMBA_VERSION: 2.10.0-1
+      MICROMAMBA_SHA256: 73ffc9f5294c552c6abf3c647a014e3076a19e6dccd01286302e923a1cba9d1d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -107,15 +110,21 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
-        with:
-          environment-file: internal/mutants/environment.yml
+      - name: The tools of internal/mutants/environment.yml
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/micromamba" \
+            "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-linux-64"
+          echo "$MICROMAMBA_SHA256  $RUNNER_TEMP/micromamba" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/micromamba"
+          "$RUNNER_TEMP/micromamba" create --yes --root-prefix "$RUNNER_TEMP/mamba" --file internal/mutants/environment.yml
 
       - name: Allow the user namespace that holds the small disk
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Compare the tables of docs/BENCHMARK.md with what the tools do today
-        run: micromamba run -n benchmark env COLLIGO_BENCHMARK=1 go test -v -count=1 -timeout 80m -run '^TestBenchmark' ./cmd/colligo
+        run: |
+          "$RUNNER_TEMP/micromamba" run --root-prefix "$RUNNER_TEMP/mamba" -n benchmark \
+            env COLLIGO_BENCHMARK=1 go test -v -count=1 -timeout 80m -run '^TestBenchmark' ./cmd/colligo
 
   drift:
     runs-on: ubuntu-24.04
