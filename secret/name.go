@@ -18,6 +18,7 @@ type Name struct {
 	restricted bool
 }
 
+// NewName makes a public name, which prints as it is.
 func NewName(raw string) Name { return Name{raw: raw} }
 
 // RestrictedName makes a name that prints opaque wherever raw would show.
@@ -28,6 +29,7 @@ func RestrictedName(raw, opaque string) Name {
 // Restrict returns n as a restricted name that prints opaque.
 func (n Name) Restrict(opaque string) Name { return RestrictedName(n.raw, opaque) }
 
+// String is the path of a public name, and the opaque text of a restricted one.
 func (n Name) String() string {
 	if n.restricted {
 		return n.opaque

@@ -52,6 +52,7 @@ func WithTransport(t transport.Transport) Option {
 	return func(s *Source) { s.transport = t }
 }
 
+// WithClock gives the time that each answer kept in Raw is marked with.
 func WithClock(now func() time.Time) Option {
 	return func(s *Source) { s.now = now }
 }

@@ -3,6 +3,9 @@ package model
 // Status is the custody state of a file: one of the states of SPEC §4.
 type Status string
 
+// Only StatusDone counts towards what a source declared. A StatusStale file changed
+// on the disk after it was verified, a StatusSuperseded one was replaced at its
+// source, and the attempts of a StatusAbandoned one ran out.
 const (
 	StatusPending     Status = "pending"
 	StatusQueued      Status = "queued"
@@ -45,6 +48,7 @@ func CanTransition(from, to Status) bool {
 	return false
 }
 
+// Statuses returns every state that a file can be in.
 func Statuses() []Status {
 	return []Status{
 		StatusPending, StatusQueued, StatusDownloading, StatusVerifying, StatusValidating, StatusDone,

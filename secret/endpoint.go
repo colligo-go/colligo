@@ -16,6 +16,7 @@ type Endpoint struct {
 	restricted bool
 }
 
+// NewEndpoint reads a URL. An empty text is an Endpoint with no host, and no error.
 func NewEndpoint(raw string) (Endpoint, error) {
 	if raw == "" {
 		return Endpoint{}, nil
@@ -30,6 +31,8 @@ func NewEndpoint(raw string) (Endpoint, error) {
 // Restrict returns e as one of a restricted study, which prints its host alone.
 func (e Endpoint) Restrict() Endpoint { return Endpoint{u: e.u, restricted: true} }
 
+// String is the URL without its query, user and fragment, and only its host when
+// the Endpoint is restricted.
 func (e Endpoint) String() string {
 	if e.u != nil && e.restricted {
 		return e.u.Scheme + "://" + e.u.Host + "/[REDACTED]"

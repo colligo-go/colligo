@@ -1,6 +1,6 @@
 // Package sourcetest is the conformance suite of a source adapter: what
-// every implementation of source.Source must do, whoever wrote it. An
-// adapter's own tests call Run with recorded responses.
+// every implementation of source.Source must do, whoever wrote it. An adapter's
+// own tests call Run with recorded responses, as those of examples/clinic do.
 package sourcetest
 
 import (
@@ -62,6 +62,8 @@ type Recorder struct {
 
 var _ transport.Transport = (*Recorder)(nil)
 
+// Get answers with Err when there is one, and else with Body under Status, which is
+// 200 when it is 0.
 func (r *Recorder) Get(ctx context.Context, endpoint secret.Endpoint, _ *transport.ByteRange) (*transport.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

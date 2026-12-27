@@ -103,13 +103,15 @@ Where a rule is broken on purpose:
 
 ## Documentation
 
-**GoDoc only where it adds something.** On an exported identifier, and only when it says what the name and the signature do not: an invariant, a usage restriction, a non-obvious why. GoDoc that repeats the name is noise and goes, and one longer than three lines has its reason moved to `docs/`. It is the only form of explanatory text allowed in the code; an unexported identifier takes no comment. `internal/archtest` checks the length and the place of every comment.
+**GoDoc only where it adds something.** On an exported identifier, and only when it says what the name and the signature do not: an invariant, a usage restriction, a non-obvious why. GoDoc that repeats the name is noise and goes, and one longer than three lines has its reason moved to `docs/`. It is the only form of explanatory text allowed in the code; an unexported identifier takes no comment. `internal/archtest` checks the length and the place of every comment, and that every public package says what it is for.
+
+**An executable example ends with `// Output:`.** `go test` compares what it prints with that comment, so it is the one comment that is not GoDoc. It lives in `example_test.go`, and `internal/archtest` refuses it anywhere else.
 
 **Language.** Docs, code, GoDoc, test names and messages, error messages, diagnostics and CLI output are in English, like the public README. The private `CLAUDE.md` may stay in Portuguese.
 
 **A decision changes code and doc in the same commit.** SPEC and implementation do not drift apart.
 
-**Where each thing lives:** the why in `DESIGN.md`, the what in `SPEC.md`, defence against silent error in `RELIABILITY.md`, protection of restricted data in `CONFIDENTIALITY.md`, how to test in `TESTING.md`, how to contribute in `CONTRIBUTING.md`, what was postponed in `BACKLOG.md`, what already exists outside here in `RELATED.md`.
+**Where each thing lives:** the why in `DESIGN.md`, the what in `SPEC.md`, defence against silent error in `RELIABILITY.md`, protection of restricted data in `CONFIDENTIALITY.md`, how to test in `TESTING.md`, how to contribute in `CONTRIBUTING.md`, what was postponed in `BACKLOG.md`, what already exists outside here in `RELATED.md`, what each tool notices in `BENCHMARK.md`, and the results on real data in `VALIDATION.md`.
 
 ---
 

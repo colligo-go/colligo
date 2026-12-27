@@ -42,10 +42,13 @@ func WithTransport(t transport.Transport) Option {
 	return func(s *Source) { s.transport = t }
 }
 
+// WithBaseURL asks another address in place of
+// https://www.encodeproject.org, such as the one of a test.
 func WithBaseURL(base secret.Endpoint) Option {
 	return func(s *Source) { s.base = base }
 }
 
+// WithClock gives the time that each answer kept in Raw is marked with.
 func WithClock(now func() time.Time) Option {
 	return func(s *Source) { s.now = now }
 }

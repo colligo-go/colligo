@@ -13,6 +13,8 @@ type Signal struct {
 
 type SignalKind string
 
+// Throttled is a 429 or a 503, and Reset a connection that failed in any way that is
+// not a timeout.
 const (
 	Throttled SignalKind = "throttled"
 	TimedOut  SignalKind = "timeout"

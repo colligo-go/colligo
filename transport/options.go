@@ -11,6 +11,7 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
+// Option changes what New makes. New returns the error of one that makes no sense.
 type Option func(*Client) error
 
 // Clock lets a test drive time: rate limiting, backoff and Retry-After dates
@@ -39,6 +40,8 @@ func WithRate(domain string, perSecond int) Option {
 	}
 }
 
+// WithDefaultRate sets the ceiling of requests per second for each host that has no
+// rate of its own. It is 2 when this is not given.
 func WithDefaultRate(perSecond int) Option {
 	return func(c *Client) error {
 		if perSecond < 1 {
@@ -49,6 +52,8 @@ func WithDefaultRate(perSecond int) Option {
 	}
 }
 
+// WithMaxAttempts sets how many times a request is made, the first one included. It
+// is 4 when this is not given.
 func WithMaxAttempts(n int) Option {
 	return func(c *Client) error {
 		if n < 1 {
@@ -59,6 +64,8 @@ func WithMaxAttempts(n int) Option {
 	}
 }
 
+// WithAttemptTimeout limits a request for metadata from its start to its end, and one
+// for data only while nothing arrives. It is 30 s when this is not given.
 func WithAttemptTimeout(d time.Duration) Option {
 	return func(c *Client) error {
 		if d <= 0 {
@@ -69,6 +76,8 @@ func WithAttemptTimeout(d time.Duration) Option {
 	}
 }
 
+// WithBackoff sets the wait before the second attempt, which doubles at each one
+// until limit. They are 1 s and DefaultBackoffCap when this is not given.
 func WithBackoff(base, limit time.Duration) Option {
 	return func(c *Client) error {
 		if base <= 0 || limit < base {
@@ -102,6 +111,8 @@ func WithClock(clock Clock) Option {
 	}
 }
 
+// WithMaxBodyBytes limits an answer for metadata, to 16 MiB when this is not given.
+// Data has no limit.
 func WithMaxBodyBytes(n int64) Option {
 	return func(c *Client) error {
 		if n < 1 {
@@ -112,6 +123,8 @@ func WithMaxBodyBytes(n int64) Option {
 	}
 }
 
+// WithContentTypes gives the only media types that an answer for metadata may have,
+// in place of those of tables, JSON and XML.
 func WithContentTypes(types ...string) Option {
 	return func(c *Client) error {
 		allowed := make(map[string]bool, len(types))
@@ -123,6 +136,8 @@ func WithContentTypes(types ...string) Option {
 	}
 }
 
+// WithHTTPClient makes the requests with another client, held to the same hosts and
+// to the same rules for a redirect.
 func WithHTTPClient(client *http.Client) Option {
 	return func(c *Client) error {
 		if client == nil {

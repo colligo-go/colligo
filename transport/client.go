@@ -176,6 +176,9 @@ func parseTarget(endpoint secret.Endpoint) (*url.URL, error) {
 	return target, nil
 }
 
+// Get asks for metadata when rng is nil, and holds the answer to the media types and
+// the size that the client takes. With a range it asks for data, held to neither. It
+// asks again for a failure that may pass, but never once the body began.
 func (c *Client) Get(ctx context.Context, endpoint secret.Endpoint, rng *ByteRange) (*Response, error) {
 	if c.restricted {
 		endpoint = endpoint.Restrict()

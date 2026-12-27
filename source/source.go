@@ -1,3 +1,6 @@
+// Package source says what an adapter is: the code that asks one source of data
+// what it declares of an accession. Those of Colligo are the packages under this
+// one, and sourcetest holds any other to the same rules.
 package source
 
 import (
@@ -7,12 +10,18 @@ import (
 	"github.com/colligo-go/colligo/secret"
 )
 
+// Source is an adapter. It holds nothing between two calls, keeps nothing on the
+// disk, and reaches the network by the transport that it is given alone.
 type Source interface {
+	// ID is what the source is called in a configuration and in an accession such
+	// as ena:SRR1039508.
 	ID() string
 	// Hosts are the domains that the source answers from, redirects included.
 	// They stand for their subdomains too, and no other host is contacted.
 	Hosts() []string
+	// Fetch asks for what the source declares of an accession, and for no file.
 	Fetch(ctx context.Context, accession string) (Fetched, error)
+	// Resolve asks again for the files of a run that Fetch gave.
 	Resolve(ctx context.Context, s model.Sample) ([]model.Artifact, error)
 }
 

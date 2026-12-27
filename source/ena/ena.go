@@ -1,3 +1,6 @@
+// Package ena is the adapter of the European Nucleotide Archive: the FASTQ files of
+// each run of an accession, with the size, the MD5 and the number of reads that the
+// archive declares, and what became of a run that it does not list any more.
 package ena
 
 import (
@@ -36,14 +39,19 @@ func WithTransport(t transport.Transport) Option {
 	return func(s *Source) { s.transport = t }
 }
 
+// WithBaseURL asks another address in place of
+// https://www.ebi.ac.uk/ena/portal/api, such as the one of a test.
 func WithBaseURL(base secret.Endpoint) Option {
 	return func(s *Source) { s.base = base }
 }
 
+// WithMaxResponseBytes refuses an answer of more than n bytes. It is 16 MiB when this
+// is not given.
 func WithMaxResponseBytes(n int64) Option {
 	return func(s *Source) { s.maxResponse = n }
 }
 
+// WithClock gives the time that each answer kept in Raw is marked with.
 func WithClock(now func() time.Time) Option {
 	return func(s *Source) { s.now = now }
 }
@@ -61,6 +69,8 @@ var _ source.Source = (*Source)(nil)
 
 func (s *Source) ID() string { return sourceID }
 
+// Hosts has the ones of the NCBI and the DDBJ too, which say what became of a run
+// that the ENA does not list.
 func (s *Source) Hosts() []string {
 	return []string{"ebi.ac.uk", s.base.Host(), mustEndpoint(runListURL).Host(), mustEndpoint(ddbjRunURL).Host()}
 }
@@ -68,6 +78,8 @@ func (s *Source) Hosts() []string {
 func (s Source) String() string   { return "source " + sourceID }
 func (s Source) GoString() string { return s.String() }
 
+// Fetch asks for every run of a study, a sample, an experiment or a run. A row that
+// cannot be used is one of Issues, and the others are given.
 func (s *Source) Fetch(ctx context.Context, accession string) (source.Fetched, error) {
 	fetched := source.Fetched{Experiment: model.Experiment{ID: accession, Source: sourceID}}
 	if !accessionPattern.MatchString(accession) {

@@ -1,3 +1,6 @@
+// Command colligo answers one question about genomic data: do I have the data that I
+// think I have? "colligo check" reads the files of a folder, and "colligo fetch"
+// begins a study that is watched over time. "colligo --help" lists the commands.
 package main
 
 import (
