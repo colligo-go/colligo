@@ -176,7 +176,7 @@ Scope:
 - The full regime of `CONFIDENTIALITY.md`: refusal of loose permissions, sync folder, global sentinel, instrumented dialer, canary (done). The first restricted source is `adopt`, for files that came by the channel of their archive, and an example adapter with invented data; one for dbGaP waits for someone with access to it.
 - The changed keys of M8, with `[reference] release` and `assembly` as the ones that are `blocking` (done; the configuration is kept in `study_meta`, so `CONTRACT.md` does not change).
 
-Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test (the one of derived files goes with them to Slice 7).
+Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatible with the name diff; declaring the wrong release in the TOML and receiving `fatal`; every invariant of `CONFIDENTIALITY.md` §6 with a passing test (the one of derived files went with them to Slice 7).
 
 ---
 
@@ -187,7 +187,7 @@ Scope:
 - What was wrong or missing in slices 3 to 6 (7.1): a GENCODE release is confirmed by the list of its source and not only by an embedded table; `left_out` takes the id of any source; the verdicts say which files came without a checksum of their source; the documents promise nothing that does not exist, and a test holds them to it.
 - `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12) (done in 7.2).
 - `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type and the validators of CIF and PDB (done in 7.3).
-- `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12).
+- `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12) (derived files done in 7.4).
 - Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7).
 - GoDoc, executable examples, a README with a real study, and the trial on real data.
 
@@ -196,7 +196,7 @@ cBioPortal, FTP and `drs://` were in this scope and went to `BACKLOG.md`.
 Criterion:
 
 - `fetch gencode:45`, a release that no embedded table has, exits 0, and a wrong MD5 still stops it (done in 7.1, `TestAReleaseThatColligoHasNoTableOfEndsComplete`).
-- A FASTA of GENCODE and a GTF of Ensembl as the parents of one derived file are `fatal`.
+- A FASTA of GENCODE and a GTF of Ensembl as the parents of one derived file are `fatal` (done in 7.4, `TestAGenomeOfGENCODEAndAnAnnotationOfEnsemblMakeNoFile`).
 - `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind (done in 7.2, `TestDoctorSaysWhatIsWrongInAStudy` and the tests of `internal/doctor`).
 - `redact-report` and `export` of a restricted study let out none of the names planted in it (`redact-report` done in 7.2, `TestWhatIsPastedInPublicNamesNothingOfTheStudy`).
 - Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 cores.

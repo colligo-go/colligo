@@ -41,9 +41,9 @@ func keptBSDSum(value []byte) (string, error) {
 	return facts.BSDSumOf(value)
 }
 
-// FileRecord is a file as the store holds it: Name is absolute and Path relative
-// to the study root. An adopted file has no URL, one that no read has verified no
-// Baseline and no LastVerifiedAt, and the study goes without one that is LeftOut.
+// FileRecord is a file as the store holds it: Name is absolute and Path relative to
+// the study root. An adopted file has no URL, and one that no read verified no Baseline.
+// The study goes without a LeftOut one, and one with a Derivation was made from others.
 type FileRecord struct {
 	ID             FileID
 	Source         string
@@ -63,15 +63,21 @@ type FileRecord struct {
 	LastVerifiedAt string
 	Supersedes     FileID
 	LeftOut        bool
+	Classification string
+	Derivation     *Derivation
 }
 
 // Files returns every file of the study, and the ones left out of it, by
 // experiment, sample and path.
 func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
+	derived, err := s.derivations(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT f.id, e.source, e.id, sm.accession, sm.role, coalesce(sm.source_status, ''), f.origin, coalesce(f.format, ''), coalesce(f.url, ''), f.path, f.status,
 		f.size_expected, f.md5_expected, f.sha256_expected, f.reads_expected, f.bases_expected,
-		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+bsdSumKept+`, `+leftOut+`
-		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id
+		f.blake3_root, f.last_verified_at, f.verified_size, f.verified_mtime, f.verified_inode, f.supersedes, `+bsdSumKept+`, `+leftOut+`, src.classification
+		FROM files f JOIN samples sm ON sm.id = f.sample_id JOIN experiments e ON e.id = sm.experiment_id JOIN sources src ON src.id = e.source
 		ORDER BY e.id, sm.accession, f.path, f.created_at`)
 	if err != nil {
 		return nil, err
@@ -88,8 +94,11 @@ func (s *Store) Files(ctx context.Context) ([]FileRecord, error) {
 			sum                              []byte
 		)
 		if err := rows.Scan(&f.ID, &f.Source, &f.Experiment, &f.Sample, &f.Role, &f.SourceStatus, &f.Origin, &f.Format, &url, &path, &status, &size, &md5, &sha256, &reads, &bases,
-			&root, &at, &vsize, &mt, &inode, &supersedes, &sum, &f.LeftOut); err != nil {
+			&root, &at, &vsize, &mt, &inode, &supersedes, &sum, &f.LeftOut, &f.Classification); err != nil {
 			return nil, err
+		}
+		if f.Derivation = derived[f.ID]; f.Derivation != nil {
+			f.Classification = f.Derivation.Classification
 		}
 		if f.URL, err = s.endpoint(url); err != nil {
 			return nil, fmt.Errorf("file %s has a URL that cannot be read", f.ID)

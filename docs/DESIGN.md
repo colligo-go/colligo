@@ -324,6 +324,8 @@ A GTF merged from GENCODE with Dfam was not downloaded, it was built. Without kn
 
 `derived_files` and `derived_parents` record parents, builder, version and parameter hash. A derivative inherits the strictest classification of its parents — a derivative of a restricted parent is restricted.
 
+**A derived file is a row of `files` too, with the same id.** `derived_files` has no groups, no baseline and no time of the last read. Alone, it would leave the file outside `verify`, the lock and the manifest, or ask for a second copy of all three. As an adopted file with its provenance beside it, it is verified, pinned and attested by the code that does it for the others, and the tables of `CONTRACT.md` stay as they are.
+
 Deliberately minimal scope. Inside a workflow, derivative provenance is the orchestrator's job: Nextflow's data lineage, experimental since 25.04, already records path, size and checksum of the outputs. Colligo covers the derivative built outside an orchestrator and, when it makes sense, reads the Nextflow record instead of competing with it.
 
 ### Portable manifest

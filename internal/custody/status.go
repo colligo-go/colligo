@@ -32,9 +32,9 @@ const (
 
 var Custodies = []Custody{CustodyVerified, CustodyAdopted, CustodyStale, CustodyUnverified, CustodyInvalid}
 
-// FileCustody is the custody of one file. Gone says that it left its path, and
-// Current that nothing tells it from its last read, however old, and no check
-// failed. Signals is what Scribo observed of its content (CONTRACT.md §4).
+// FileCustody is the custody of one file. Gone says that it left its path, Current
+// that nothing tells it from its last read and no check failed, Signals what Scribo
+// observed of its content (CONTRACT.md §4), and Parents what it was made from.
 type FileCustody struct {
 	store.FileRecord
 	Custody Custody
@@ -42,6 +42,7 @@ type FileCustody struct {
 	Gone    bool
 	Current bool
 	Signals []store.Signal
+	Parents []Parent
 }
 
 // SourceChecksum returns manifest.WeakChecksum or manifest.NoChecksum when f is
@@ -285,6 +286,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 		}
 		holding[sampleKey(f.Experiment, f.Sample)] = true
 	}
+	parents := parentsOf(all)
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return report, err
@@ -293,7 +295,7 @@ func Status(ctx context.Context, st *store.Store, opts StatusOptions) (Report, e
 			report.Superseded = append(report.Superseded, SupersededFile{ID: f.ID, Source: f.Source, Experiment: f.Experiment, Sample: f.Sample, Path: f.Path, By: by[f.ID]})
 			continue
 		}
-		c := FileCustody{FileRecord: f, Signals: signals[f.Root]}
+		c := FileCustody{FileRecord: f, Signals: signals[f.Root], Parents: parents[f.ID]}
 		c.Custody, c.Reason, c.Gone = notCurrent(f, found[f.ID])
 		if c.Custody == "" {
 			c.Custody, c.Reason = ofAnother(c.Signals)
@@ -439,10 +441,13 @@ func byAge(f store.FileRecord, at time.Time, window time.Duration) (Custody, str
 	if why := outOfWindow("its last read", f.LastVerifiedAt, at, window); why != "" {
 		return CustodyStale, why + "; colligo verify --deep reads it"
 	}
-	if f.Status == model.StatusAdopted {
-		return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
+	switch {
+	case f.Status != model.StatusAdopted:
+		return CustodyVerified, ""
+	case f.Derivation != nil:
+		return CustodyAdopted, "its content is the one adopted, and it was made from others of the study"
 	}
-	return CustodyVerified, ""
+	return CustodyAdopted, "its content is the one adopted, and no checksum was given to compare it with"
 }
 
 func roundAge(d time.Duration) string {
@@ -570,7 +575,7 @@ func shortfall(s ExperimentSummary, held []FileCustody, pending []store.OpenDisc
 		return "a reference is not the file that its release was published with"
 	case len(pending) > 0:
 		return "a blocking finding is open"
-	case s.ExpectedFileCount < 0:
+	case s.ExpectedFileCount < 0 && (len(held) == 0 || some(func(f FileCustody) bool { return f.Derivation == nil })):
 		return uncounted
 	case len(held) == 0 && !slices.ContainsFunc(s.LeftOut, func(l manifest.LeftOut) bool { return l.Run != "" }):
 		return "the experiment holds no file"

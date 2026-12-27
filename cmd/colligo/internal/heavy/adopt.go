@@ -26,6 +26,9 @@ import (
 
 const adoptHelp = `usage: colligo adopt --source <id> --experiment <id> --sample <name> [flags] <file>...
        colligo adopt --source <id> --experiment <id> --manifest <list.csv> [flags]
+       colligo adopt --source <id> --experiment <id> --sample <name>
+                     --derived-from <file>... --builder <program>
+                     --builder-version <version> --params <text> [flags] <file>...
 
 Takes files that are already on disk under the custody of the study: from
 prefetch, Globus, a disk that came by mail, a shared folder. Each file is read
@@ -45,6 +48,15 @@ adopted: colligo can say that it does not change from now on, and not that it
 arrived whole. A format colligo does not read, such as sra, bam or vcf, is
 kept by its hashes, and its content is not checked.
 
+A file that you made from others of the study, such as an annotation merged
+from two or the index of an aligner, says what it was made from: --derived-from,
+once for each file, and the program, its version and how it was run, of which
+only the hash is kept. The study has to hold each of those files, as it last
+read it. Two that name the chromosomes in different ways, chr1 and 1, are
+refused: what joins them loses the sequences of one without an error. The file
+is as restricted as the strictest of them, and colligo status says when one was
+replaced since. A file that was made again goes under another name.
+
 The source needs its classification in the configuration, as for fetch:
 
   [sources.ega]
@@ -62,10 +74,12 @@ exit codes:
   1  usage or configuration error, or a file that cannot be adopted as it was
      given: nothing was adopted
   2  fatal: a file does not have its MD5, cannot be read, or is not the one
-     the study took before; or the database failed
-  3  blocking: a check of a file or of a pair failed, the clock is behind
-     the last event of the study, or [reference] changed since the files of
-     the study came
+     the study took before; the files it was made from name the chromosomes in
+     different ways; or the database failed
+  3  blocking: a check of a file or of a pair failed, the study does not
+     answer for a file that it was made from, the clock is behind the last
+     event of the study, or [reference] changed since the files of the study
+     came
   4  interrupted: run the same command again
 
 flags:
@@ -78,6 +92,8 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	var req adopt.Request
 	var list, md5List string
 	var one adopt.File
+	var made adopt.Derivation
+	var parents []string
 	fs.StringVar(&s.configFile, "config", "", "the study configuration (TOML, SPEC §14)")
 	fs.StringVar(&s.db, "db", "", "the study database; overrides [study] db and COLLIGO_DB_PATH")
 	fs.StringVar(&s.journalMode, "journal-mode", "", "delete to use a rollback journal on a local filesystem; wal is refused on one not known to be local")
@@ -89,6 +105,10 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&one.MD5, "md5", "", "the MD5 published for the one file given")
 	fs.StringVar(&md5List, "md5sum", "", "the list of MD5 that came with the files, such as md5sum.txt")
 	fs.StringVar(&list, "manifest", "", "a CSV that lists the files: path,sample,format,md5")
+	fs.Func("derived-from", "a file of the study that the files given were made from; repeat it for each one", func(v string) error { parents = append(parents, v); return nil })
+	fs.StringVar(&made.Builder, "builder", "", "the program that made them, such as gffread")
+	fs.StringVar(&made.Version, "builder-version", "", "the version of that program")
+	fs.StringVar(&made.Params, "params", "", "how the program was run, and \"\" when it takes no parameter; only the hash is kept")
 	fs.IntVar(&s.jobs, "jobs", 0, "files read at the same time; overrides [verify] workers")
 	fs.BoolVar(&s.jsonOut, "json", false, "write the outcome as JSON")
 	fs.BoolVar(&s.quiet, "quiet", false, "print only the verdict line")
@@ -110,7 +130,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo adopt: %v\nnothing was adopted\n", err)
 		return verifier.ExitUsage
 	}
-	if err := adoptUsage(req, one, list, md5List, paths); err != nil {
+	if err := errors.Join(adoptUsage(req, one, list, md5List, paths), derivationUsage(fs)); err != nil {
 		return refuse(err)
 	}
 	cfg, err := settle(s, fs)
@@ -126,6 +146,16 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	}
 	if req.Files, err = filesToAdopt(one, list, paths, cfg.Restricted()); err != nil {
 		return refuse(err)
+	}
+	if len(parents) > 0 {
+		req.Derivation = &made
+		for i, p := range parents {
+			name, err := givenName(p, fmt.Sprintf("parent %d", i+1), cfg.Restricted())
+			if err != nil {
+				return refuse(err)
+			}
+			made.Parents = append(made.Parents, name)
+		}
 	}
 	if err := adopt.Check(cfg.Study.DB, req); err != nil {
 		return refuse(err)
@@ -148,12 +178,13 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 	defer st.Close()
 	res, err := adopt.Adopt(ctx, st, run, req, adopt.Options{DB: cfg.Study.DB, Workers: cfg.Verify.Workers})
 	code = res.ExitCode(s.permissive)
-	var refused *adopt.RefusedError
+	refusal, refused := refusalCode(err)
 	switch {
 	case errors.Is(err, context.Canceled):
 		code = verifier.ExitInterrupted
-	case errors.As(err, &refused):
-		code = refuse(err)
+	case refused:
+		refuse(err)
+		code = refusal
 	case err != nil:
 		fmt.Fprintf(stderr, "colligo adopt: %v\n", err)
 		code = verifier.ExitFatal
@@ -162,7 +193,7 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "colligo adopt: %v\n", err)
 		code = verifier.ExitFatal
 	}
-	if code == verifier.ExitUsage {
+	if refused {
 		return code
 	}
 	req.Experiment = st.Shown(req.Experiment)
@@ -171,6 +202,21 @@ func Adopt(args []string, stdout, stderr io.Writer) int {
 		return verifier.ExitFatal
 	}
 	return code
+}
+
+func refusalCode(err error) (code int, refused bool) {
+	var asGiven *adopt.RefusedError
+	var unanswered *adopt.ParentError
+	var mixed *adopt.NamingError
+	switch {
+	case errors.As(err, &asGiven):
+		return verifier.ExitUsage, true
+	case errors.As(err, &unanswered):
+		return verifier.ExitIncomplete, true
+	case errors.As(err, &mixed):
+		return verifier.ExitFatal, true
+	}
+	return verifier.ExitOK, false
 }
 
 func adoptUsage(req adopt.Request, one adopt.File, list, md5List string, paths []string) error {
@@ -194,6 +240,15 @@ func adoptUsage(req adopt.Request, one adopt.File, list, md5List string, paths [
 		return errors.New("--md5 is of one file; for several, --md5sum takes the list that came with them, and --manifest one with a column md5")
 	}
 	return nil
+}
+
+func derivationUsage(fs *flag.FlagSet) error {
+	parts := []string{"derived-from", "builder", "builder-version", "params"}
+	missing := slices.DeleteFunc(slices.Clone(parts), func(name string) bool { return given(fs, name) })
+	if len(missing) == 0 || len(missing) == len(parts) {
+		return nil
+	}
+	return fmt.Errorf("--derived-from, --builder, --builder-version and --params say together how a file was made, and --%s was not given", strings.Join(missing, " and --"))
 }
 
 func takeMD5(files []adopt.File, list string, restricted bool) error {
@@ -253,6 +308,7 @@ type adoptDoc struct {
 	Source        string                `json:"source"`
 	Experiment    string                `json:"experiment"`
 	Counts        map[adopt.Outcome]int `json:"counts"`
+	Derivation    *derivationDoc        `json:"derivation,omitempty"`
 	Files         []adoptedFileDoc      `json:"files"`
 	Duplicates    []duplicateDoc        `json:"duplicates"`
 	ExitCode      int                   `json:"exit_code"`
@@ -271,7 +327,7 @@ func unreadLines(formats map[string]int) []string {
 
 func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fetchSettings) error {
 	if s.jsonOut {
-		doc := adoptDoc{SchemaVersion: 1, Source: req.Source, Experiment: req.Experiment, Counts: res.Counts(), Files: []adoptedFileDoc{}, Duplicates: duplicateDocs(res.Duplicates), ExitCode: code}
+		doc := adoptDoc{SchemaVersion: 1, Source: req.Source, Experiment: req.Experiment, Counts: res.Counts(), Derivation: derivationOf(res.Derivation, res.Parents), Files: []adoptedFileDoc{}, Duplicates: duplicateDocs(res.Duplicates), ExitCode: code}
 		for _, f := range res.Files {
 			doc.Files = append(doc.Files, adoptedFileDoc{Path: f.Path, Sample: f.Sample, Outcome: f.Outcome, Severity: f.Severity, Reason: f.Reason, Format: f.Format,
 				ContentChecked: !f.Unchecked && f.Outcome != adopt.Unreadable, NotCompared: f.NotCompared, Root: f.Root, Groups: f.Diverging, Failed: failedDocs(f.Failed), Notes: failedDocs(f.Notes), BytesRead: f.BytesRead})
@@ -283,6 +339,13 @@ func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fe
 	var lines []string
 	if !s.quiet {
 		lines = append(lines, adoptSummary(req, res))
+		if d := res.Derivation; d != nil {
+			names := make([]string, len(res.Parents))
+			for i, p := range res.Parents {
+				names[i] = p.Path.String()
+			}
+			lines = append(lines, fmt.Sprintf("  · made by %s %s from %s", d.Builder, d.Version, strings.Join(names, ", ")))
+		}
 		unread := map[string]int{}
 		for _, f := range res.Files {
 			if f.Severity != "" {
@@ -299,7 +362,7 @@ func emitAdopt(w io.Writer, req adopt.Request, res adopt.Result, code int, s *fe
 			}
 		}
 		lines = append(lines, unreadLines(unread)...)
-		if n := res.Counts()[adopt.Adopted]; n > 0 {
+		if n := res.Counts()[adopt.Adopted]; n > 0 && res.Derivation == nil {
 			lines = append(lines, fmt.Sprintf("  ! %d %s no MD5 to compare with: colligo can tell from now on whether %s, and not that %s whole", n, plural(n, "file has", "files have"), plural(n, "it changes", "they change"), plural(n, "it arrived", "they arrived")))
 		}
 		lines = append(lines, duplicateLines(res.Duplicates)...)

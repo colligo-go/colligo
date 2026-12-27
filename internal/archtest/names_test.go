@@ -17,7 +17,7 @@ var (
 	testFile    = regexp.MustCompile(`^[a-z0-9_]+_test\.go$`)
 	snakeCase   = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 	kebabCase   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-	flagKind    = regexp.MustCompile(`^(Bool|String|Int|Duration)$`)
+	flagKind    = regexp.MustCompile(`^(Bool|String|Int|Duration|Func)$`)
 	twoMeanings = map[string]string{
 		"se":  "single-end or standard error",
 		"df":  "data frame or degrees of freedom",

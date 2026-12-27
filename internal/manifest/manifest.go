@@ -28,7 +28,7 @@ const (
 )
 
 // Manifest is what a study holds, written for who receives a copy of its files
-// (SPEC §13). Derived stays empty until a study records derived files.
+// (SPEC §13).
 type Manifest struct {
 	SchemaVersion  int         `json:"schema_version"`
 	StudyID        string      `json:"study_id"`
@@ -37,7 +37,7 @@ type Manifest struct {
 	CreatedAt      string      `json:"created_at"`
 	Tool           Tool        `json:"tool"`
 	Files          []File      `json:"files"`
-	Derived        []struct{}  `json:"derived"`
+	Derived        []Derived   `json:"derived"`
 	References     []Reference `json:"references"`
 	LeftOut        []LeftOut   `json:"left_out"`
 	Incomplete     []Shortfall `json:"incomplete"`
@@ -107,6 +107,25 @@ type Reference struct {
 	CoordDigest       string `json:"coord_digest,omitempty"`
 }
 
+// Derived is how a file of the study was made, by the ID of that file. ParamsHash
+// stands for how the builder was run, and a restricted study leaves it out.
+type Derived struct {
+	ID             string   `json:"file_id"`
+	Classification string   `json:"classification"`
+	Builder        string   `json:"builder"`
+	BuilderVersion string   `json:"builder_version"`
+	ParamsHash     string   `json:"params_hash,omitempty"`
+	BuiltAt        string   `json:"built_at"`
+	Parents        []Parent `json:"parents"`
+}
+
+// Parent is a file that a derived one was made from. The manifest may not list
+// it, as when its source replaced it later, and the root says which it was.
+type Parent struct {
+	ID         string `json:"file_id"`
+	BLAKE3Root string `json:"blake3_root"`
+}
+
 // LeftOut is a run, or one file, that the configuration of the study takes out
 // of an experiment, with the reason it gives. The manifest lists no file of it.
 type LeftOut struct {
@@ -137,7 +156,7 @@ func New(study string, at time.Time) Manifest {
 		SchemaVersion: SchemaVersion, StudyID: study, Classification: "public",
 		CreatedAt: at.UTC().Format(time.RFC3339),
 		Tool:      Tool{Version: buildinfo.Version(), GitSHA: buildinfo.GitSHA()},
-		Files:     []File{}, Derived: []struct{}{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
+		Files:     []File{}, Derived: []Derived{}, References: []Reference{}, LeftOut: []LeftOut{}, Incomplete: []Shortfall{},
 	}
 }
 

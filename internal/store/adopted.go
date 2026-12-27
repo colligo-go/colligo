@@ -16,10 +16,12 @@ import (
 )
 
 // AdoptedFile is a file already on disk, inside the directory of the study,
-// that the study takes for a sample.
+// that the study takes for a sample. Derivation is nil for one that came from
+// outside.
 type AdoptedFile struct {
-	Sample SampleID
-	Name   secret.Name
+	Sample     SampleID
+	Name       secret.Name
+	Derivation *Derivation
 }
 
 func adoptedID(sample SampleID, rel string) FileID { return FileID(idOf(string(sample), rel)) }
@@ -33,8 +35,8 @@ func pairOf(sample SampleID, rel string) string {
 }
 
 // DeclareAdopted records in one durable transaction the experiment, with its type
-// as SaveExperiment takes it, and the samples and files not held yet. It returns
-// the id of each file, which stays pending until SaveAdoption.
+// as SaveExperiment takes it, and the samples, files and derivations not held yet.
+// It returns the id of each file, which stays pending until SaveAdoption.
 func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample, files []AdoptedFile) ([]FileID, error) {
 	ids, paths := make([]FileID, len(files)), make([]string, len(files))
 	for i, f := range files {
@@ -57,6 +59,11 @@ func (r *Run) DeclareAdopted(ctx context.Context, e Experiment, samples []Sample
 			}
 		}
 		for i, f := range files {
+			if f.Derivation != nil {
+				if err := declareDerived(ctx, tx, run, ids[i], paths[i], *f.Derivation); err != nil {
+					return err
+				}
+			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO files (id, sample_id, origin, path, pair_id, status, created_at, updated_at)
 				VALUES (?, ?, 'adopted', ?, ?, 'pending', ?, ?) ON CONFLICT(id) DO NOTHING`,
 				string(ids[i]), string(f.Sample), paths[i], nullable(pairOf(f.Sample, paths[i])), at, at)
@@ -152,6 +159,9 @@ func (r *Run) SaveAdoption(ctx context.Context, id FileID, a Adoption) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE files SET status = ?, md5_expected = ?, format = ?, format_confidence = ?, blake3_root = ?,
 			last_verified_at = ?, verified_size = ?, verified_mtime = ?, verified_inode = ?, updated_at = ? WHERE id = ?`,
 			string(a.Status), nullable(strings.ToLower(a.MD5)), nullable(a.Format), confidence, root, verified, size, mtime, inode, at, string(id)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE derived_files SET format = ?, blake3_root = ? WHERE id = ?`, nullable(a.Format), root, string(id)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE discrepancies SET resolved = 1 WHERE file_id = ? AND resolved = 0 AND field <> 'source_status'`, string(id)); err != nil {

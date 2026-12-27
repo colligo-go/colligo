@@ -50,13 +50,15 @@ type RefusedError struct {
 	Problems []Problem
 }
 
-func (e *RefusedError) Error() string {
-	shown := e.Problems[:min(len(e.Problems), shownProblems)]
+func (e *RefusedError) Error() string { return listed(e.Problems) }
+
+func listed(problems []Problem) string {
+	shown := problems[:min(len(problems), shownProblems)]
 	lines := make([]string, len(shown))
 	for i, p := range shown {
 		lines[i] = p.String()
 	}
-	if more := len(e.Problems) - len(shown); more > 0 {
+	if more := len(problems) - len(shown); more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", more))
 	}
 	return strings.Join(lines, "\n")
@@ -68,6 +70,7 @@ type taken struct {
 	File
 	path     secret.Name
 	inferred bool
+	written  string
 	recorded *store.FileRecord
 }
 
@@ -86,6 +89,9 @@ func check(db secret.Name, req Request) ([]taken, error) {
 	files := req.Files
 	out := make([]taken, len(files))
 	var problems []Problem
+	if req.Derivation != nil {
+		problems = req.Derivation.problems(files)
+	}
 	seen := map[fsaccess.Key]int{}
 	for i, f := range files {
 		t, reason := look(db, f)
@@ -140,6 +146,7 @@ func look(db secret.Name, f File) (taken, string) {
 	case info.Size() == 0:
 		return t, "it is empty"
 	}
+	t.written = store.BaselineOf(fsaccess.StampOf(info)).MTime
 	return withFormat(t)
 }
 

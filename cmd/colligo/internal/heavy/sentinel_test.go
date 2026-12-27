@@ -111,6 +111,11 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 	w.do(verifier.ExitOK, Adopt, with(append(from, "--manifest", list)...)...)
 	w.do(verifier.ExitOK, Adopt, with(append(from, "--json", "--manifest", list)...)...)
 	w.do(verifier.ExitUsage, Adopt, with(append(from, "--sample", canary+"_other", file)...)...)
+	made := append(from, "--sample", canary+"_counts", "--format", canary, "--builder", canary, "--builder-version", canary, "--params", canary, w.put("clinic/"+canary+"_counts", []byte(canary)))
+	w.do(verifier.ExitIncomplete, Adopt, with(append([]string{"--derived-from", filepath.Join(w.dir, canary)}, made...)...)...)
+	made = append([]string{"--derived-from", file}, made...)
+	contains(t, w.do(verifier.ExitOK, Adopt, with(made...)...), "  · made by [REDACTED] [REDACTED] from ")
+	w.do(verifier.ExitOK, Adopt, with(append([]string{"--json"}, made...)...)...)
 
 	w.do(verifier.ExitOK, w.rechecked, with("--upstream")...)
 	w.do(verifier.ExitOK, w.rechecked, with("--upstream", "--json")...)
@@ -151,8 +156,19 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.holdsNone("the manifest", string(exported), secrets)
-	if text := string(exported); !strings.Contains(text, `"classification": "restricted"`) || !strings.Contains(text, `"redacted": true`) || strings.Contains(text, `"url"`) || strings.Count(text, `"blake3_root"`) != 6 {
+	if text := string(exported); !strings.Contains(text, `"classification": "restricted"`) || !strings.Contains(text, `"redacted": true`) || strings.Contains(text, `"url"`) || strings.Contains(text, `"params_hash"`) || strings.Count(text, `"blake3_root"`) != 8 {
 		t.Errorf("the manifest:\n%s", text)
+	}
+	m, err := manifest.Read(secret.NewName(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{}
+	for _, f := range m.Files {
+		listed[f.ID] = f.BLAKE3Root
+	}
+	if len(m.Derived) != 1 || listed[m.Derived[0].ID] == "" || len(m.Derived[0].Parents) != 1 || listed[m.Derived[0].Parents[0].ID] != m.Derived[0].Parents[0].BLAKE3Root {
+		t.Errorf("the manifest does not say by their ids which file was made and from which: %+v", m.Derived)
 	}
 	if err := filepath.WalkDir(w.dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -171,7 +187,7 @@ func TestNothingThatARestrictedStudyWritesNamesWhatItHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := attested.Counts(); n[manifest.Conforming] != 5 || n[manifest.Diverging] != 1 {
+	if n := attested.Counts(); n[manifest.Conforming] != 6 || n[manifest.Diverging] != 1 {
 		t.Errorf("attested %v", n)
 	}
 	for _, f := range attested.Files {

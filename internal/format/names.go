@@ -13,8 +13,8 @@ const (
 	sampledNames      = 64
 	sampledNameBytes  = 256
 	trackedNames      = 1 << 20
-	conventionUCSC    = "ucsc"
-	conventionEnsembl = "ensembl"
+	ConventionUCSC    = "ucsc"
+	ConventionEnsembl = "ensembl"
 	conventionMixed   = "mixed"
 	conventionUnknown = "unknown"
 )
@@ -80,9 +80,9 @@ func (s *nameSampler) convention() string {
 	case s.ucsc > 0 && s.ensembl > 0:
 		return conventionMixed
 	case s.ucsc > 0:
-		return conventionUCSC
+		return ConventionUCSC
 	case s.ensembl > 0:
-		return conventionEnsembl
+		return ConventionEnsembl
 	}
 	return conventionUnknown
 }

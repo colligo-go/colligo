@@ -203,7 +203,33 @@ type custodyDoc struct {
 	SourceChecksum string          `json:"source_checksum,omitempty"`
 	Reason         string          `json:"reason,omitempty"`
 	Signals        []signalDoc     `json:"signals"`
+	Derivation     *derivationDoc  `json:"derivation,omitempty"`
 	LastVerifiedAt *string         `json:"last_verified_at"`
+}
+
+type parentDoc struct {
+	Path     secret.Name `json:"path"`
+	Outdated string      `json:"outdated,omitempty"`
+}
+
+type derivationDoc struct {
+	Builder        string      `json:"builder"`
+	BuilderVersion string      `json:"builder_version"`
+	ParamsHash     string      `json:"params_hash,omitempty"`
+	BuiltAt        string      `json:"built_at,omitempty"`
+	Classification string      `json:"classification"`
+	Parents        []parentDoc `json:"parents"`
+}
+
+func derivationOf(d *store.Derivation, parents []custody.Parent) *derivationDoc {
+	if d == nil {
+		return nil
+	}
+	doc := &derivationDoc{Builder: d.Builder, BuilderVersion: d.Version, ParamsHash: d.ParamsHash, BuiltAt: d.BuiltAt, Classification: d.Classification}
+	for _, p := range parents {
+		doc.Parents = append(doc.Parents, parentDoc{Path: p.Path, Outdated: p.Outdated})
+	}
+	return doc
 }
 
 type signalDoc struct {
@@ -267,7 +293,7 @@ func statusDocument(r custody.Report, code int) statusDoc {
 	paths := map[store.FileID]secret.Name{}
 	for _, f := range r.Files {
 		paths[f.ID] = f.Path
-		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, SourceChecksum: f.SourceChecksum(), Reason: f.Reason, Signals: []signalDoc{}}
+		d := custodyDoc{Path: f.Path, Experiment: experimentToken(f.Source, f.Experiment), Sample: f.Sample, Origin: f.Origin, Status: f.Status, Custody: f.Custody, SourceChecksum: f.SourceChecksum(), Reason: f.Reason, Signals: []signalDoc{}, Derivation: derivationOf(f.Derivation, f.Parents)}
 		for _, s := range f.Signals {
 			d.Signals = append(d.Signals, signalDoc{Signal: s.Kind, Source: s.Source, Detail: s.Detail, At: s.At})
 		}
@@ -383,8 +409,8 @@ func emitStatus(w io.Writer, r custody.Report, code int, s *fetchSettings, db se
 		parts = append(parts, fmt.Sprintf("%d %s", counts[c], c))
 	}
 	lines = append(lines, "custody: "+strings.Join(parts, ", "))
-	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), unreadLines(unreadOf(r.Files)), signalLines(r.Files))
-	if n := counts[custody.CustodyAdopted]; n > 0 {
+	lines = slices.Concat(lines, doubtedLines(r.Files), uncomparedOf(r.Files).lines(), unreadLines(unreadOf(r.Files)), signalLines(r.Files), derivedLines(r.Files))
+	if n := counts[custody.CustodyAdopted] - madeHere(r.Files); n > 0 {
 		lines = append(lines, fmt.Sprintf("  · %d %s adopted: %s, and no checksum was given to say that %s whole", n, plural(n, "file is", "files are"), plural(n, "its content is the one the study took", "their content is the one the study took"), plural(n, "it arrived", "they arrived")))
 	}
 	lines = append(lines, duplicateLines(r.Duplicates)...)
@@ -452,6 +478,31 @@ func doubtedLines(files []custody.FileCustody) []string {
 		for _, f := range files {
 			if f.Custody == mark.c {
 				lines = append(lines, fmt.Sprintf("  %s %s  %s: %s", mark.sign, f.Path, f.Custody, f.Reason))
+			}
+		}
+	}
+	return lines
+}
+
+func madeHere(files []custody.FileCustody) int {
+	n := 0
+	for _, f := range files {
+		if f.Derivation != nil && f.Custody == custody.CustodyAdopted {
+			n++
+		}
+	}
+	return n
+}
+
+func derivedLines(files []custody.FileCustody) []string {
+	var lines []string
+	if n := madeHere(files); n > 0 {
+		lines = append(lines, fmt.Sprintf("  · %d %s made from others of the study: %s the one the study took", n, plural(n, "file was", "files were"), plural(n, "its content is", "the content of each is")))
+	}
+	for _, f := range files {
+		for _, p := range f.Parents {
+			if p.Outdated != "" {
+				lines = append(lines, fmt.Sprintf("  ! %s  out of date: it was made from %s, and %s; make it again, under another name", f.Path, p.Path, p.Outdated))
 			}
 		}
 	}
@@ -572,8 +623,12 @@ func statusVerdict(r custody.Report, code int) string {
 		return "✓ COMPLETE AND VERIFIED  every file was read and passed within the window" + out + "  " + exit
 	}
 	verdict := fmt.Sprintf("COMPLETE  %d of %d files verified within the window", counts[custody.CustodyVerified], len(r.Files))
-	if counts[custody.CustodyAdopted] > 0 {
-		verdict += fmt.Sprintf(", %d adopted without a checksum", counts[custody.CustodyAdopted])
+	made := madeHere(r.Files)
+	if n := counts[custody.CustodyAdopted] - made; n > 0 {
+		verdict += fmt.Sprintf(", %d adopted without a checksum", n)
+	}
+	if made > 0 {
+		verdict += fmt.Sprintf(", %d made from others", made)
 	}
 	if counts[custody.CustodyStale] > 0 {
 		verdict += "; colligo verify --deep reads the others"

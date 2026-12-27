@@ -259,7 +259,7 @@ Two independent implementations of the critical check is the only real defence a
 
 UCSC/GENCODE's `chr1` against Ensembl's `1`. If the conventions do not match between genome and annotation, quantification fails silently: no error, only wrong numbers.
 
-**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`. Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
+**Defence.** `chromosome_naming` is first-class metadata of every reference asset, detected by sampling the file; `fetch` records it for each file of a GENCODE release (session 6.1, `TestAFileOfAnotherChecksumThanItsReleaseWasPublishedWithIsBlocking`), and the manifest carries it. Registration of a derived artifact whose parents diverge in convention → `fatal`, with nothing recorded (`adopt.NamingError`; `TestAGenomeOfGENCODEAndAnAnnotationOfEnsemblMakeNoFile`, `cmd/colligo/internal/heavy`). Colligo **never converts automatically**; converting silently is creating the error one is trying to avoid.
 
 Generalisation: `colligo compat` compares the coordinate system of heterogeneous files by the `sorted_name_length_pairs` digest of the Sequence Collections standard, and returns the name diff when they do not match. Name convention is the visible case; a divergent length with the same name — a different build — is the invisible case that the lengths also catch. The command compares names and lengths one by one, so that it can also judge a file with part of the sequences, or with no lengths (SPEC §16, "`compat`"). Tests: `TestTextGolden` (`compat-does-not-fit`) and `internal/compat`.
 
@@ -268,6 +268,8 @@ Generalisation: `colligo compat` compares the coordinate system of heterogeneous
 A GTF merged from GENCODE with Dfam was not downloaded, it was built. If you do not know which version of each parent went in, the result is not reproducible — and the absence is invisible.
 
 **Defence.** `derived_files` and `derived_parents`. Every derivative records parents, builder tool, its version and the hash of the parameters. A derivative without a registered parent is `blocking`. The manifest exports the complete tree.
+
+`colligo adopt --derived-from` registers one (session 7.4, SPEC §6). A parent has to be more than registered: the study answers for it as its last read left it, or nothing is recorded (`adopt.ParentError`), and `--permissive` does not change that. `status` says when a parent was replaced by its source, or left out of the study, after the derivative was made. The manifest gives each parent with its root, also one that the study checks no more. Tests: `TestAFileIsMadeOnlyFromWhatTheStudyAnswersFor`, `TestHowAFileWasMadeIsNeverRewritten` (`internal/adopt/`), `TestADerivedFileIsOutOfDateWithWhatItWasMadeFrom`, `TestAManifestSaysWhatEachFileMadeHereWasMadeFrom` (`internal/custody/`).
 
 ### M13 — Wrong clock
 

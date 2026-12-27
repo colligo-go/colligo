@@ -27,12 +27,13 @@ func TestEveryTextOfTheReportOfARestrictedStudyIsConcealedOrIsOneOfColligo(t *te
 	}
 	defer st.Close()
 	written := []string{
-		"Baseline.MTime", "Declared.BSDSum", "Declared.MD5", "Declared.SHA256", "Duplicate.Root",
+		"Baseline.MTime", "Declared.BSDSum", "Declared.MD5", "Declared.SHA256", "Derivation.BuiltAt", "Derivation.Classification", "Derivation.Parents", "Duplicate.Root",
 		"ExperimentRef.ID", "ExperimentRef.Source", "ExperimentSummary.AskedAt", "ExperimentSummary.Reason", "ExperimentSummary.RecheckDue", "ExperimentSummary.Source", "ExperimentSummary.Type",
 		"FileCustody.Custody", "FileCustody.Reason",
-		"FileRecord.Format", "FileRecord.ID", "FileRecord.LastVerifiedAt", "FileRecord.Origin", "FileRecord.Role", "FileRecord.Root", "FileRecord.Source", "FileRecord.SourceStatus", "FileRecord.Status", "FileRecord.Supersedes",
+		"FileRecord.Classification", "FileRecord.Format", "FileRecord.ID", "FileRecord.LastVerifiedAt", "FileRecord.Origin", "FileRecord.Role", "FileRecord.Root", "FileRecord.Source", "FileRecord.SourceStatus", "FileRecord.Status", "FileRecord.Supersedes",
 		"Interruption.StartedAt", "Interruption.Step",
 		"OpenDiscrepancy.CreatedAt", "OpenDiscrepancy.Declared", "OpenDiscrepancy.Field", "OpenDiscrepancy.File", "OpenDiscrepancy.Observed", "OpenDiscrepancy.Severity", "OpenDiscrepancy.Step",
+		"Parent.ID", "Parent.Outdated", "Parent.Root",
 		"SampleSummary.Unprocessed",
 		"Signal.At", "Signal.Detail", "Signal.Kind", "Signal.Source",
 		"SupersededFile.ID", "SupersededFile.Source",

@@ -147,7 +147,7 @@ func TestFasta(t *testing.T) {
 	if err := json.Unmarshal(facts["seq_names"], &names); err != nil {
 		t.Fatal(err)
 	}
-	if names.Convention != conventionUCSC || len(names.Names) != 2 {
+	if names.Convention != ConventionUCSC || len(names.Names) != 2 {
 		t.Fatalf("%+v", names)
 	}
 	for _, bad := range []string{">chr1", "ACGT\n", ">\nAC\n", ""} {
@@ -168,7 +168,7 @@ func TestGTF(t *testing.T) {
 	if err := json.Unmarshal(facts["seq_names"], &names); err != nil {
 		t.Fatal(err)
 	}
-	if names.Convention != conventionEnsembl {
+	if names.Convention != ConventionEnsembl {
 		t.Fatalf("%+v", names)
 	}
 	for _, bad := range []string{line + line[:len(line)-20], line + "1\tonly\tthree\n", line + "x\ty\n", ">chr1\nACGT\n"} {

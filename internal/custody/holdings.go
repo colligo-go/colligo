@@ -159,6 +159,13 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 			m.References = append(m.References, manifest.Reference{ID: file.ID, Kind: h.Asset.Kind, Assembly: h.Asset.Assembly, Release: h.Asset.Release, ReleaseConfidence: h.Asset.Confidence,
 				ChromosomeNaming: h.Asset.Convention, SeqcolDigest: h.Asset.Seqcol, CoordDigest: h.Asset.Coordinates})
 		}
+		if d := h.Derivation; d != nil {
+			derived := manifest.Derived{ID: file.ID, Classification: d.Classification, Builder: d.Builder, BuilderVersion: d.Version, ParamsHash: d.ParamsHash, BuiltAt: d.BuiltAt}
+			for _, p := range h.Parents {
+				derived.Parents = append(derived.Parents, manifest.Parent{ID: st.Shown(string(p.ID)), BLAKE3Root: p.Root})
+			}
+			m.Derived = append(m.Derived, derived)
+		}
 	}
 	return m, m.Write(out)
 }

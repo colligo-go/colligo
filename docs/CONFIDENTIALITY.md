@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12), the tabular export (§5.8) and derived files (§2) come in Slice 7, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12) and derived files (§2) came in Slice 7, and the tabular export (§5.8) comes in it too, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -48,7 +48,7 @@ A study that contains any `restricted` source is a **restricted study**, and res
 
 The study's classification is written to `study_meta` at creation and is **immutable**. A public study cannot be promoted to restricted, because the data has already been written in the clear; the promotion would be a hack. The error instructs the user to create a new study.
 
-**A derived artifact inherits the strictest classification among its parents.** A GTF merged from GENCODE (`public`) with a `restricted` file is `restricted`. Enforced at the registration of the derivative, not at use.
+**A derived artifact inherits the strictest classification among its parents.** A GTF merged from GENCODE (`public`) with a `restricted` file is `restricted`. Enforced at the registration of the derivative, not at use: `adopt` records the strictest class among its source and its parents. In a restricted study the program that made it, its version and the hash of its parameters are not shown, since who adopted the file typed them.
 
 ---
 
@@ -294,10 +294,9 @@ Every line of this table is a test. If any fails, the build fails.
 | Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
 | `doctor` and `redact-report` name nothing        | sentinel in every name, id and error of a study; grep  |
+| A file made from a restricted one is restricted  | class of a file with one restricted parent, or its own |
 | `debug` in a restricted study fails              | expected-error test                                    |
 | Real fixture never tracked                       | `git ls-files` in CI                                   |
-
-The rule of §2 for derived files, that one of a restricted parent is restricted, gets its line here with `derived_files` (Slice 7): until then no command records one.
 
 The sentinel technique deserves a note: a unique, improbable value (`COLLIGO_CANARY_7f3a…`) is injected as a file name, credential and response body in the test fixtures, and the suite greps for it in **every** artifact produced — log, export, manifest, report, database. A single leak at any end shows up. `TestNothingThatARestrictedStudyWritesNamesWhatItHolds` runs every command of a study over one and is the global grep; it found two leaks while it was written.
 
