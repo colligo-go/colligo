@@ -1,6 +1,6 @@
 # Colligo — Roadmap
 
-> **Current slice: 7 — Breadth, minimal derivatives, benchmark and polish.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Slices 5 and 6 are closed and wait for this one: the three go out together as `v0.7.0`. Nothing outside Slice 7 should be built yet, and `BACKLOG.md` is for 0.8 and later.
+> **No slice is open.** Slices 0 and 1 are closed and released as `v0.1.0`, Slice 2 as `v0.2.0`, Slice 3 as `v0.3.0`, Slice 4 as `v0.4.0`. Slices 5, 6 and 7 are closed and released together as `v0.7.0`. The next one is for 0.8 and comes from `BACKLOG.md`, whose first section says what goes first.
 
 The rule of this document: build a thin slice end to end before generalising in breadth.
 
@@ -144,7 +144,7 @@ Criterion: adopt a file coming from `prefetch` and reverify it later pointing at
 
 ---
 
-## Slice 5 — Watching the source, GEO, two-phase validation (closed, goes out with Slice 7)
+## Slice 5 — Watching the source, GEO, two-phase validation (closed, `v0.7.0`)
 
 Scope:
 
@@ -164,7 +164,7 @@ Criterion: a fixture in which the run goes from public to suppressed, and one in
 
 ---
 
-## Slice 6 — Reference, `compat` and the first restricted source (closed, goes out with Slice 7)
+## Slice 6 — Reference, `compat` and the first restricted source (closed, `v0.7.0`)
 
 The trial on real data of slices 5 and 6 (`VALIDATION.md`) closed the two together. They have no release of their own.
 
@@ -180,7 +180,7 @@ Criterion: a GENCODE FASTA against a VCF with Ensembl contigs returns incompatib
 
 ---
 
-## Slice 7 — Breadth, minimal derivatives, benchmark and polish (current)
+## Slice 7 — Breadth, minimal derivatives, benchmark and polish (closed, `v0.7.0`)
 
 Scope:
 

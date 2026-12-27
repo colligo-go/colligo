@@ -1,10 +1,22 @@
 # Colligo — Backlog
 
-Features that were consciously postponed, for version 0.8 and later: Slice 7 (`ROADMAP.md`) takes nothing from here. **Do not implement anything from here without an explicit request.**
+Features that were consciously postponed, for version 0.8 and later: slices 0 to 7 (`ROADMAP.md`) took nothing more from here. **Do not implement anything from here without an explicit request.**
 
 These left the backlog and went to `ROADMAP.md`: `compat` (Slice 6, on top of Sequence Collections — refcompat already exists, in Python and experimental, and so does GATK's CompareReferences, also experimental; the gap now is a fast binary integrated with file identity, not the idea), the validator as a separate door (it became the light door, Slice 1), the nf-core module and bioconda recipe (sketched in Slice 2), and the positioning against prior art (it became `RELATED.md`, written now and not at publication time).
 
 Rule: every item carries a sentence on "what would unlock it". Without it, the item is a whim; with it, it is a postponed decision with a trigger.
+
+---
+
+## First for 0.8
+
+What the benchmark and the trial of slice 7 showed that Colligo does less well, or that they did not prove. In this order, each with its own item below:
+
+1. "The declared organism against the reference": a study of the wrong species ends complete.
+2. "A trial on a study of ordinary size": the largest file of a real run tried has 1.1 million reads.
+3. "A benchmark whose damages are not ours": the 16 kinds were chosen by who made Colligo.
+4. "A read name that repeats in a file": another tool finds it, and `check` calls it verified.
+5. "Short reads at three times the speed": reads of 50 bases stay at 2.4.
 
 ---
 
@@ -169,7 +181,37 @@ Unlocks when: a real study begins from the matrix of a series, and not from its 
 
 Status: it takes the names of every read in memory, which grows with the file, and no fact of a FASTQ does today. A filter that says "perhaps" in a fixed size needs a second look at the reads that it points to.
 
-Unlocks when: a real file arrives with repeated names, and nothing that Colligo checks today says so.
+Unlocks when: version 0.8 opens, after a filter of fixed size was measured on a file of tens of millions of reads: its memory, its time, and how often it says "perhaps" of a good file.
+
+---
+
+## A trial on a study of ordinary size
+
+The trial of slice 7 had one library of 458,366 pairs of reads (`VALIDATION.md`), and an ordinary RNA-seq study has tens of millions of reads in each of many samples. The large files of the measurements of speed are small ones repeated, or drawn at random. The memory is held by tests on files of that size, but nobody has yet seen the download, the custody and `verify --deep` of a whole study like it.
+
+Status: it takes a study that someone uses, of at least 6 samples with 20 million reads each, and what `VALIDATION.md` records of every trial: the time, the memory, the cuts of the connection, and the count of an independent tool. Write down the time of `verify` on it too, since it decides whether people run it.
+
+Unlocks when: version 0.8 opens. Do it before the numbers of `BENCHMARK.md` are announced anywhere.
+
+---
+
+## A benchmark whose damages are not ours
+
+The 16 kinds of damage of `BENCHMARK.md` come from the failure modes that Colligo was made against, so its 15 of 16 says that it does what it promises, and not that it is better than the others. The page says so, and says it of numbers that favour us all the same.
+
+Status: three sources of damage that nobody here chose. The files that the tests of `fastq_info`, `fqtools` and FastQC use, the set of Cock et al. (2010) among them (`RELATED.md` §4). Damages reported in the issue trackers of nf-core and of the archives. And changes drawn at random, a byte, a cut, a line, with a fixed seed, counted by how many each tool finds. The result goes in a table of its own, with the misses of Colligo in the text.
+
+Unlocks when: version 0.8 opens. Do it before the numbers are announced anywhere.
+
+---
+
+## Short reads at three times the speed
+
+The goal of slice 7 was a `check` of a BGZF three times faster on 8 processors. On real reads it is 3.0 times with 125 bases, 3.5 with 664, and 2.4 with 50 (`TESTING.md` §7.1), and 50 bases is a common length in RNA-seq and ChIP-seq.
+
+Status: the parser is one goroutine and works by the read, so it is what takes longest there. Two ways: less work for each read, or the parsing of each block by itself, with the read that is cut between two blocks joined after. The second changes how the extractors receive the content, and every fact has to come out the same.
+
+Unlocks when: version 0.8 opens, with a profile of a file of 50 bases that shows the parser still ahead of the rest.
 
 ---
 
