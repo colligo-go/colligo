@@ -40,6 +40,8 @@ type fastqExtractor struct {
 	bases    int64
 	lengths  map[int]int64
 	overflow int64
+	alike    int64
+	alikeLen int
 	first    []byte
 	last     []byte
 	hasID    bool
@@ -68,10 +70,52 @@ func newFastqExtractor() *fastqExtractor {
 }
 
 func (f *fastqExtractor) Write(p []byte) (int, error) {
-	if f.bad == nil {
-		f.lines.write(p)
+	for rest := p; len(rest) > 0 && f.bad == nil; {
+		if f.state == 0 && f.blank == 0 && !f.lines.unfinished() {
+			plain := f.plainRecords(rest)
+			f.lines.pos += int64(plain)
+			rest = rest[plain:]
+		}
+		rest = f.lines.next(rest)
 	}
 	return len(p), nil
+}
+
+func (f *fastqExtractor) plainRecords(p []byte) (size int) {
+	for {
+		header, rest, whole := bytes.Cut(p[size:], newline)
+		if !whole || len(header) == 0 || len(header) > maxKeptLine || header[0] != '@' || header[len(header)-1] == '\r' {
+			return size
+		}
+		length := lineLength(rest, f.seqLen)
+		if length < 0 || indexNotABase(rest[:length]) >= 0 {
+			return size
+		}
+		sequence, rest := rest[:length], rest[length+1:]
+		if len(rest) == 0 || rest[0] != '+' {
+			return size
+		}
+		separator := lineLength(rest, 1)
+		if separator < 0 {
+			return size
+		}
+		rest = rest[separator+1:]
+		if length >= len(rest) || rest[length] != '\n' || indexNotAQuality(rest[:length]) >= 0 {
+			return size
+		}
+		f.recordID(header[1:])
+		f.sequence(sequence[:min(length, maxKeptLine)])
+		f.seqLen = length
+		f.count(length)
+		size += len(header) + separator + 2*length + 4
+	}
+}
+
+func lineLength(p []byte, likely int) int {
+	if likely < len(p) && p[likely] == '\n' {
+		return likely
+	}
+	return bytes.IndexByte(p, '\n')
 }
 
 func (f *fastqExtractor) fail(reason string, offset int64) {
@@ -125,12 +169,7 @@ func (f *fastqExtractor) line(line []byte, length int, offset int64) {
 		f.state = 1
 	case 1:
 		f.seqLen = length
-		if f.records < ComparedReads {
-			f.reads.Write(line)
-			f.reads.Write(newline)
-			f.called = f.called || len(bytes.Trim(line, "Nn.")) > 0
-		}
-		f.barcode.count(line)
+		f.sequence(line)
 		f.state = 2
 	case 2:
 		if length == 0 || line[0] != '+' {
@@ -143,15 +182,40 @@ func (f *fastqExtractor) line(line []byte, length int, offset int64) {
 			f.fail(fmt.Sprintf("quality length %d differs from sequence length %d", length, f.seqLen), offset)
 			return
 		}
-		f.records++
-		f.bases += int64(f.seqLen)
-		if _, seen := f.lengths[f.seqLen]; seen || len(f.lengths) < maxLengthBuckets {
-			f.lengths[f.seqLen]++
-		} else {
-			f.overflow++
-		}
+		f.count(length)
 		f.state = 0
 	}
+}
+
+func (f *fastqExtractor) sequence(line []byte) {
+	if f.records < ComparedReads {
+		f.reads.Write(line)
+		f.reads.Write(newline)
+		f.called = f.called || len(bytes.Trim(line, "Nn.")) > 0
+	}
+	f.barcode.count(line)
+}
+
+func (f *fastqExtractor) count(length int) {
+	f.records++
+	f.bases += int64(length)
+	if length != f.alikeLen {
+		f.countAlike()
+		f.alikeLen = length
+	}
+	f.alike++
+}
+
+func (f *fastqExtractor) countAlike() {
+	if f.alike == 0 {
+		return
+	}
+	if _, seen := f.lengths[f.alikeLen]; seen || len(f.lengths) < maxLengthBuckets {
+		f.lengths[f.alikeLen] += f.alike
+	} else {
+		f.overflow += f.alike
+	}
+	f.alike = 0
 }
 
 func (f *fastqExtractor) recordID(header []byte) {
@@ -244,6 +308,7 @@ func (f *fastqExtractor) Finish() ([]model.Fact, error) {
 	if err != nil || f.bad != nil {
 		return []model.Fact{structure}, err
 	}
+	f.countAlike()
 	records, err := model.NewFact("records", version, recordsValue{Records: f.records, Bases: f.bases, Lengths: f.lengths, Overflow: f.overflow})
 	if err != nil {
 		return nil, err

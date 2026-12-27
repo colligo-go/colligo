@@ -56,7 +56,7 @@ Slices 5, 6 and 7 go out together as 0.7.0: there is no 0.5.0 and no 0.6.0.
 
 ### Changed
 
-- The blocks of a BGZF file are inflated in parallel, up to 8 at a time, by every command that reads one: a FASTQ is checked about three times faster on 4 cores. What Colligo says of a file does not change, damaged ones included. The parser of FASTQ is faster too, in any container.
+- The blocks of a BGZF file are inflated in parallel, up to 8 at a time, by every command that reads one: on 4 cores a real FASTQ was checked 3.0 times faster with reads of 125 bases, 3.4 with long reads and 2.4 with reads of 50 bases (`docs/VALIDATION.md`). What Colligo says of a file does not change, damaged ones included. The parser of FASTQ is faster too, in any container.
 - `check` of a folder checks its CIF and PDB files too. It skipped them, and counted them in the footer.
 - `get` and `fetch` try the folder before they download: a file has to take its final name there in one step. A read-only folder, or a filesystem that cannot do it, was found only when the first file ended, after hours.
 - A public study in a folder that a program copies to a cloud is opened with a warning: a copy taken while colligo writes may be a database that no longer opens.

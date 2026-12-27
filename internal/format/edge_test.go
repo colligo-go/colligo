@@ -6,6 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math/rand"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,6 +73,71 @@ func TestFastqEdgeCases(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func drawnFastq(rng *rand.Rand) []byte {
+	var data []byte
+	length := rng.Intn(40)
+	for i := range 1 + rng.Intn(6) {
+		if rng.Intn(3) == 0 {
+			length = rng.Intn(40)
+		}
+		data = fmt.Appendf(data, "@SRR1.%d %d/%d\n", i, i, 1+rng.Intn(2))
+		for range length {
+			data = append(data, "ACGTN"[rng.Intn(5)])
+		}
+		data = append(data, "\n+"...)
+		if rng.Intn(4) == 0 {
+			data = fmt.Appendf(data, "SRR1.%d", i)
+		}
+		data = append(data, '\n')
+		for range length {
+			data = append(data, byte('!'+rng.Intn('~'-'!'+1)))
+		}
+		data = append(data, '\n')
+	}
+	for range rng.Intn(3) {
+		at, strange := rng.Intn(len(data)), "\n\r@+A! \x00\x80"[rng.Intn(9)]
+		switch rng.Intn(3) {
+		case 0:
+			data[at] = strange
+		case 1:
+			data = slices.Insert(data, at, strange)
+		default:
+			data = slices.Delete(data, at, at+1)
+		}
+	}
+	return data
+}
+
+func TestAFastqReadInPiecesOfAnySizeHasTheSameFacts(t *testing.T) {
+	v := validatorFor(t, ContentFastq)
+	long := strings.Repeat("A", maxKeptLine+3)
+	files := [][]byte{
+		[]byte("@r1\n" + long + "\n+\n" + long + "\n@r2\nAC\n+\nII\n"),
+		[]byte("@" + long + "\nAC\n+\nII\n@r2\nAC\n+" + long + "\nII\n"),
+		[]byte("@r1\r\nAC\r\n+\r\nII\r\n@r2\r\nAC\r\n+\r\nII\r\n"),
+		[]byte("@" + long[:63] + "@r1\nAC\n+\nII\n"),
+	}
+	rng := rand.New(rand.NewSource(1))
+	valid := 0
+	for range 20_000 {
+		files = append(files, drawnFastq(rng))
+	}
+	for _, data := range files {
+		inBytes := factsOf(t, v, data, 1)
+		if len(inBytes) > 1 {
+			valid++
+		}
+		for _, chunk := range []int{7, 64, len(data)} {
+			if facts := factsOf(t, v, data, chunk); !reflect.DeepEqual(facts, inBytes) {
+				t.Fatalf("%q\nin pieces of %d: %+v\nbyte by byte: %+v", data, chunk, facts, inBytes)
+			}
+		}
+	}
+	if valid < len(files)/4 || valid > len(files)*3/4 {
+		t.Fatalf("%d of %d files are whole, so the test shows little", valid, len(files))
 	}
 }
 

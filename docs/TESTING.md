@@ -420,6 +420,8 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 
 The first version was only 2.2 times faster with 8 processors, and used almost twice the processor time of the sequential reader. The goroutines each had a reader of its own, but the readers were small and side by side in memory, on one cache line, and each byte that one of them read took the line from the others. Each goroutine now has its state in one allocation. After that the FASTQ parser, which is one goroutine, was what took longest: it looks at the bases 8 at a time, as it did with the qualities. A file that compresses better leaves less to gain, because there the parser is a larger part of the time.
 
+**Real reads (session 7.6).** The file above is drawn at random, and compresses less than what a sequencer writes. In a real file with reads of 125 bases the gain was 2.1 times, and 1.8 with reads of 50, since the parser took more time by the read than by the base. It now takes a record that is whole and ordinary at once, and counts the reads of one length together: 3.0 and 2.4 times. Long reads were at 3.4 and 3.5 before that, and still are. The four files are in `VALIDATION.md`, "The trial of slice 7".
+
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
 The switch from `compress/gzip` to `klauspost/compress/gzip` only enters with the result of this benchmark showing a gain.

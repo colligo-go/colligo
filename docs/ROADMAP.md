@@ -199,7 +199,7 @@ Criterion:
 - A FASTA of GENCODE and a GTF of Ensembl as the parents of one derived file are `fatal` (done in 7.4, `TestAGenomeOfGENCODEAndAnAnnotationOfEnsemblMakeNoFile`).
 - `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind (done in 7.2, `TestDoctorSaysWhatIsWrongInAStudy` and the tests of `internal/doctor`).
 - `redact-report` and `export` of a restricted study let out none of the names planted in it (done in 7.2 and 7.4, `TestWhatIsPastedInPublicNamesNothingOfTheStudy` and `TestNothingThatARestrictedStudyWritesNamesWhatItHolds`).
-- Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 cores (done in 7.5, `TestBlocksInflatedInParallelSayWhatTheySayOneAtATime` and `TestPerformanceOfBlocksInParallel`; numbers in `TESTING.md` §7.1).
+- Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 processors (done in 7.5, `TestBlocksInflatedInParallelSayWhatTheySayOneAtATime` and `TestPerformanceOfBlocksInParallel`; numbers in `TESTING.md` §7.1). On real files it was 3.0 times faster with reads of 125 bases, 3.4 with long reads and 2.4 with reads of 50 bases.
 - Each class of the benchmark that Colligo claims to catch is caught, and `matrix-colswap`, which it does not catch, is in the table as a miss (done in 7.5, `TestEachKindOfDamageIsCaughtAndTheIntactFilesAreNot`).
 
 ---
