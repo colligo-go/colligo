@@ -166,7 +166,7 @@ What was sent again, and how long it took from the first command to the end of t
 
 ## 5. Run it
 
-The versions are the ones of `internal/mutants/environment.yml`, from conda-forge and bioconda. The test needs Linux, for the small disk that fills up (a `tmpfs` in a user namespace).
+The versions are the ones of `internal/mutants/environment.yml`, from conda-forge and bioconda. The program of the package `fqtools` 2.0 says that it is 2.1. The test needs Linux, for the small disk that fills up (a `tmpfs` in a user namespace).
 
 ```
 micromamba create -f internal/mutants/environment.yml

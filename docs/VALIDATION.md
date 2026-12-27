@@ -389,6 +389,38 @@ On 2026-12-26, with four public files under invented patient names (a BAM, a VCF
 
 No data of controlled access was used, so nothing here shows how a source of such data behaves.
 
+## The trial of slice 7
+
+On 2026-12-27, with colligo built from the branch of slice 7: the study of the README, and two others.
+
+| Study | Files | Outcome |
+| --- | --- | --- |
+| `ena:GSM4224915` and `gencode:45`, with `[reference] release = "GENCODE 45"` | 4, 941,869,306 bytes | every file `verified`, the release `confirmed`, exit 0 |
+| `ensembl:saccharomyces_cerevisiae-116`, `dfam:4.0` and `pdb:4HHB` | 5, 24,184,660 bytes | every file `verified`, exit 0; the verdict says that the PDB publishes no checksum, and Ensembl only a sum of 16 bits |
+| `ensembl:homo_sapiens-116`, the annotation alone | 1, 141,121,632 bytes | `verified`, exit 0 |
+
+- **Independent checks.** `md5sum -c` with the `MD5SUMS` of GENCODE, the MD5 of the ENA and the one of Dfam, and `sum` with the `CHECKSUMS` of Ensembl pass for every file that has one. The mmCIF of 4HHB equals, byte for byte, the one that `curl` brings, and gemmi reads its 4,779 atoms. `zcat | awk` counts in the pair of `SRR10735620` the 458,366 reads and the 68,754,900 bases of the ENA.
+- **A release that no table of Colligo has.** `gencode:45` was exit 3 at every `fetch` before session 7.1.
+- **A number that misleads.** The annotation of the yeast of release 116 is named `R64-1-1.63.gtf.gz`, and is taken as release 116, which its folder and its list say.
+- **A connection that ends.** The server of GENCODE cut a file short six times, once at byte 169,559,689 of the 844,691,642 of the genome, and four more connections timed out before they opened. The download went on by itself each time, and took 19 minutes.
+- **A derived file.** The table of transcripts and genes made from the annotation, 252,930 lines, was taken with its parent. A file said to be made from the annotations of GENCODE 45 and of Ensembl 116 together was refused, exit 2: one says `chr1` and the other `1`.
+- **`export`** wrote the 5 rows of the first study, with the reads, the release and the parent of each file that has one.
+- **A bit that changed.** In a copy of the first study, one bit of a file of reads was changed and its time put back. `verify` read nothing, and said that it had not; `verify --deep` read everything and named the file, exit 2. `status --require-complete` and `fetch` were exit 2 after it.
+- **What this trial found.** `fetch` said `stale: stale:` of that file, which is fixed. The blocks read in parallel were worth less on real reads than on the file drawn for the test, which led to a faster parser (below). And nothing compares the species of the reads with the one of the reference: the first library picked for this study was `GSM4134046`, of *Salmonella*, and next to GENCODE 45 it ended complete, exit 0 (`BACKLOG.md`).
+
+### Blocks read in parallel
+
+The four files are real reads, written again as BGZF by `bgzip` 1.24. Each one was repeated until it had 1.4 GB of text, since the originals are small, so the names repeat and the bases and qualities are the real ones. `check --quiet` ran three times with the program before session 7.5 and three with this one, in turns, on the laptop of `TESTING.md` §7.1. Medians:
+
+| Reads | File | One block at a time | In parallel | |
+| --- | --- | --- | --- | --- |
+| 50 bases | `SRR10320671_2` | 12.7 s | 5.3 s | 2.4 times |
+| 125 bases | `DRR021374_1` | 9.3 s | 3.1 s | 3.0 times |
+| 664 bases on average | `DRR1081657_1` | 15.6 s | 4.5 s | 3.5 times |
+| 5,695 bases on average | `ERR1713486_1` | 22.4 s | 6.5 s | 3.4 times |
+
+Both programs write the same certificate of each file, but for their own version, and `md5sum` and `zcat | awk` agree with it. The gain is smaller for the short reads: these two files compress more, so there is less to inflate, and the parser of FASTQ, which is one goroutine, works by the read.
+
 ## MultiQC
 
 The plugin was run on the `--json` of real runs: verified with and without `--source`, a renamed file, the advisory (`ERR5060520`, and the collapsed mate without a source) and the blocking case with `--permissive`. Only verified reports show `verified`; the advisory and the failed ones show their own state, the failed one also when its exit code is 0. The MD5 check column reads `not compared` for the decompressed copies and never `matched`. Reads and Bases appear for each file.

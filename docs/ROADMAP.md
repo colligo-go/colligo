@@ -189,7 +189,7 @@ Scope:
 - `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type and the validators of CIF and PDB (done in 7.3).
 - `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12) (done in 7.4).
 - Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7, results in `BENCHMARK.md`) (done in 7.5).
-- GoDoc, executable examples, a README with a real study, and the trial on real data.
+- GoDoc, executable examples, a README with a real study, and the trial on real data (done in 7.6; `VALIDATION.md`, "The trial of slice 7").
 
 cBioPortal, FTP and `drs://` were in this scope and went to `BACKLOG.md`.
 

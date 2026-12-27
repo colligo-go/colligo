@@ -175,7 +175,7 @@ Unlocks when: a real file arrives with repeated names, and nothing that Colligo 
 
 ## A FASTQ with a read on more than one line
 
-The format allows the sequence and the quality of a read to be broken into lines, as in a FASTA, and `check` calls such a file `structure_invalid`, exit 3, though nothing is wrong with it. Seen on 2026-12-26, with a file made by hand: `fastq_info` 0.25.3 and FastQC 0.13.0 refuse it too, and `seqkit` 2.14.0 and `fqtools` 2.0 read it. None of the real files of `VALIDATION.md` is like that.
+The format allows the sequence and the quality of a read to be broken into lines, as in a FASTA, and `check` calls such a file `structure_invalid`, exit 3, though nothing is wrong with it. Seen on 2026-12-26, with a file made by hand: `fastq_info` 0.25.3 and FastQC 0.13.0 refuse it too, and `seqkit` 2.14.0 and `fqtools` 2.1 read it. None of the real files of `VALIDATION.md` is like that.
 
 Status: a quality line may begin with `@`, so only the length of the sequence says where a read ends, and the parser that is fast because it looks for four lines would need a second path. The set of files of Cock et al. (2010), which the paper of fqtools used (`RELATED.md` §4), is the test for it.
 
@@ -296,6 +296,16 @@ A MinHash sketch of a few thousand reads compared with small reference sketches 
 Alternative already covered: Scribo's `suspect` signal, from deviation in alignment rate between samples, catches the same error after the pipeline, without sketches and without Colligo crossing the boundary of the analysis. MinHash remains useful for catching the error **before** alignment.
 
 Unlocks when: there is a real case of a swapped organism that the post-pipeline signal caught too late, and a way to distribute the reference sketches without bloating the light-door binary.
+
+---
+
+## The declared organism against the reference
+
+The ENA and GEO declare the species of a sample, and a release of GENCODE or of Ensembl is of one species. Nothing compares the two. With reads of *Salmonella* next to the human genome every file is verified and the study is complete, exit 0. Seen on 2026-12-27, in the trial of slice 7: `ena:GSM4134046` had been picked by mistake for a study with `gencode:45`, and it was the record of the ENA that told, read by hand.
+
+Status: it takes no reads and no sketch, only the answers of the sources, so it is the cheap half of the item above. `experiments.organism` is in the schema and nothing writes it. It can be no more than an advisory, because an infection, a xenograft and a spike-in have reads of another species on purpose.
+
+Unlocks when: version 0.8 opens, since the case is a real one.
 
 ---
 

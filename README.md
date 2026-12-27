@@ -52,6 +52,87 @@ colligo status --config colligo.toml                   # declared, downloaded an
 colligo status --config colligo.toml --require-complete || exit   # the first line of an analysis: stops it on part of the data
 ```
 
+## A real study
+
+An RNA-seq library of human islets grown from stem cells, 458,366 pairs of reads, and the release of GENCODE to map them to, on 2026-12-27. The output is what Colligo printed. `colligo.toml` says what the study is:
+
+```toml
+[study]
+name = "islets"
+
+[sources.ena]
+classification = "public"
+
+[sources.gencode]
+classification = "public"
+
+[sources.lab]
+classification = "public"
+
+[reference]
+release  = "GENCODE 45"
+assembly = "GRCh38"
+
+[experiments.GSM4224915]
+type = "rnaseq"
+```
+
+**Download.** The reads are held to what the ENA declares and the reference to the checksums of GENCODE, and a release other than 45 would be refused. The server cut the connection six times on the way, and the download went on by itself.
+
+```
+$ colligo fetch --config colligo.toml ena:GSM4224915 gencode:45
+colligo fetch ena:GSM4224915 (GSM4224915): 2 of 2 files done
+colligo fetch gencode:45 (GENCODE 45): 2 of 2 files done
+  gencode.v45.annotation.gtf.gz: gtf, GRCh38, release GENCODE 45, confirmed
+  GRCh38.primary_assembly.genome.fa.gz: fasta, GRCh38, release GENCODE 45, confirmed
+every file is done and verified
+```
+
+That the reads are human, and so belong with this reference, is yours to know: the ENA says it, and Colligo does not compare the two.
+
+**Keep what you make from it.** A table of transcripts and genes, for tximport, with the file that it came from:
+
+```
+$ zcat gencode/GENCODE_45/gencode.v45.annotation.gtf.gz |
+    awk -F'\t' '$3 == "transcript" { split($9, a, "\""); print a[4] "\t" a[2] }' > refs/tx2gene.tsv
+$ colligo adopt --config colligo.toml --source lab --experiment tx2gene --sample GENCODE_45 --format tsv \
+    --derived-from gencode/GENCODE_45/gencode.v45.annotation.gtf.gz \
+    --builder gawk --builder-version 5.4.2 --params 'transcript_id, gene_id' refs/tx2gene.tsv
+colligo adopt lab:tx2gene: 1 file, 9271102 bytes read: 1 adopted
+  · made by gawk 5.4.2 from gencode/GENCODE_45/gencode.v45.annotation.gtf.gz
+  ! 1 file is in a format colligo does not read (tsv): only the hashes are kept, and the content was not checked
+✓ UNDER CUSTODY  every file is recorded, and colligo verify reads it again  exit 0
+```
+
+**Ask the sources again**, every week if you like, since it downloads nothing. Is everything still public, and the same?
+
+```
+$ colligo recheck --config colligo.toml --upstream
+colligo recheck gencode:45 (GENCODE 45): 2 of 2 files as the source declares them now
+colligo recheck ena:GSM4224915 (GSM4224915): 2 of 2 files as the source declares them now
+  · lab:tx2gene  not asked: only colligo adopt recorded it, and nothing says what its source declared before
+✓ NOTHING CHANGED  every source asked still declares what the study holds  exit 0
+```
+
+**Read the files again.** In a copy of the study, one bit of the reads was changed and the date of the file put back, as a bad disk leaves it. `ls` shows nothing, and `verify` without `--deep` says that it did not read the file:
+
+```
+$ colligo verify --config colligo.toml --deep
+colligo verify (deep): 5 files under custody, 951140408 bytes read: 4 verified, 1 stale
+  ✗ ena/GSM4224915/SRR10735620_2.fastq.gz  stale: group 1 of 3 no longer matches the chaining value verified when the file was downloaded; it is now stale, and every result that used it is stale with it
+✗ FAILED  a file changed, is gone or no longer matches what was verified  exit 2
+```
+
+**In R**, with the table of `colligo export --config colligo.toml --out files.tsv`, an analysis uses only what the study trusts:
+
+```r
+library(tidyverse)
+
+reads <- read_tsv("files.tsv") |>
+  filter(custody_state == "verified", !is.na(reads)) |>
+  select(sample, name, reads)
+```
+
 ## Pin an analysis, hand over a copy
 
 `colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ. `export` writes a table with a row for each file, to join with your sheet of samples in R or Python, and each row says how far the study trusts its file.
@@ -106,10 +187,10 @@ Exit codes: 0 verified, 1 usage error, 2 fatal, 3 blocking problem pending, 4 in
 
 ## Tests
 
-`make check` runs what a change must pass, and `docs/CONTRIBUTING.md` says what it needs. `docs/VALIDATION.md` has the results on real data.
+`make check` runs what a change must pass, and `docs/CONTRIBUTING.md` says what it needs. `docs/VALIDATION.md` has the results on real data. `docs/BENCHMARK.md` damages a small study in 16 ways and gives it to Colligo and to eight other tools. Colligo notices 15, and the page says which one it misses and what the numbers do not show.
 
 ## Status
 
-Early development. The last release is `v0.4.0`. `main` has more, and `go install github.com/colligo-go/colligo/cmd/colligo@main` takes it: `recheck --upstream` asks the sources again what they declare, GEO and ENCODE open by their own numbers, `compat` says whether files share their coordinates, and a study may hold restricted data without showing a name. It goes out as `v0.7.0`, with slice 7. Slice 4 (`v0.4.0`) took custody further: `adopt` takes files that came from elsewhere under custody, `verify --scrub` reads a large study a night at a time, and `lock` and `attest` say whether the files of an analysis or of a copy are the ones they should be. Slice 3 (`v0.3.0`) was the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
+Early development. The last release is `v0.4.0`. `main` has more, and `go install github.com/colligo-go/colligo/cmd/colligo@main` takes it: `recheck --upstream` asks the sources again what they declare; GEO, ENCODE, Ensembl, Dfam and the PDB open by their own numbers; `compat` says whether files share their coordinates; a study may hold restricted data without showing a name, and the files that you make from others; `doctor` says what is wrong where a study runs. It goes out as `v0.7.0`. Slice 4 (`v0.4.0`) took custody further: `adopt` takes files that came from elsewhere under custody, `verify --scrub` reads a large study a night at a time, and `lock` and `attest` say whether the files of an analysis or of a copy are the ones they should be. Slice 3 (`v0.3.0`) was the heavy door: `get` downloads and verifies without a database, and `fetch`, `verify` and `status` keep the custody of a study in one. Slice 2 (`v0.2.0`) compared the files with what ENA declares and named references by their content; slice 1 (`v0.1.0`) was the light door, `check` and `validate`. While the major version is 0, any minor release may change the interface. See `CHANGELOG.md` and `docs/ROADMAP.md`.
 
 License: MIT.
