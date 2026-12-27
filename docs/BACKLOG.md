@@ -163,6 +163,16 @@ Unlocks when: a real study begins from the matrix of a series, and not from its 
 
 ---
 
+## A read name that repeats in a file
+
+`fastq_info` finds a FASTQ in which two reads have the same name. `check` calls it verified when nothing else is wrong with it. The MD5 and the count of the source tell when the file is not the one that was published, and `pair_order` when only one of the mates has it; a file of one mate that came from nowhere public has none of the three. Seen on 2026-12-26, while `BENCHMARK.md` was made.
+
+Status: it takes the names of every read in memory, which grows with the file, and no fact of a FASTQ does today. A filter that says "perhaps" in a fixed size needs a second look at the reads that it points to.
+
+Unlocks when: a real file arrives with repeated names, and nothing that Colligo checks today says so.
+
+---
+
 ## A FASTQ with a read on more than one line
 
 The format allows the sequence and the quality of a read to be broken into lines, as in a FASTA, and `check` calls such a file `structure_invalid`, exit 3, though nothing is wrong with it. Seen on 2026-12-26, with a file made by hand: `fastq_info` 0.25.3 and FastQC 0.13.0 refuse it too, and `seqkit` 2.14.0 and `fqtools` 2.0 read it. None of the real files of `VALIDATION.md` is like that.

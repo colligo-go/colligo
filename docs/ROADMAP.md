@@ -188,7 +188,7 @@ Scope:
 - `doctor`, the diagnosis of the environment, and `redact-report`, a bug report that is safe to publish (`RELIABILITY.md` §4, `CONFIDENTIALITY.md` §5.12) (done in 7.2).
 - `source/ensembl/`, `source/dfam/` and `source/pdb/`, with the `structure` type and the validators of CIF and PDB (done in 7.3).
 - `export` in TSV, CSV and JSON with the custody of each row, and derived files registered by `adopt` with their parents (`RELIABILITY.md` M11 and M12) (done in 7.4).
-- Parallel decompression of BGZF (done in 7.5), and the complete benchmark of silent failures (`TESTING.md` §7).
+- Parallel decompression of BGZF, and the complete benchmark of silent failures (`TESTING.md` §7, results in `BENCHMARK.md`) (done in 7.5).
 - GoDoc, executable examples, a README with a real study, and the trial on real data.
 
 cBioPortal, FTP and `drs://` were in this scope and went to `BACKLOG.md`.
@@ -200,7 +200,7 @@ Criterion:
 - `doctor` finds each problem planted for it: a full disk, a synced folder, a PRAGMA that was not obeyed, a clock that is behind (done in 7.2, `TestDoctorSaysWhatIsWrongInAStudy` and the tests of `internal/doctor`).
 - `redact-report` and `export` of a restricted study let out none of the names planted in it (done in 7.2 and 7.4, `TestWhatIsPastedInPublicNamesNothingOfTheStudy` and `TestNothingThatARestrictedStudyWritesNamesWhatItHolds`).
 - Parallel BGZF gives the same facts byte for byte, and `check` is at least three times faster on 8 cores (done in 7.5, `TestBlocksInflatedInParallelSayWhatTheySayOneAtATime` and `TestPerformanceOfBlocksInParallel`; numbers in `TESTING.md` §7.1).
-- Each class of the benchmark that Colligo claims to catch is caught, and `matrix-colswap`, which it does not catch, is in the table as a miss.
+- Each class of the benchmark that Colligo claims to catch is caught, and `matrix-colswap`, which it does not catch, is in the table as a miss (done in 7.5, `TestEachKindOfDamageIsCaughtAndTheIntactFilesAreNot`).
 
 ---
 

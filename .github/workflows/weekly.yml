@@ -97,6 +97,26 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: internal/mutants/environment.yml
+
+      - name: Allow the user namespace that holds the small disk
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Compare the tables of docs/BENCHMARK.md with what the tools do today
+        run: micromamba run -n benchmark env COLLIGO_BENCHMARK=1 go test -v -count=1 -timeout 80m -run '^TestBenchmark' ./cmd/colligo
+
   drift:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

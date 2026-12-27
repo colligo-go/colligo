@@ -4,7 +4,7 @@ What already exists, what each tool solves, and where Colligo fits. Written earl
 
 Rule of this document: every claim of "nobody does X" carries a date and is revisited. The field moves; `compat` was once "nobody has it" and stopped being so.
 
-Last review: 2026-09.
+Last review: 2026-12-26, with the numbers of `BENCHMARK.md`: how many of 16 kinds of damage each tool notices when its files are damaged on purpose.
 
 ---
 
@@ -25,6 +25,8 @@ The tools below guarantee **bytes** or **transfer**. Colligo guarantees that the
 | q2-fondue                              | Acquisition inside QIIME 2                                                                          | Restricted to that ecosystem                                                            |
 | sra-tools (`prefetch`, `fasterq-dump`) | Official transfer and extraction                                                                    | Extraction can come out truncated with exit code 0 (the QC Fail case)                   |
 
+iSeq 2.0.0 notices 4 of the 16 kinds of damage, the ones of the bytes: it compares the MD5, and in the other twelve no byte was damaged. `wget -c`, `curl -C -` and `prefetch` of an address end with exit 0 over a file made of two halves when the source swaps it on the way (`BENCHMARK.md` §4).
+
 Consequence for Colligo: download is not a differentiator. `fetch` exists because custody must start at the first byte, not to compete with iSeq.
 
 ---
@@ -44,15 +46,21 @@ Consequence: "amortised reverification with block-level localisation" is **not**
 
 ## 4. Format validation
 
-| Tool                                                                             | What it does                     |
-| -------------------------------------------------------------------------------- | -------------------------------- |
-| `samtools quickcheck`                                                            | Checks the EOF block of BAM/CRAM |
-| `gzip -t`, `bgzip`                                                               | gzip integrity                   |
-| FASTQ validators (fastQValidator, fqtools and others; list in the FAIR Cookbook) | FASTQ structure                  |
-| `gffread`, `gt gff3validator`                                                    | GTF/GFF3                         |
-| `vcf-validator`                                                                  | VCF                              |
+| Tool | What it does | Notices, of 16 |
+| --- | --- | --- |
+| `fastq_info` (fastq_utils) | FASTQ structure, names that repeat in a file, and the names and the order of a pair | 7 |
+| fqtools `validate` | FASTQ structure, and the count of a pair | 5 |
+| `gzip -t`, `bgzip` | gzip integrity | 4 |
+| FastQC | the quality of a library; it stops at a file that it cannot read | 4 |
+| seqkit | FASTA and FASTQ in general; `seq -v` checks the letters | 2, and 2 in part |
+| `samtools quickcheck` | the header and the EOF block of BAM and CRAM | 1, of files that are not what it is made for |
+| fastQValidator and others, listed in the FAIR Cookbook | FASTQ structure | not measured |
+| nf-core/fastqrepair | recovers the reads of a damaged `.fastq.gz` and pairs them again; Colligo leaves a repair to a new download | not measured |
+| `gffread`, `gt gff3validator`, `vcf-validator` | GTF, GFF3 and VCF | not measured |
 
-Scattered across different languages and interfaces, and each one looks at an isolated file, without what the source declared. Colligo uses the same read for structure, count and hash, and compares against the source.
+Scattered across different languages and interfaces, and each one looks at an isolated file or pair, without what the source declared. Colligo uses the same read for structure, count and hash, and compares against the source: it notices 15. The classes were chosen by who writes Colligo, and `BENCHMARK.md` §2 says what that means, and what `fastq_info` finds that Colligo does not.
+
+The paper of fqtools (Droop, 2016) compared six tools, itself among them, over the valid and the invalid files of Cock et al. (2010), and three handled them all. That is the structure of one FASTQ file, and it stops where the classes of `BENCHMARK.md` begin: the pair, the archive, the reference and what comes after the download.
 
 ---
 
@@ -120,10 +128,10 @@ As of this review, no tool is known that does:
 - Re-query the source and warn that a run in use was suppressed as incorrect (M16).
 - Identify the release of a GTF and the sequence collection of a FASTA from the content, with one command.
 - Do all of this in a single read per file, without a database, with an exit code that fails closed.
-- Measure, in a public mutant benchmark, which silent failures each tool lets through.
+- Measure which failures each tool lets through when each file is well formed. The paper of fqtools did it for files that are not (§4).
 - Compare observed single-cell chemistry against what the study declares, before the pipeline.
 
-This is the list that Colligo needs to prove, and this is the list that the benchmark of `TESTING.md` §7 measures.
+What of this list is damage was measured: of the nine classes of `BENCHMARK.md` that no other tool there notices, Colligo catches eight, and the ninth is `matrix-colswap`.
 
 ---
 
@@ -139,4 +147,7 @@ This is the list that Colligo needs to prove, and this is the list that the benc
 - Nextflow data lineage — docs.seqera.io/nextflow/tutorials/data-lineage
 - ENA, suppression policy — ena-docs.readthedocs.io/en/latest/faq/release.html
 - QC Fail, corruption in SRA extraction — sequencing.qcfail.com
-- FAIR Cookbook, FASTQ validators — fairplus.github.io/the-fair-cookbook
+- FAIR Cookbook, FASTQ validators — faircookbook.elixir-europe.org/content/recipes/interoperability/fastq-file-format-validators.html
+- fqtools — Bioinformatics 32(12), 2016, doi:10.1093/bioinformatics/btw088
+- fastq_utils (`fastq_info`) — github.com/nunofonseca/fastq_utils
+- nf-core/fastqrepair — nf-co.re/fastqrepair

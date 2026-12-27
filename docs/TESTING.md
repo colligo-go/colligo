@@ -352,9 +352,9 @@ A table takes the same study through every reason not to be complete, one change
 
 ## 7. Mutants: benchmark of silent failures
 
-Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
+Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no other benchmark is known that measures which silent failures each bioinformatics tool lets through (`RELATED.md` §4).
 
-`internal/mutants` makes small studies and damages each one on purpose (session 7.5). Each class declares which failure mode of `RELIABILITY.md` it stands for, the command of Colligo that finds it, and the exit code.
+`internal/mutants` makes small studies and damages each one on purpose (session 7.5). Each class declares which failure mode of `RELIABILITY.md` it stands for, the command of Colligo that finds it, and the exit code. The results of Colligo and of eleven other programs are in `BENCHMARK.md`.
 
 | Class             | Mutation                                                          | Mode    |
 | ----------------- | ----------------------------------------------------------------- | ------- |
@@ -375,14 +375,15 @@ Versioned in the repository, reproducible by anyone. It is not optimisation — 
 | `matrix-colswap`  | two matrix columns with swapped names; one column removed (no defence yet, `BACKLOG.md`) | M18     |
 | `duplicate-run`   | same content under two accessions                                 | M19     |
 
-Two uses:
+Three uses:
 
 - **Project suite**, in every PR. `TestEachKindOfDamageIsCaughtAndTheIntactFilesAreNot` runs the real program over the 16 classes, the drawn ones at 12 places each, and asks for the exit code and the finding of each one, and for exit 0 over the same files intact. For `matrix-colswap` it asks that Colligo says the same of both, so that the table changes on the day it learns to tell them apart. A new class enters together with the defence that catches it. `TestTheIndependentVerifierAgreesOnEveryDamagedFile` has every damaged file judged by the independent verifier too (§6.3).
-- **Benchmark.** The same matrix runs against other tools: `gzip -t`, `samtools quickcheck`, FASTQ validators, `md5sum -c` against the source's MD5, iSeq, `wget -c`, `curl -C -`, `prefetch`. Output: a class × tool table with detected or not, and time to detection.
+- **Benchmark**, weekly. `TestBenchmarkOfTheKindsOfDamage` gives the same folders to `md5sum -c`, `gzip -t`, `samtools quickcheck`, `seqkit`, `fastq_info`, `fqtools`, FastQC and iSeq. A tool counts only when it accepts the intact files.
+- **Failures of a download**, weekly. `TestBenchmarkOfTheFailuresOfADownload` has `colligo get`, `wget -c`, `curl -C -` and `prefetch` download one file while something goes wrong: `{Range ignored, short answer, reset in the middle, 429, a file swapped at its source, ENOSPC}`, at five places of the file each. It records what is on the disk in the end, how many times the command had to be typed, the bytes sent again and the time.
 
-Transport matrix, maintained: `{Range ignored, truncated body, reset in the middle, 429, 412, ENOSPC}` × `{Colligo, wget -c, curl -C -, prefetch}`, with successful resume rate, bytes retransmitted and throughput.
+The programs are the real ones, in their own processes, and none of them reaches the network: `enafake` answers for every host behind a proxy (`Server.Environment`), under an authority that lives as long as the test. The disk that fills up is a `tmpfs` in a user namespace.
 
-Runs against a local server, with no external network. Output in a versioned table, so that a regression shows up in a diff.
+The tables of `BENCHMARK.md` are written by the tests with `-update`, and compared without it, so that a regression shows up in a diff. The times and the bytes are shown and not compared.
 
 ---
 
@@ -511,6 +512,7 @@ CI sets `COLLIGO_REQUIRE_PYTHON=1` and `COLLIGO_REQUIRE_B3SUM=1`. The performanc
 | `COLLIGO_PERF_MACHINE`   | name of the directory in `testdata/perf/` with the baseline of this machine; turns on the 5% regression gate of §7.1                                             |
 | `COLLIGO_PERF_TOLERANCE_PERCENT` | with `COLLIGO_PERF_RECORD`, stores this tolerance in `baseline.json` |
 | `COLLIGO_PERF_RECORD`    | any non-empty value appends the run to `baseline.json` instead of comparing (needs `COLLIGO_PERF_MACHINE`)                                                       |
+| `COLLIGO_BENCHMARK`      | any non-empty value turns on the comparison with other tools (§7); one that is missing is a failure, and `internal/mutants/environment.yml` lists them                 |
 | `COLLIGO_SLOW`           | any non-empty value turns on the resource tests that take minutes (§7.2)                                                                                         |
 
 ### Performance benchmark
@@ -544,7 +546,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |
 | fuzz 30 min per target, corpus cached between weeks (`fuzz` job of `weekly.yml`)                                                              | weekly        | runs today                   |
 | fixture drift (`drift` job of `weekly.yml`, §3) | weekly | runs today |
-| mutant benchmark against external tools | weekly | planned, Slice 7 |
+| tables of `BENCHMARK.md` against the tools of `internal/mutants/environment.yml` (`benchmark` job of `weekly.yml`) | weekly | runs today |
 | performance benchmark and 5% regression gate (`TestPerformance*`)                                                                             | by hand       | never in CI                  |
 | mutation testing                                                                                                                              | quarterly     | planned                      |
 
