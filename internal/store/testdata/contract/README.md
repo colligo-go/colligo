@@ -14,4 +14,4 @@ The script builds Scribo, creates two empty databases with tables of their own (
 
 Regenerate them when Scribo changes how it creates or writes a table of the contract, and whenever `CONTRACT.md` changes version.
 
-Last regenerated on 2026-12-25 from Scribo commit `2c3feaa`.
+Last regenerated on 2026-12-27 from Scribo commit `4c54b8f`.
