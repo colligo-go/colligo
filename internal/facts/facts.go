@@ -209,13 +209,22 @@ func sink(w io.Writer) consumer {
 	}
 }
 
-type chanReader struct {
-	in       <-chan *chunk
-	release  func(*chunk)
-	cur      *chunk
-	off      int
-	consumed int64
+type payloadSource interface {
+	open() (io.Reader, error)
+	consumed() int64
 }
+
+type chanReader struct {
+	in      <-chan *chunk
+	release func(*chunk)
+	cur     *chunk
+	off     int
+	given   int64
+}
+
+func (r *chanReader) open() (io.Reader, error) { return gzip.NewReader(r) }
+
+func (r *chanReader) consumed() int64 { return r.given }
 
 func (r *chanReader) Read(p []byte) (int, error) {
 	for r.cur == nil || r.off == len(r.cur.data) {
@@ -231,7 +240,7 @@ func (r *chanReader) Read(p []byte) (int, error) {
 	}
 	n := copy(p, r.cur.data[r.off:])
 	r.off += n
-	r.consumed += int64(n)
+	r.given += int64(n)
 	return n, nil
 }
 
@@ -257,20 +266,18 @@ func (r *untilFailure) Read(p []byte) (int, error) {
 }
 
 func payload(container format.Extractor, declared string, identify bool, res *Result, found *collector) consumer {
-	return func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error {
-		cr := &chanReader{in: in, release: release}
-		defer cr.finish()
+	read := func(ctx context.Context, src payloadSource) error {
 		report := func(decompressed int64, err error) {
 			if r, ok := container.(format.PayloadReporter); ok {
-				r.ReportPayload(cr.consumed, decompressed, err)
+				r.ReportPayload(src.consumed(), decompressed, err)
 			}
 		}
-		gz, err := gzip.NewReader(cr)
+		inflated, err := src.open()
 		if err != nil {
 			report(0, err)
 			return nil
 		}
-		content := &untilFailure{Reader: gz}
+		content := &untilFailure{Reader: inflated}
 		rg := newRing(contentCount, contentSize)
 		first, err := rg.start(ctx, content)
 		if err != nil {
@@ -296,6 +303,14 @@ func payload(container format.Extractor, declared string, identify bool, res *Re
 		}
 		found.add(fs)
 		return nil
+	}
+	return func(ctx context.Context, in <-chan *chunk, release func(*chunk)) error {
+		cr := &chanReader{in: in, release: release}
+		defer cr.finish()
+		if res.Container == format.ContainerBgzf {
+			return inflateBlocks(ctx, cr, read)
+		}
+		return read(ctx, cr)
 	}
 }
 

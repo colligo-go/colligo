@@ -844,7 +844,7 @@ Order of cost, from largest to smallest: network, decompression, parser, hash, d
 **Decompression.**
 
 - `github.com/klauspost/compress/gzip` in place of `compress/gzip`, conditioned on a benchmark showing a gain on the reference machine.
-- BGZF and BAM: independent blocks, decompressed in parallel by a bounded pool, with reordering before the extractor. A Slice 7 goal (`ROADMAP.md`); today BGZF goes through the same sequential decompressor as gzip.
+- BGZF, and a BAM is one: its blocks are independent, so one goroutine for each processor, 8 at most, inflates one block at a time, and the extractor receives the content in the order of the file (session 7.5, `inflateBlocks` in `internal/facts`). At most 16 blocks are in memory. A block is taken only when the reader of plain gzip takes it alone, to its last byte. From the first one that it does not take, the rest of the file goes through that reader, one block at a time, so that a damaged file has the same facts as before: the reason, the byte and what was read until there (`DESIGN.md`).
 - Plain gzip has no trivial parallelism. Speculative parallel decompression, like rapidgzip's, is in `BACKLOG.md`.
 
 **Allocation-free FASTQ parser.** No line-by-line `bufio.Scanner`. Line counting by `bytes.IndexByte` over the buffer itself; sum of the length of the sequence lines; check that quality and sequence have the same length; a record split between two buffers handled by a remainder of at most one line. Zero allocations per record, verified by `testing.AllocsPerRun`.

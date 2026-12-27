@@ -117,6 +117,7 @@ func TestComputeCancellationAtEveryStage(t *testing.T) {
 		{"during the tree", randomBytes(2, 4*bufferSize), Options{ComputeHashes: true}, bufferSize},
 		{"during the inflate", gz(t, randomBytes(6, 4*bufferSize)), Options{}, bufferSize},
 		{"during tree and inflate", gz(t, randomBytes(7, 4*bufferSize)), Options{ComputeHashes: true}, bufferSize},
+		{"while blocks are inflated", bgzf(t, randomBytes(8, 4*bufferSize), true), Options{}, bufferSize},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

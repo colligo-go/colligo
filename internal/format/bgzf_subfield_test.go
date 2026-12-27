@@ -70,3 +70,32 @@ func TestBGZFBlockWithoutABCSubfieldIsRejectedAtThatBlock(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSizeOfABlockIsReadOnlyFromTheHeaderThatWritersGive(t *testing.T) {
+	block := bgzfBlock(t, []byte("first"))
+	edited := func(at int, values ...byte) []byte {
+		out := bytes.Clone(block)
+		copy(out[at:], values)
+		return out
+	}
+	for what, k := range map[string]struct {
+		head []byte
+		size int
+	}{
+		"a block":                             {block, len(block)},
+		"its header alone":                    {block[:BGZFHeader], len(block)},
+		"the block at the end":                {BGZFEOFBlock(), 28},
+		"the largest there can be":            {edited(16, 0xff, 0xff), BGZFMaxBlock},
+		"a header that is cut":                {block[:BGZFHeader-1], 0},
+		"plain gzip":                          {edited(3, 0), 0},
+		"a name after the extra field":        {edited(3, 0x0c), 0},
+		"another field":                       {edited(12, 'X', 'Y'), 0},
+		"two fields":                          {edited(10, 12), 0},
+		"a size smaller than header and tail": {edited(16, BGZFHeader+gzipTrailer-2, 0), 0},
+		"nothing":                             {nil, 0},
+	} {
+		if got := BGZFBlockSize(k.head); got != k.size {
+			t.Errorf("%s: %d, want %d", what, got, k.size)
+		}
+	}
+}

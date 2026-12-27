@@ -11,6 +11,7 @@ import (
 func FuzzComputeGzip(f *testing.F) {
 	f.Add(gz(f, []byte("@r/1\nACGT\n+\nIIII\n")))
 	f.Add(gz(f, []byte(">chr1\nACGT\n")))
+	f.Add(bgzf(f, []byte("@r/1\nACGT\n+\nIIII\n"), true))
 	f.Add([]byte{0x1f, 0x8b, 8, 0})
 	f.Add([]byte("<html>"))
 	f.Add([]byte{})
@@ -27,6 +28,9 @@ func FuzzComputeGzip(f *testing.F) {
 		}
 		if RootFromGroups(res.Groups) != res.Root {
 			t.Fatal("root differs from the one derived from the groups")
+		}
+		if res.Container == format.ContainerBgzf {
+			requireSameFacts(t, data, "")
 		}
 	})
 }

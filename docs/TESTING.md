@@ -395,6 +395,7 @@ Speed is a measured requirement, not an impression. A versioned benchmark, runni
 | Measurement                                | Comparison floor                                             | Goal                         | Measured today?                                 |
 | ------------------------------------------ | ------------------------------------------------------------ | ---------------------------- | ----------------------------------------------- |
 | Full `check` of `.fastq.gz`                | pure-Go gunzip (`klauspost/compress`), same file and machine | ≤ 110% of the floor; `zcat \| wc -l` measured and reported | yes, `TestPerformanceFloor`; 107.7% (below) |
+| Full `check` of a FASTQ in BGZF            | the same file, one block at a time                           | ≥ 3 times faster on 8 processors | yes, `TestPerformanceOfBlocksInParallel`; 3.4 times (below) |
 | Full `check` of BAM                        | `samtools view -c`                                           | ≤ 110% of the floor          | no; BAM does not have a validator yet           |
 | Hash of an uncompressed file               | the slowest of `md5sum`, `sha256sum`, `b3sum -j1`            | ≤ 120% of the floor          | yes, `TestPerformanceHash`; goal not met (§7.1) |
 | Second run, 10 thousand unchanged files    | —                                                            | ≤ 5 s on SSD                 | yes, `TestPerformanceSecondRunOfTenThousandFiles`; 0.5 s with 100 groups a file |
@@ -408,6 +409,17 @@ The reference machine and the baseline live in `testdata/perf/<machine>/`: `mach
 **Last measurement.** Session 3.3 added the read-order digest to the FASTQ extractor (`fastq-5`, RELIABILITY M5). Measured on the reference machine under the recorded conditions, with go1.26.3, against `main` just before it: `check` takes 15.72 s, 107.7% of the pure-Go gunzip (14.52 s) and 135.2% of `zcat | wc -l`, against 15.70 s and 108.0% on `main`. The difference is within the spread between rounds (1.8% to 4.2%), the 110% goal holds, and the gate passes (2.4% above the median of the recorded `check_s`, tolerance 10%).
 
 **`fastq-6`.** The extractor now looks at every byte of the sequence and quality lines, and parses in a goroutine of its own beside the inflate. On the same machine, not under the recorded conditions (another program was running), with go1.27.5 and `perf_256mb.fastq.gz`, three alternated runs: `Compute` with hashes takes 5.82 s against 6.38 s before the change.
+
+**Blocks in parallel (session 7.5).** `colligo validate` of a FASTQ of 192 MiB in 88 MB of BGZF, by the program before the change and by the one after it, in turns, on the laptop of `testdata/perf/i5-8250u-sata-btrfs` (4 cores, 8 threads), not under its recorded conditions (turbo on, desktop open), with go1.26.12. Medians of 7 rounds with 8 processors and of 3 with fewer (`taskset`):
+
+| Processors | One block at a time | In parallel | |
+| --- | --- | --- | --- |
+| 1 | 3.44 s | 3.35 s | 1.0 times |
+| 2 | 2.98 s | 1.75 s | 1.7 times |
+| 4 | 2.93 s | 0.93 s | 3.2 times |
+| 8 | 2.97 s | 0.88 s | 3.4 times |
+
+The first version was only 2.2 times faster with 8 processors, and used almost twice the processor time of the sequential reader. The goroutines each had a reader of its own, but the readers were small and side by side in memory, on one cache line, and each byte that one of them read took the line from the others. Each goroutine now has its state in one allocation. After that the FASTQ parser, which is one goroutine, was what took longest: it looks at the bases 8 at a time, as it did with the qualities. A file that compresses better leaves less to gain, because there the parser is a larger part of the time.
 
 **Hash floor.** `Compute` computes BLAKE3, MD5 and SHA-256 in parallel from one read (SPEC §7), so the floor is the slowest of the three run alone on the same file: `md5sum`, `sha256sum` and `b3sum --num-threads 1`. On the reference machine, without SHA-NI, that is `sha256sum`. The goal is 120% of that floor, and the test enforces it. `b3sum` with all threads is only reported: it computes one hash on every core.
 
@@ -432,9 +444,10 @@ The verification runs while the bytes arrive, so below its ceiling `get` costs w
 | Test                                       | Input                                                                      | What it asserts                                                                                                                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | gzip with a huge ratio                     | 2 GiB of zeros, ~2 MiB compressed, generated in streaming                  | terminates, exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline                                                                                        |
+| BGZF with a huge ratio                     | 4,096 blocks of 64 KiB of zeros, and 6 of 16 MiB, which no block can hold  | exact `uncompressed_bytes`, heap peak ≤ 32 MiB above the baseline: few blocks wait at a time, and one that inflates to more than a block can hold is not kept          |
 | 20 million short reads (`COLLIGO_SLOW=1`)  | ~1.1 GiB generated in streaming, lengths 20 to 24                          | exact histogram, `read_ends`, MD5 and counts; peak ≤ 32 MiB; last quarter does not grow                                                                              |
 | file that shrinks or grows during the read | truncated or appended when half was read                                   | `Compute`: size and hashes are of the bytes actually read and it does not flag the change; what flags it is `CheckFile` (`changed_during_read`, `RELIABILITY.md` M2) |
-| allocations per MiB read                   | plain FASTQ and gzip FASTQ, slope between a small and a large input        | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
+| allocations per MiB read                   | plain FASTQ, gzip FASTQ and BGZF FASTQ, slope between a small and a large input | ≤ 100 allocations and ≤ 16 KiB allocated per additional MiB                                                                                                          |
 | single read                                | `CheckFile` and `CheckAll`, measured by `rchar` of `/proc/self/io` (Linux) | each byte read exactly once; `Discover` reads at most 64 KiB per file                                                                                                |
 | long reads (`internal/facts/longread_test.go`)      | Nanopore and PacBio headers, reads of 1 b to 3.1 Mb (one of 2 MiB), `\n` and `\r\n`, plain and gzip | every read and base counted, the 2 MiB and 3.1 Mb lengths in the histogram, `read_ends` of the first and last read; a long read cut inside its sequence or quality, plain or inside a whole gzip, is invalid; 5000 distinct lengths fill the 4096 buckets and count the rest in `length_overflow` with every base still counted |
 
