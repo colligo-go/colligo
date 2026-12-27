@@ -77,6 +77,7 @@ Slices 5, 6 and 7 go out together as 0.7.0: there is no 0.5.0 and no 0.6.0.
 
 ### Fixed
 
+- When the disk has no room for a download, `get` and `fetch` name the folder. They named a file that was never written, such as `samplesheet.csv`.
 - `fetch gencode:45` ends complete. Only the releases of an embedded list, eight of the 85, were ever confirmed: each other one was exit 3 with `release_unconfirmed`, at every `fetch`, although each file had the MD5 of the official list of its release. Now that list confirms it. A file that GENCODE published with another MD5 than the one it lists today is still exit 3, and a GTF whose header names another release is exit 2.
 - `identify` no longer takes the mouse releases M1 to M9 of GENCODE for human ones: their header writes `version 9` where the later ones write `version M39`.
 - `fetch gencode:19` with `assets = ["gtf"]`, the last annotation of GRCh37, works. It downloaded the file and then failed.

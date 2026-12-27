@@ -32,7 +32,7 @@ func TestSpaceCheckWantsWhatRemainsWithAFivePercentMargin(t *testing.T) {
 	if !errors.As(err, &low) || low.Need != 1050 || low.Free != 1049 || !errors.Is(err, syscall.ENOSPC) {
 		t.Fatalf("error %v", err)
 	}
-	if !strings.Contains(err.Error(), "1049 bytes free, 1050 needed") {
+	if !strings.HasPrefix(err.Error(), "/study: 1049 bytes free, 1050 needed") {
 		t.Fatalf("message %q", err)
 	}
 	var none *SpaceGuard
@@ -60,7 +60,7 @@ func TestSpaceWarnsOnceAboveNinetyFivePercentAndWhenItCannotTell(t *testing.T) {
 	if err := NewSpaceGuard(unsupportedSpace{mem}, secret.NewName("/study/x"), 10, log).Check(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(log.text(), "cannot be checked") {
+	if !strings.Contains(log.text(), "cannot be checked") || strings.Contains(log.text(), "/study/x") {
 		t.Fatalf("log %q", log.text())
 	}
 }
