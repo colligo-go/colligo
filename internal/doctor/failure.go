@@ -43,7 +43,7 @@ var markers = []marker{
 	{regexp.MustCompile(`: (?:MD5|SHA-256|BSD sum) [0-9a-f ]+, the source declares `), "checksum"},
 	says(": the content does not match the groups verified while it arrived", "root"),
 	says(": abandoned", "abandoned"),
-	says(": stale: ", "stale"),
+	says(": an earlier read found that it no longer matches ", "stale"),
 	says(": recorded as done, but ", "changed_after_done"),
 	{regexp.MustCompile(`: (?:[a-z]+ is not a state a download resumes from|(?:downloading|verifying|validating|done|invalid) )`), "journal_state"},
 	says("no such host", "no_such_host"),

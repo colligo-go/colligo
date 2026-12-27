@@ -250,7 +250,7 @@ type StaleError struct {
 }
 
 func (e *StaleError) Error() string {
-	return fmt.Sprintf("%s: stale: an earlier read found that it no longer matches what was verified when it was downloaded; the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch", e.Name)
+	return fmt.Sprintf("%s: an earlier read found that it no longer matches what was verified when it was downloaded; the file stays where it is and nothing was written or deleted; to download it again, remove it and run fetch", e.Name)
 }
 
 func (*StaleError) Severity() model.Severity { return model.Fatal }

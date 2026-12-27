@@ -86,6 +86,7 @@ func TestEveryFailureOfADownloadIsNamedWithoutItsText(t *testing.T) {
 		{&downloader.StateError{Name: file, Status: model.StatusValidating, Reason: "has neither its .part nor its final name"}, "journal_state"},
 		{&downloader.StateError{Name: file, Status: model.StatusStale, Reason: "is not a state a download resumes from"}, "journal_state"},
 		{&downloader.StaleError{Name: file}, "stale"},
+		{errors.New("a.fastq.gz: stale: an earlier read found that it no longer matches what was verified when it was downloaded; the file stays where it is"), "stale"},
 		{&downloader.RecheckError{Name: file, Reasons: []string{sentineltest.Text}}, "changed_after_done"},
 		{fmt.Errorf("read tcp 10.0.0.1:1->10.0.0.2:443: read: %w", syscall.ECONNRESET), "connection_reset"},
 		{fmt.Errorf("dial tcp [::1]:443: connect: %w", syscall.EADDRNOTAVAIL), "network_unreachable"},
