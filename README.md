@@ -54,13 +54,14 @@ colligo status --config colligo.toml --require-complete || exit   # the first li
 
 ## Pin an analysis, hand over a copy
 
-`colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ.
+`colligo lock` pins the files of an analysis in `colligo.lock`, a text file to keep in version control beside it: the bytes of each file, its counts and the release an official checksum confirms. `colligo check --lock`, at the start of a pipeline, stops it when a file is not the pinned one. For who receives a copy of your data, `manifest export` writes what the study holds and `attest` compares the copy with it, without the study: a damaged file is named with the 8 MiB groups that differ. `export` writes a table with a row for each file, to join with your sheet of samples in R or Python, and each row says how far the study trusts its file.
 
 ```
 colligo lock data/*.fastq.gz refs/*.gtf.gz             # or --config colligo.toml, for the files of a study
 colligo check --lock colligo.lock
 colligo manifest export --config colligo.toml --out study.json
 colligo attest --manifest study.json --root copy/
+colligo export --config colligo.toml --out files.tsv   # or .csv, or .json
 ```
 
 ## Read a report

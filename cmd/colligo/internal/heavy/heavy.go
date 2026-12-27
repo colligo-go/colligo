@@ -43,7 +43,7 @@ import (
 	"github.com/colligo-go/colligo/transport"
 )
 
-var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest", "doctor", "redact-report"}
+var Commands = []string{"fetch", "adopt", "verify", "recheck", "status", "lock", "manifest", "export", "doctor", "redact-report"}
 
 // Run runs a command of the heavy door. A panic ends it as any other failure of
 // colligo does.
@@ -80,6 +80,8 @@ func run(outside Adapters, command string, args []string, stdout, stderr io.Writ
 		return Lock(args, stdout, stderr)
 	case "manifest":
 		return Manifest(args, stdout, stderr)
+	case "export":
+		return Export(args, stdout, stderr)
 	case "doctor":
 		return doctorFrom(outside, args, stdout, stderr, nil)
 	case "redact-report":

@@ -58,6 +58,8 @@ commands:
   status     show where a study stands: declared, downloaded, verified,
              the custody of every file, and what stopped halfway
   manifest   export what a study holds, for who receives a copy of its files
+  export     write a table with a row for each file of a study and how far it
+             is trusted, in TSV, CSV or JSON
   doctor     examine where a study runs: the disk, the database, the clock,
              the keys and whether each source answers
   redact-report

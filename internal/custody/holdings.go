@@ -128,13 +128,10 @@ func (p Pinned) ExitCode(permissive bool) int {
 	return verifier.ExitOK
 }
 
-// Export writes the manifest of the files held at out, with their names relative
-// to root, what the report says is left out or not complete, and the outboards.
-// A file that is no longer trusted keeps what its last read found.
-func Export(ctx context.Context, st *store.Store, held []Holding, report Report, study string, out, root secret.Name) (manifest.Manifest, error) {
-	if err := manifest.Replaceable(out); err != nil {
-		return manifest.Manifest{}, err
-	}
+// Describe returns the manifest of the files held, without their outboards, with
+// their names relative to root and what the report says is left out or not
+// complete. A file that is no longer trusted keeps what its last read found.
+func Describe(ctx context.Context, st *store.Store, held []Holding, report Report, study string, root secret.Name) (manifest.Manifest, error) {
 	m := manifest.New(study, time.Now())
 	if st.Restricted() {
 		m.Classification, m.Redacted = store.Restricted, true
@@ -154,10 +151,7 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 		return m, err
 	}
 	for i, h := range held {
-		file, err := h.manifestFile(ctx, st, names[i], out)
-		if err != nil {
-			return m, fmt.Errorf("%s: %w", h.Path, err)
-		}
+		file := h.manifestFile(st, names[i])
 		file.VerifiedFraction = verified[h.ID]
 		m.Files = append(m.Files, file)
 		if h.Asset != nil {
@@ -172,16 +166,34 @@ func Export(ctx context.Context, st *store.Store, held []Holding, report Report,
 			m.Derived = append(m.Derived, derived)
 		}
 	}
+	return m, nil
+}
+
+// Export writes at out the manifest that Describe returns, and the outboards of
+// its files beside it.
+func Export(ctx context.Context, st *store.Store, held []Holding, report Report, study string, out, root secret.Name) (manifest.Manifest, error) {
+	if err := manifest.Replaceable(out); err != nil {
+		return manifest.Manifest{}, err
+	}
+	m, err := Describe(ctx, st, held, report, study, root)
+	if err != nil {
+		return m, err
+	}
+	for i, h := range held {
+		if m.Files[i].Outboard, err = h.saveOutboard(ctx, st, out); err != nil {
+			return m, fmt.Errorf("%s: %w", h.Path, err)
+		}
+	}
 	return m, m.Write(out)
 }
 
-func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out secret.Name) (manifest.File, error) {
+func (h Holding) manifestFile(st *store.Store, name secret.Name) manifest.File {
 	file := manifest.File{ID: st.Shown(string(h.ID)), Name: name, Source: h.Source, Experiment: h.Experiment, Sample: h.Sample, URL: h.URL, Format: h.Format, GroupSize: facts.GroupSize, CustodyState: string(h.Custody), SourceChecksum: h.SourceChecksum(), LastVerifiedAt: h.LastVerifiedAt}
 	if st.Restricted() {
 		file.URL = secret.Endpoint{}
 	}
 	if h.Root == "" {
-		return file, nil
+		return file
 	}
 	for _, s := range h.Signals {
 		file.Signals = append(file.Signals, manifest.Signal{Signal: s.Kind, Source: s.Source})
@@ -192,19 +204,25 @@ func (h Holding) manifestFile(ctx context.Context, st *store.Store, name, out se
 	}
 	file.Size, file.Reads, file.Bases = &line.Size, line.Reads, line.Bases
 	file.BLAKE3Root, file.MD5, file.SHA256 = line.BLAKE3, h.Content.MD5Hex(), h.Content.SHA256Hex()
+	return file
+}
+
+func (h Holding) saveOutboard(ctx context.Context, st *store.Store, out secret.Name) (string, error) {
+	if h.Root == "" {
+		return "", nil
+	}
 	kept, _, err := st.Groups(ctx, h.ID)
 	if err != nil {
-		return file, err
+		return "", err
 	}
 	groups := make([][32]byte, len(kept))
 	for i, cv := range kept {
 		if groups[i], err = facts.Digest(cv); err != nil {
-			return file, fmt.Errorf("the study kept no chaining value for group %d: %w", i, err)
+			return "", fmt.Errorf("the study kept no chaining value for group %d: %w", i, err)
 		}
 	}
-	if len(groups) != facts.GroupCount(line.Size) || facts.RootFromGroups(groups) != h.Content.Root {
-		return file, fmt.Errorf("the %d groups the study kept do not lead to its root", len(groups))
+	if len(groups) != facts.GroupCount(h.Content.Size) || facts.RootFromGroups(groups) != h.Content.Root {
+		return "", fmt.Errorf("the %d groups the study kept do not lead to its root", len(groups))
 	}
-	file.Outboard, err = manifest.SaveOutboard(out, h.Content.Root, line.Size, groups)
-	return file, err
+	return manifest.SaveOutboard(out, h.Content.Root, h.Content.Size, groups)
 }

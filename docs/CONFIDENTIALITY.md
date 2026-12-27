@@ -4,7 +4,7 @@ Normative document. It describes the ends through which restricted data can esca
 
 The single principle of this document: **protection by type, not by discipline.** Every mechanism here is structural — the wrong path does not compile, does not open, or does not run. No mechanism depends on someone remembering to redact something.
 
-**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12) and derived files (§2) came in Slice 7, and the tabular export (§5.8) comes in it too, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
+**When it enters.** The types of §3 and the analyzer of §3.1 enter in Slice 0, because retrofitting types means rewriting. The rest of the regime — §5.2 to §5.12 and the table of §6 — entered in Slice 6: a study with a restricted source opens, under this regime. `doctor`, `redact-report` (§5.12), the tabular export (§5.8) and derived files (§2) came in Slice 7, each with its part of the regime. Credentials come one slice earlier: §5.4 and the pre-commit hook of §5.9 enter in Slice 5, before the first source that takes an API key. So does what a restricted name settles by itself: no answer depends on what it prints (§3.1), what is created with it is for its owner alone (§5.2), and no message or certificate quotes a name from inside its file (§5.7). Before Slice 6 there is no restricted study to protect, and building the whole regime would delay the first useful delivery without protecting anything. See `DESIGN.md`, "Confidentiality enters through the types".
 
 ---
 
@@ -232,9 +232,9 @@ A read name tells the instrument, the run and the flow cell, and a sequence name
 
 ### 5.8 Tabular export
 
-TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest. The `.custody.json` sidecar follows the same table.
+TSV/CSV/JSON of a restricted study uses opaque names under the same rules as the manifest: `colligo export` makes its rows from the manifest, and no code of its own decides what a name shows. The `.custody.json` sidecar follows the same table. Both are `0600`.
 
-Export of a restricted study to a path outside the study root → a warning, without the path, and an error if the destination is a synced directory. `manifest export` does it, for the manifest and for the list of names.
+Export of a restricted study to a path outside the study root → a warning, without the path, and an error if the destination is a synced directory. `manifest export` does it, for the manifest and for the list of names, and `export` for its table.
 
 ### 5.9 Repository
 
@@ -293,6 +293,7 @@ Every line of this table is a test. If any fails, the build fails.
 | What a restricted study creates is `0600`        | stat of a whole study and of WAL, SHM and journal      |
 | Its messages and certificates name no read       | canary as the name of every read and sequence          |
 | Restricted manifest does not contain a real name | fixture manifest with a sentinel name; grep            |
+| Nor does a restricted table, or its sidecar      | the same study exported in each format; grep           |
 | `doctor` and `redact-report` name nothing        | sentinel in every name, id and error of a study; grep  |
 | A file made from a restricted one is restricted  | class of a file with one restricted parent, or its own |
 | `debug` in a restricted study fails              | expected-error test                                    |

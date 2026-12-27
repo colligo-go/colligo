@@ -42,7 +42,7 @@ colligo/
 │   ├── listing/      the small file in which a source publishes the checksums of a folder, such as the `MD5SUMS` of GENCODE (§15)
 │   ├── render/       presentation of a report, apart from the checks: text, json, theme, format, progress (§16 "Text output")
 │   ├── lockfile/     reads and writes `colligo.lock`, the lock of an analysis (§13)
-│   ├── manifest/     the portable manifest of a study, its attestation, and the certificate of a file (§13)
+│   ├── manifest/     the portable manifest of a study, its attestation, the table of its files, and the certificate of a file (§13)
 │   ├── downloader/   the resumable download of one file to `.part`, over one connection or several, its progress journal and state file, the free-space guard, and AIMD per domain (§5, §12)
 │   ├── acquire/      the downloads of one accession, judged against its declaration; `get` and `fetch` share it
 │   ├── config/       the configuration of the heavy door, a strict subset of TOML (§14)
@@ -1426,10 +1426,10 @@ Colligo's own outputs (`*.colligo-cert.json`, `colligo.sha256`, `colligo.b3`) ar
 | `status`        | 3     | state of the study (implemented, see "`status`" below); `--require-complete` exits 3 if incomplete                       |
 | `adopt`         | 4     | takes files already on disk under custody (implemented, see "`adopt`" below)                                          |
 | `manifest`      | 4     | `manifest export` writes the portable manifest of a study (implemented, see "`manifest export`" below)                  |
+| `export`        | 7     | writes a table with a row for each file and its custody, in TSV, CSV or JSON (implemented, see "`export`" below)        |
 | `recheck`       | 5     | `--upstream`: asks the sources again and compares with what the study holds (implemented, see "`recheck`" below)        |
 | `doctor`        | 7     | examines the environment of a study (implemented, see "`doctor`" below)                                                |
 | `redact-report` | 7     | report of a problem that is safe to publish (implemented, see "`redact-report`" below)                                  |
-| `export`        | 7     | TSV/JSON/CSV with custody                                                                                               |
 
 **The CLI contains no logic.** It reads flags, resolves config, calls the library, translates an error into an exit code. Behaviour that exists only in the CLI is a bug.
 
@@ -1616,6 +1616,17 @@ An adopted file never stands for one the source declared. An experiment whose ev
 | 2    | fatal: a file is gone or no longer matches what was verified, even when `--permissive` wrote the manifest; the disk or the database failed; what the study kept of a file does not lead to its root |
 | 3    | blocking: the study is not complete or holds no file, or the clock is behind the last event of the study (M13)                         |
 | 4    | interrupted                                                                                                                            |
+
+### `export`
+
+`colligo export --out <files.tsv|files.csv|files.json> [flags]` writes a table with a row for each file of the study (session 7.4), for who joins the files with a sheet of samples or with results and never opens the database. The library is `custody.Describe`, which makes the manifest of §13 in memory, and `manifest.Manifest.WriteTable`; the command is `cmd/colligo/internal/heavy`. It takes the `stat` of each file under custody and reads no content.
+
+- **Configuration.** `--config`, `--db`, `--journal-mode` and `COLLIGO_DB_PATH` as for `fetch`. `--out` is required, and its end, in any case, says the format. The names are relative to the folder of the study. No argument.
+- **The columns**, the same ones in this order in the three formats, and as the manifest has them: `experiment`, `sample`, `name`, `format`, `size`, `reads`, `bases`, `custody_state`, `last_verified_at`, `verified_fraction`, `source_checksum`, `signals` (`<signal>:<source>`), `incomplete` (why the experiment of the file was not complete), `source`, `url`, `md5`, `sha256`, `blake3_root`, `assembly`, `release`, `release_confidence`, `chromosome_naming`, `derived_from` (the names of the files it was made from, or `blake3:<root>` for one that the table does not have, as when its source replaced it), `builder`, `builder_version`. What is not known is empty, and a number is `null` in JSON. `signals` and `derived_from` are lists in JSON, and joined by `;` in the others. The JSON has `schema_version`, `study_id` and `files[]`.
+- **The sidecar.** `<out>.custody.json` says what the rows cannot: `schema_version`, `study_id`, `classification`, `redacted`, `created_at`, `tool`, `table` (`name`, `rows`, `sha256`), `custody` (how many files are in each state), `complete`, `incomplete[]` and `left_out[]`, as in the manifest. A table is not left without it: when it cannot be written, neither is the table.
+- **What is there.** A file already at `--out` is replaced only when the sidecar beside it has its SHA-256. A sheet that someone made, or a table that someone edited, is a usage error, and stays as it is.
+- **A restricted study** has in the table the opaque ids of its manifest, and no address (`CONFIDENTIALITY.md` §5.8). `--out` outside the folder of the study, or in one that is copied to a cloud, is as in `manifest export`, which also writes the list of what the ids stand for.
+- **The run**, **a study that is not complete**, **the output** and the **exit codes** are those of `manifest export`, with `step` `export`: a study known to lack something is not exported, exit 3, and `--permissive` writes a table whose `incomplete` says so beside each file.
 
 ### `doctor`
 

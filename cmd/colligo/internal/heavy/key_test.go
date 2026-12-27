@@ -121,6 +121,7 @@ func TestTheKeyOfASourceIsInNothingThatColligoWrites(t *testing.T) {
 	do(verifier.ExitOK, Verify, "--config", c.conf, "--deep")
 	do(verifier.ExitOK, Lock, "--config", c.conf, "--out", filepath.Join(c.dir, "colligo.lock"))
 	do(verifier.ExitOK, Manifest, "export", "--config", c.conf, "--out", filepath.Join(c.dir, "manifest.json"))
+	do(verifier.ExitOK, Export, "--config", c.conf, "--out", filepath.Join(c.dir, "files.tsv"))
 	read := secret.NewName(filepath.Join(c.dir, "ena", "PRJEB0001", "SRR0000001_1.fastq.gz"))
 	report, err := verifier.Check(context.Background(), request.Request{Files: []request.File{{Name: read}}}, nil, verifier.Options{})
 	if err != nil {
@@ -156,7 +157,7 @@ func TestTheKeyOfASourceIsInNothingThatColligoWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"study.db", "colligo.lock", "manifest.json", "SRR0000001_1.fastq.gz.colligo-cert.json"} {
+	for _, want := range []string{"study.db", "colligo.lock", "manifest.json", "files.tsv", "files.tsv.custody.json", "SRR0000001_1.fastq.gz.colligo-cert.json"} {
 		if !written[want] {
 			t.Errorf("no %s among %v", want, written)
 		}

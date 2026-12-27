@@ -283,10 +283,8 @@ func (m Manifest) Write(name secret.Name) error {
 	if err := Replaceable(name); err != nil {
 		return err
 	}
-	for _, f := range m.Files {
-		if !utf8.ValidString(f.Name.String()) {
-			return &lockfile.PlaceError{Name: f.Name, Reason: "has a name that is not UTF-8, which a JSON document cannot hold; rename it"}
-		}
+	if err := m.unwritable(); err != nil {
+		return err
 	}
 	text, err := m.encode(MaxBytes)
 	if err == nil {
@@ -298,17 +296,32 @@ func (m Manifest) Write(name secret.Name) error {
 	return nil
 }
 
+func (m Manifest) unwritable() error {
+	for _, f := range m.Files {
+		if !utf8.ValidString(f.Name.String()) {
+			return &lockfile.PlaceError{Name: f.Name, Reason: "has a name that is not UTF-8, which a JSON document cannot hold; rename it"}
+		}
+	}
+	return nil
+}
+
 func (m Manifest) encode(limit int) ([]byte, error) {
+	text, err := indented(m)
+	if err != nil {
+		return nil, err
+	}
+	if len(text) > limit {
+		return nil, fmt.Errorf("the manifest of %d files is larger than %d bytes, the most that colligo reads", len(m.Files), limit)
+	}
+	return text, nil
+}
+
+func indented(doc any) ([]byte, error) {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(m); err != nil {
-		return nil, err
-	}
-	if out.Len() > limit {
-		return nil, fmt.Errorf("the manifest of %d files is larger than %d bytes, the most that colligo reads", len(m.Files), limit)
-	}
-	return out.Bytes(), nil
+	err := enc.Encode(doc)
+	return out.Bytes(), err
 }
 
 // Replaceable is an error when a manifest cannot be written at name because a
