@@ -138,7 +138,7 @@ func TestLightDoorDoesNotImportStore(t *testing.T) {
 
 func TestTheProgramCarriesNoTestDouble(t *testing.T) {
 	all := load(t)
-	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/encodefake", "internal/journaltest", "internal/crashtest", "internal/corpus", "internal/sentineltest"} {
+	for _, double := range []string{"internal/fsfake", "internal/enafake", "internal/encodefake", "internal/journaltest", "internal/crashtest", "internal/corpus", "internal/sentineltest", "internal/mutants"} {
 		mustNotReach(t, all, "cmd/colligo", double)
 	}
 }

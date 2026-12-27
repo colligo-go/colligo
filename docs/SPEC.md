@@ -53,7 +53,7 @@ colligo/
 │   ├── custody/      `colligo verify` and `colligo status` over the study database: the funnel and the scrub over the files under custody, and the custody of each one in time; the lock and the manifest of what a study holds (§13)
 │   ├── upstream/     what a source declares now, and what its archive says of the runs it no longer lists; both doors ask through it (§9)
 │   ├── drift/        the weekly job that compares the recorded fixtures with the live sources
-│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, suggest, csvtable, printable, guard, and the test helpers enafake, encodefake, fsfake, journaltest, sentineltest and crashtest, which the program never reaches (verified in test)
+│   └── …             helpers: noleak, fsaccess, exttool, corpus, buildinfo, archtest, suggest, csvtable, printable, guard, and the test helpers enafake, encodefake, fsfake, journaltest, sentineltest, crashtest and mutants, which the program never reaches (verified in test)
 ├── spec/             TLA+ model of resume, rename and the state machine, checked by TLC in CI (`TESTING.md` §6.2)
 └── tools/            independent certificate verifier, the checksum table generator and the MultiQC plugin (Python)
 ```

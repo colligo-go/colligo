@@ -354,9 +354,7 @@ A table takes the same study through every reason not to be complete, one change
 
 Versioned in the repository, reproducible by anyone. It is not optimisation — it is the evidence that "robust" is a measurement, not an adjective. It is also the project's publishable asset: no benchmark measures which silent failures each bioinformatics tool lets through.
 
-**Status.** The `mutants/` package is planned and enters with the complete silent-failure benchmark of Slice 7 (`ROADMAP.md`). Today the coverage of failure modes comes from the versioned synthetic corpus (§2) and from the tests of each defence, which corrupt the file in the test itself: truncation at several offsets, an HTML page with a data extension, misaligned pair, mates reordered in the middle (`reordered_R1.fastq` and `reordered_R2.fastq` in the corpus, `pair_order`), false BSIZE, BOM. The class × tool matrix does not exist yet, nor does the transport matrix.
-
-The `mutants/` package generates, from valid synthetic files, versions corrupted on purpose. Each mutant class declares which failure mode of `RELIABILITY.md` it represents.
+`internal/mutants` makes small studies and damages each one on purpose (session 7.5). Each class declares which failure mode of `RELIABILITY.md` it stands for, the command of Colligo that finds it, and the exit code.
 
 | Class             | Mutation                                                          | Mode    |
 | ----------------- | ----------------------------------------------------------------- | ------- |
@@ -379,7 +377,7 @@ The `mutants/` package generates, from valid synthetic files, versions corrupted
 
 Two uses:
 
-- **Project suite.** Every mutation of every class that Colligo declares detectable is detected, with the right exit code. A new mutant class enters together with the defence that catches it.
+- **Project suite**, in every PR. `TestEachKindOfDamageIsCaughtAndTheIntactFilesAreNot` runs the real program over the 16 classes, the drawn ones at 12 places each, and asks for the exit code and the finding of each one, and for exit 0 over the same files intact. For `matrix-colswap` it asks that Colligo says the same of both, so that the table changes on the day it learns to tell them apart. A new class enters together with the defence that catches it. `TestTheIndependentVerifierAgreesOnEveryDamagedFile` has every damaged file judged by the independent verifier too (§6.3).
 - **Benchmark.** The same matrix runs against other tools: `gzip -t`, `samtools quickcheck`, FASTQ validators, `md5sum -c` against the source's MD5, iSeq, `wget -c`, `curl -C -`, `prefetch`. Output: a class × tool table with detected or not, and time to detection.
 
 Transport matrix, maintained: `{Range ignored, truncated body, reset in the middle, 429, 412, ENOSPC}` × `{Colligo, wget -c, curl -C -, prefetch}`, with successful resume rate, bytes retransmitted and throughput.
@@ -540,7 +538,7 @@ The test generates a `.fastq.gz` with 1 GiB of decompressed FASTQ (100-base read
 | `staticcheck`, pinned by version | PR and `main` | runs today |
 | `govulncheck` over the dependencies and the standard library (`vulnerabilities` job, not required: an advisory published today is not the fault of the PR open today) | PR, `main` and weekly | runs today |
 | `sourcetest` of all public sources (inside `go test`) | PR and `main` | runs today |
-| Colligo's mutant suite                                                                                                                        | PR            | planned, Slice 7             |
+| Colligo's mutant suite (inside `go test`), §7                                                                                                  | PR and `main` | runs today                   |
 | fuzz 60 s per target (`fuzz` job, parallel to `test`, informative, not required)                                                              | PR            | runs today                   |
 | `apidiff` against the last tag                                                                                                                | PR            | planned, for `v1.0.0`: until then any minor may change the interface |
 | `COLLIGO_SLOW=1 go test -race ./...` (`slow` job of `weekly.yml`)                                                                             | weekly        | runs today                   |

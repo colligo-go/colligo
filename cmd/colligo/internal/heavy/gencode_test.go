@@ -3,21 +3,17 @@ package heavy
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/md5"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/colligo-go/colligo/internal/enafake"
 	"github.com/colligo-go/colligo/internal/manifest"
 	"github.com/colligo-go/colligo/internal/verifier"
 	"github.com/colligo-go/colligo/secret"
@@ -28,26 +24,6 @@ import (
 	"github.com/colligo-go/colligo/source/pdb"
 	"github.com/colligo-go/colligo/transport"
 )
-
-type gencodeRelease map[string][]byte
-
-func (r gencodeRelease) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	base := path.Base(req.URL.Path)
-	if base == "MD5SUMS" {
-		for name, data := range r {
-			sum := md5.Sum(data)
-			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), name)
-		}
-		return
-	}
-	data, ok := r[base]
-	if !ok {
-		http.NotFound(w, req)
-		return
-	}
-	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, md5.Sum(data)))
-	http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(data))
-}
 
 type toServer struct {
 	host string
@@ -85,7 +61,7 @@ func gencodeCLIOf(t *testing.T, header string) *cli {
 
 func releaseCLI(t *testing.T, number, header string) *cli {
 	t.Helper()
-	return referenceCLI(t, gencode.New(), gencodeRelease{
+	return referenceCLI(t, gencode.New(), enafake.Release{
 		"gencode.v" + number + ".annotation.gtf.gz": gzipped(t, "##description: evidence-based annotation of the human genome "+header+"\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
 		"GRCh38.primary_assembly.genome.fa.gz":      gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 	})
@@ -110,7 +86,7 @@ func TestAReferenceThatItsSourceNoLongerListsIsNoticed(t *testing.T) {
 		server            http.Handler
 		unit, id, spelled string
 	}{
-		"gencode:44": {gencode.New(), gencodeRelease{
+		"gencode:44": {gencode.New(), enafake.Release{
 			"gencode.v44.annotation.gtf.gz":        gzipped(t, "##description: evidence-based annotation of the human genome (GRCh38), version 44 (Ensembl 110)\n##provider: GENCODE\nchr1\tHAVANA\tgene\t11869\t14409\t.\t+\t.\tgene_id \"ENSG00000290825.1\"; gene_type \"lncRNA\";\n"),
 			"GRCh38.primary_assembly.genome.fa.gz": gzipped(t, ">chr1 1\nACGTACGTNN\n"),
 		}, "release", "GENCODE 44", "v44"},
